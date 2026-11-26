@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Match HUD</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<style>
+  /* ---------- hit feedback demo (P2): value is instant, the container reacts ---------- */
+  .v { position: absolute; left: 0; top: 0; white-space: nowrap; visibility: hidden; }
+  .vbox { position: relative; display: inline-block; width: 3.1em; height: 0.84em; }
+  html.shot .v2 { visibility: visible; }
+  .v1 { animation: vis1 6s steps(1) infinite; } .v2 { animation: vis2 6s steps(1) infinite; } .v3 { animation: vis3 6s steps(1) infinite; }
+  @keyframes vis1 { 0% { visibility: visible; } 33.33% { visibility: hidden; } }
+  @keyframes vis2 { 0% { visibility: hidden; } 33.33% { visibility: visible; } 66.66% { visibility: hidden; } }
+  @keyframes vis3 { 0%, 33.33% { visibility: hidden; } 66.66% { visibility: visible; } }
+  .hit { animation: hit 2s infinite; transform-origin: 0 100%; }
+  @keyframes hit {            /* 140 ms punch + 180 ms decaying shake, then dead still */
+    0% { transform: scale(1.16) translateX(0); filter: brightness(2.2) saturate(0); }
+    2.5% { filter: none; }
+    3% { transform: scale(1.10) translateX(-8px); } 5% { transform: scale(1.04) translateX(6px); }
+    7% { transform: scale(1.0) translateX(-4px); } 9% { transform: translateX(2px); } 11%, 100% { transform: none; }
+  }
+  .delta.d1 { animation: dl 6s infinite; animation-delay: 2s; } .delta.d2 { animation: dl 6s infinite; animation-delay: 4s; }
+  @keyframes dl { 0% { opacity: 0; transform: translateY(14px) scale(0.8); } 1.6% { opacity: 1; transform: none; } 13% { opacity: 1; transform: none; } 16%, 100% { opacity: 0; transform: translateY(-10px); } }
+
+  /* ---------- 4-player / teams variant ---------- */
+  .four { display: none; }
+  body.s-four .two { display: none; } body.s-four .four { display: block; }
+  .four .pl { width: 300px; transform: skewX(var(--slant)) scale(0.8); text-align: left; transform-origin: 0 100%; }
+  .four .pl .stocks { padding-left: 10px; }
+  .four .pl .dmg.ko { opacity: 0.28; }
+
+  /* ---------- READY / GO signature ---------- */
+  .intro { display: none; position: absolute; inset: 0; }
+  body.s-intro .intro, body.s-ready .intro, body.s-go .intro { display: block; }
+  body.s-ready .band, body.s-ready .ready { animation: none; } body.s-ready .gotxt { display: none; }
+  body.s-go .band, body.s-go .ready { display: none; } body.s-go .gotxt { animation: none; }
+  .band { position: absolute; left: -80px; right: -80px; top: 440px; height: 200px; transform: skewX(var(--slant)); background: rgba(10,12,28,0.90);
+    border-top: 2px solid var(--paper); border-bottom: 2px solid var(--paper); animation: band 3.2s infinite var(--e-snap); transform-origin: 0 50%; }
+  .band::before, .band::after { content: ''; position: absolute; top: 0; bottom: 0; width: 220px; }
+  .band::before { left: 0; background: linear-gradient(90deg, var(--p1) 0 60%, transparent 60% 68%, var(--p1) 68% 76%, transparent 76%); }
+  .band::after { right: 0; background: linear-gradient(270deg, var(--p2) 0 60%, transparent 60% 68%, var(--p2) 68% 76%, transparent 76%); }
+  @keyframes band { 0% { clip-path: inset(0 100% 0 0); } 8%, 46% { clip-path: inset(0 0 0 0); } 50%, 100% { clip-path: inset(0 0 0 100%); } }
+  .ready { position: absolute; left: 0; right: 0; top: 478px; text-align: center; font: 800 148px/0.84 'Barlow Condensed'; letter-spacing: 0.14em; color: var(--paper); text-transform: uppercase;
+    transform: skewX(var(--slant)); animation: ready 3.2s infinite var(--e-snap); }
+  @keyframes ready { 0% { opacity: 0; letter-spacing: 0.4em; } 8%, 46% { opacity: 1; letter-spacing: 0.14em; } 49%, 100% { opacity: 0; } }
+  .gotxt { position: absolute; left: 0; right: 0; top: 360px; text-align: center; font: 900 400px/0.84 'Barlow Condensed'; color: var(--signal);
+    -webkit-text-stroke: 22px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant)); animation: go 3.2s infinite; }
+  @keyframes go { 0%, 49.9% { opacity: 0; transform: skewX(var(--slant)) scale(1.7); }
+    50% { opacity: 1; transform: skewX(var(--slant)) scale(1.7); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+    54% { opacity: 1; transform: skewX(var(--slant)) scale(1); } 62% { opacity: 1; transform: skewX(var(--slant)) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
+    67%, 100% { opacity: 0; transform: skewX(var(--slant)) scale(1.06) translateX(60px); } }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="game">
+    <div class="stars"></div>
+    <div class="plat main"></div>
+    <div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
+    <div class="fighter" style="left:700px;top:592px"></div>
+    <div class="fighter" style="left:1206px;top:432px"></div>
+  </div>
+
+  <!-- timer: top centre, tabular cells, centiseconds demoted -->
+  <div class="timer o-s"><span class="t"><b>0</b><b>6</b>:<b>4</b><b>2</b><span class="cs">.<b>1</b><b>7</b></span></span></div>
+
+  <!-- ================= 1v1: the centre console ================= -->
+  <div class="two">
+    <div class="ftag p1" style="left:694px;top:540px">P1</div>
+    <div class="ftag p2" style="left:1186px;top:380px">MANG0</div>
+
+    <div class="pl l p1" style="left:504px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#F7F1EC"><b>1</b><b>2</b><span class="pct">%</span></div>
+      <div class="tag"><span class="name">Carl</span><span class="port">P1</span></div>
+    </div>
+
+    <div class="setpips">
+      <i style="background:var(--p1)"></i><i style="background:var(--ink-600)"></i><i style="background:var(--ink-600)"></i>
+    </div>
+
+    <div class="pl r p2" style="left:1016px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o hit"><span class="vbox">
+        <span class="v v1" style="color:#FFB65C"><b>6</b><b>4</b><span class="pct">%</span></span>
+        <span class="v v2" style="color:#FF9E4B"><b>7</b><b>8</b><span class="pct">%</span></span>
+        <span class="v v3" style="color:#FF7A40"><b>9</b><b>5</b><span class="pct">%</span></span>
+      </span>
+        <span class="delta d1">+14</span><span class="delta d2">+31</span>
+      </div>
+      <div class="tag"><span class="port">P2</span><span class="name">Mang0</span></div>
+    </div>
+  </div>
+
+  <!-- ================= 4 players / teams ================= -->
+  <div class="four">
+    <div class="pl p1" style="left:150px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#FF7A40"><b>9</b><b>7</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port">P1</span><span class="name">Carl</span></div>
+    </div>
+    <div class="pl p1" style="left:590px">
+      <div class="stocks"><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#F0283C"><b>1</b><b>4</b><b>3</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port">P2</span><span class="name">Zain</span><span class="hz"></span></div>
+    </div>
+    <div class="pl p2" style="left:1030px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o ko" style="--dc:#F4F6FF"><b>0</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port">P3</span><span class="name">Mang0</span></div>
+    </div>
+    <div class="pl p2" style="left:1470px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#FFE08A"><b>3</b><b>8</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port" style="background:var(--cpu)">CPU</span><span class="name">Lv 9</span></div>
+    </div>
+  </div>
+
+  <!-- ================= READY / GO ================= -->
+  <div class="intro">
+    <div class="band"></div>
+    <div class="ready">Ready</div>
+    <div class="gotxt">GO!</div>
+  </div>
+</div>
+<div class="dev"><a href="#">1v1 dark</a><a href="#bright">1v1 bright</a><a href="#four">4P teams</a><a href="#four bright">4P bright</a><a href="#ready">READY (still)</a><a href="#go">GO (still)</a><a href="#intro">READY &rarr; GO (loop)</a></div>
+<script src="_stage.js"></script>
+</body>
+</html>

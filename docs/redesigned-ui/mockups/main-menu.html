@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Main Menu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  .bg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 74% 42%, #1c2268 0%, #0f1334 40%, var(--ink-900) 74%); }
+  .floor { position: absolute; left: -30%; right: -30%; bottom: 0; height: 430px;
+    transform: perspective(700px) rotateX(58deg); transform-origin: 50% 100%; opacity: 0.8;
+    background-image: linear-gradient(to right, rgba(91,108,255,0.42) 2px, transparent 2px),
+                      linear-gradient(to bottom, rgba(91,108,255,0.42) 2px, transparent 2px);
+    background-size: 128px 128px; animation: drift 14s linear infinite;
+    -webkit-mask-image: linear-gradient(to top, #000 8%, transparent 82%); mask-image: linear-gradient(to top, #000 8%, transparent 82%); }
+  @keyframes drift { to { background-position: 0 128px; } }
+  .ring { position: absolute; left: 1010px; top: 70px; width: 900px; height: 900px; opacity: 0.32; animation: spin 90s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ghost { position: absolute; right: -40px; top: 150px; font: 900 620px/0.8 'Barlow Condensed'; letter-spacing: -0.02em;
+    color: transparent; -webkit-text-stroke: 2px rgba(91,108,255,0.20); transform: skewX(var(--slant)); white-space: nowrap; }
+
+  /* ---- list ---- */
+  .eyebrow { position: absolute; left: 64px; top: 196px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); }
+  .list { position: absolute; left: 0; top: 240px; width: 900px; }
+  .row { position: relative; height: 112px; display: flex; align-items: center; padding-left: 64px; gap: 28px;
+    animation: rowin var(--t-base) var(--e-snap) both; }
+  .row:nth-child(2) { animation-delay: calc(var(--stagger) * 1); } .row:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+  .row:nth-child(4) { animation-delay: calc(var(--stagger) * 3); } .row:nth-child(5) { animation-delay: calc(var(--stagger) * 4); }
+  .row:nth-child(6) { animation-delay: calc(var(--stagger) * 5); }
+  @keyframes rowin { from { opacity: 0; transform: translateX(-28px); } }
+  .row .idx { width: 34px; color: var(--haze); position: relative; z-index: 2; }
+  .row .name { font: 700 72px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); opacity: 0.78;
+    transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; letter-spacing: 0.005em; }
+  .row.sel .idx { color: var(--signal-ink); font-weight: 700; }
+  .row.sel .name { font-weight: 800; font-size: 92px; color: var(--signal-ink); opacity: 1; }
+  .row .go { margin-left: auto; margin-right: 150px; position: relative; z-index: 2; display: none; align-items: center; gap: 12px;
+    font: 700 18px/1 'Barlow'; letter-spacing: 0.14em; color: var(--signal-ink); }
+  .row.sel .go { display: inline-flex; }
+  .row .go .gc { background: var(--signal-ink); color: var(--signal); }
+  /* the selection plate: one object that travels (spring), never re-created */
+  .plate { position: absolute; left: -80px; top: 112px; width: 900px; height: 112px; background: var(--signal);
+    transform: skewX(var(--slant)); box-shadow: 10px 10px 0 var(--signal-deep), 10px 10px 0 1px rgba(5,6,15,0.4);
+    animation: platein var(--t-base) var(--e-snap) both; transform-origin: 0 50%; }
+  .plate::after { content: ''; position: absolute; right: 22px; top: 0; bottom: 0; width: 10px; background: var(--signal-ink); opacity: 0.9; }
+  .plate::before { content: ''; position: absolute; right: 42px; top: 0; bottom: 0; width: 4px; background: var(--signal-ink); opacity: 0.9; }
+  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
+  .row.dis .name { opacity: 0.28; }
+  .row .soon { position: relative; z-index: 2; }
+
+  /* ---- peek panel ---- */
+  .peek { position: absolute; left: 980px; top: 236px; width: 876px; height: 596px;
+    background: linear-gradient(to right, rgba(10,12,28,0.0) 0, rgba(10,12,28,0.0) 100%); animation: peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  @keyframes peekin { from { opacity: 0; transform: translateX(36px); } }
+  .peek .title { display: flex; align-items: baseline; gap: 18px; }
+  .peek .title .h1 { font-size: 48px; }
+  .peek .desc { margin-top: 18px; width: 560px; color: var(--mist); }
+  .peek .rule { margin-top: 28px; height: 2px; width: 100%; background: linear-gradient(to right, var(--paper) 0 120px, rgba(244,246,255,0.14) 120px); }
+  .inside { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 48px; width: 560px; }
+  .inside div { display: flex; gap: 16px; align-items: center; height: 50px; border-bottom: 1px solid rgba(244,246,255,0.10); }
+  .inside .mono { color: var(--haze); width: 22px; }
+  .inside .h2 { font-size: 26px; color: var(--paper); }
+  /* "next screen" wireframe, a direct descendant of the vanilla menu's preview panel */
+  .next { position: absolute; right: 0; top: 150px; width: 300px; height: 380px; transform: perspective(900px) rotateY(-24deg) skewY(2deg);
+    border: 2px solid rgba(91,108,255,0.85); background: rgba(91,108,255,0.10); }
+  .next .cap { position: absolute; left: -30px; top: 0; bottom: 0; writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; color: var(--blueprint); letter-spacing: 0.4em; }
+  .next .g { position: absolute; left: 24px; right: 24px; top: 28px; display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+  .next .g i { display: block; aspect-ratio: 1.15; border: 1.5px solid rgba(91,108,255,0.9); }
+  .next .d { position: absolute; left: 24px; right: 24px; bottom: 28px; height: 190px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .next .d i { display: block; border: 1.5px solid rgba(91,108,255,0.9); background: rgba(91,108,255,0.14); }
+  .next .d i:nth-child(1) { background: rgba(255,71,87,0.35); border-color: var(--p1); }
+  .next .d i:nth-child(2) { background: rgba(63,140,255,0.35); border-color: var(--p2); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg"></div>
+  <div class="bp-grid" style="opacity:.55"></div>
+  <div class="floor"></div>
+  <svg class="ring" viewBox="-450 -450 900 900" fill="none" stroke="#5B6CFF" stroke-width="1.5">
+    <circle r="440" stroke-dasharray="2 14"/><circle r="380"/><circle r="300" stroke-dasharray="60 20" stroke-width="3"/>
+    <circle r="210" stroke-opacity=".6"/><path d="M-440 0H440M0 -440V440" stroke-opacity=".5"/>
+    <path d="M-380 0a380 380 0 0 1 380 -380" stroke="#F4F6FF" stroke-width="3"/>
+  </svg>
+  <div class="ghost">VS.</div>
+  <div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU</div>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>CARL#123</span><span>V1.0.30</span></div>
+
+  <div class="eyebrow label-l"><i></i>MAIN MENU</div>
+  <div class="list">
+    <div class="plate"></div>
+    <div class="row"><span class="idx mono">01</span><span class="name">1-P Mode</span></div>
+    <div class="row sel"><span class="idx mono">02</span><span class="name">VS. Mode</span><span class="go">ENTER <b class="gc">A</b></span></div>
+    <div class="row"><span class="idx mono">03</span><span class="name">Trophies</span></div>
+    <div class="row"><span class="idx mono">04</span><span class="name">Options</span></div>
+    <div class="row"><span class="idx mono">05</span><span class="name">Data</span></div>
+  </div>
+
+  <div class="peek">
+    <div class="title"><span class="mono c-signal">02 / 05</span><span class="h1 sk">VS. Mode</span></div>
+    <p class="desc body">Battle locally in Melee, Tournament, or Special Melee. Up to four players, your rules.</p>
+    <div class="rule"></div>
+    <div class="inside">
+      <div><span class="mono">A</span><span class="h2">Melee</span></div>
+      <div><span class="mono">D</span><span class="h2">Custom Rules</span></div>
+      <div><span class="mono">B</span><span class="h2">Tournament Melee</span></div>
+      <div><span class="mono">E</span><span class="h2">Name Entry</span></div>
+      <div><span class="mono">C</span><span class="h2">Special Melee</span></div>
+    </div>
+    <div class="next">
+      <div class="cap mono">NEXT SCREEN</div>
+      <div class="g"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="d"><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Select</span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="hint"><b class="gc st">F1</b>PC Settings</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">RULES · 4 STOCK · 8:00 · ITEMS OFF</span>
+  </div>
+</div>
+<script src="_stage.js"></script>
+</body>
+</html>

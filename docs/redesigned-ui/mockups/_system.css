@@ -1,0 +1,160 @@
+/* MAIN STAGE design system: shared tokens + primitives for the Redesigned UI style frames.
+ * Everything here maps 1:1 to docs/redesigned-ui/DIRECTION.md section 3 (tokens) and 4 (motion).
+ * Canvas is always 1920x1080; 1 CSS px == 1 "u" (u = picture_height / 1080).
+ * Upright fonts are sheared with skewX(-10deg): this mirrors the engine plan (vertex shear), so type
+ * and panel edges are exactly parallel. */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+
+:root {
+  /* ink (indigo-biased neutrals) */
+  --void: #05060F;
+  --ink-900: #0A0C1C;
+  --ink-800: #10132B;
+  --ink-700: #181C3D;
+  --ink-600: #242A57;
+  --ink-500: #39407A;
+  --blueprint: #5B6CFF;
+  --haze: #8E97C9;
+  --mist: #C5CBEA;
+  --paper: #F4F6FF;
+  /* system voice */
+  --signal: #FFD60A;
+  --signal-deep: #C99A00;
+  --signal-ink: #161200;
+  /* semantic */
+  --ok: #2EE6A6;
+  --warn: #FF9F1C;
+  --danger: #FF3D57;
+  --frost: #5CE1FF;
+  /* player voices */
+  --p1: #FF4757; --p1d: #B3152A;
+  --p2: #3F8CFF; --p2d: #1549B8;
+  --p3: #FFC53D; --p3d: #A66F00;
+  --p4: #35D07F; --p4d: #0F7A45;
+  --cpu: #9BA3BD; --cpud: #4A5068;
+  /* geometry */
+  --slant: -10deg;
+  --unslant: 10deg;
+  /* motion */
+  --e-snap: cubic-bezier(0.16, 1, 0.3, 1);
+  --e-swift: cubic-bezier(0.2, 0, 0, 1);
+  --e-exit: cubic-bezier(0.4, 0, 1, 1);
+  --e-punch: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --t-micro: 80ms;
+  --t-fast: 120ms;
+  --t-base: 180ms;
+  --t-slow: 260ms;
+  --stagger: 24ms;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: #000; overflow: hidden; }
+body { font-family: 'Barlow', sans-serif; color: var(--paper); -webkit-font-smoothing: antialiased; }
+
+.stage {
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  transform-origin: 0 0; overflow: hidden; background: var(--ink-900);
+}
+
+/* ---------- typography roles ---------- */
+.bc { font-family: 'Barlow Condensed', sans-serif; text-transform: uppercase; line-height: 0.86; }
+.sk { display: inline-block; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+.d-xxl { font: 800 220px/0.84 'Barlow Condensed'; letter-spacing: -0.01em; text-transform: uppercase; }
+.d-xl  { font: 800 140px/0.84 'Barlow Condensed'; letter-spacing: -0.005em; text-transform: uppercase; }
+.d-l   { font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; }
+.d-m   { font: 700 64px/0.9 'Barlow Condensed'; text-transform: uppercase; }
+.h1    { font: 700 40px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; }
+.h2    { font: 600 28px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
+.label   { font: 600 14px/1 'Barlow'; text-transform: uppercase; letter-spacing: 0.14em; }
+.label-l { font: 600 18px/1 'Barlow'; text-transform: uppercase; letter-spacing: 0.10em; }
+.body    { font: 500 20px/28px 'Barlow'; }
+.body-s  { font: 500 16px/22px 'Barlow'; }
+.mono    { font: 500 13px/16px 'JetBrains Mono', monospace; text-transform: uppercase; letter-spacing: 0.06em; }
+.mono-l  { font: 500 16px/20px 'JetBrains Mono', monospace; letter-spacing: 0.04em; }
+.tnum    { font-variant-numeric: tabular-nums; }
+.c-haze { color: var(--haze); } .c-mist { color: var(--mist); } .c-signal { color: var(--signal); }
+.c-ok { color: var(--ok); } .c-danger { color: var(--danger); } .c-bp { color: var(--blueprint); }
+
+/* ---------- blueprint textures ---------- */
+.bp-grid {
+  position: absolute; inset: 0; pointer-events: none;
+  background-image:
+    linear-gradient(to right, rgba(91,108,255,0.20) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(91,108,255,0.20) 1px, transparent 1px),
+    linear-gradient(to right, rgba(57,64,122,0.22) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(57,64,122,0.22) 1px, transparent 1px);
+  background-size: 256px 256px, 256px 256px, 64px 64px, 64px 64px;
+}
+.halftone {
+  background-image: radial-gradient(circle at center, rgba(5,6,15,0.55) 0 28%, transparent 30%);
+  background-size: 10px 10px;
+}
+.hatch {
+  background-image: repeating-linear-gradient(100deg, rgba(5,6,15,0.0) 0 8px, rgba(5,6,15,0.55) 8px 14px);
+}
+.vignette { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, transparent 55%, rgba(5,6,15,0.72) 100%); }
+
+/* registration marks: the blueprint signature in every corner */
+.reg { position: absolute; width: 22px; height: 22px; pointer-events: none; opacity: 0.55; }
+.reg::before, .reg::after { content: ''; position: absolute; background: var(--haze); }
+.reg::before { left: 10px; top: 0; width: 1px; height: 22px; }
+.reg::after  { left: 0; top: 10px; width: 22px; height: 1px; }
+.reg.tl { left: 24px; top: 24px; } .reg.tr { right: 24px; top: 24px; }
+.reg.bl { left: 24px; bottom: 24px; } .reg.br { right: 24px; bottom: 24px; }
+
+/* ---------- primitives ---------- */
+.blade { transform: skewX(var(--slant)); }            /* parallelogram container */
+.unsk  { transform: skewX(var(--unslant)); }          /* cancel shear for raster art */
+.hair  { height: 1px; background: rgba(244,246,255,0.14); }
+.panel { background: rgba(16,19,43,0.92); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10); }
+.hard-shadow { box-shadow: 6px 6px 0 rgba(5,6,15,0.55); }
+
+/* chrome header / footer common to menu-class screens */
+.crumb { position: absolute; left: 64px; top: 44px; display: flex; gap: 14px; align-items: center; color: var(--haze); }
+.crumb b { color: var(--paper); font-weight: 500; }
+.crumb i { width: 18px; height: 1px; background: var(--ink-500); display: block; }
+.status { position: absolute; right: 64px; top: 40px; display: flex; gap: 22px; align-items: center; color: var(--haze); }
+.dot { width: 8px; height: 8px; background: var(--ok); display: inline-block; transform: rotate(45deg); margin-right: 8px; }
+.footer { position: absolute; left: 64px; right: 64px; bottom: 36px; height: 40px; display: flex; align-items: center; gap: 28px;
+  border-top: 1px solid rgba(244,246,255,0.14); padding-top: 14px; color: var(--mist); }
+.footer .sp { flex: 1; }
+.hint { display: inline-flex; align-items: center; gap: 10px; font: 600 16px/1 'Barlow'; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* GameCube-style button glyphs: original vector shapes */
+.gc { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+  font: 700 15px/1 'Barlow'; color: var(--void); background: var(--paper); }
+.gc.a { background: var(--ok); } .gc.b { background: var(--danger); width: 24px; height: 24px; font-size: 13px; }
+.gc.x, .gc.y { background: var(--mist); border-radius: 12px 12px 12px 4px; }
+.gc.z { background: var(--blueprint); color: var(--paper); border-radius: 4px; width: 34px; height: 22px; font-size: 13px; }
+.gc.st { background: transparent; border: 2px solid var(--mist); color: var(--mist); width: auto; height: 24px; padding: 0 9px; border-radius: 12px; font-size: 12px; letter-spacing: 0.1em; }
+.gc.lr { background: transparent; border: 2px solid var(--mist); color: var(--mist); width: 30px; height: 22px; border-radius: 6px 6px 3px 3px; font-size: 13px; }
+
+/* port chips */
+.chip { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; transform: skewX(var(--slant));
+  font: 800 20px/1 'Barlow Condensed'; letter-spacing: 0.04em; color: var(--void); text-transform: uppercase; }
+.chip.p1 { background: var(--p1); } .chip.p2 { background: var(--p2); } .chip.p3 { background: var(--p3); }
+.chip.p4 { background: var(--p4); } .chip.cpu { background: var(--cpu); } .chip.sys { background: var(--signal); }
+.chip.ghost { background: transparent; color: var(--mist); box-shadow: inset 0 0 0 1px var(--ink-500); }
+
+/* neutral placeholder art (the real thing is decoded from the player's disc at runtime) */
+.ph { position: relative; overflow: hidden; background: linear-gradient(160deg, #2b3170, #151938 70%); }
+.ph::before { /* bust silhouette */
+  content: ''; position: absolute; left: 50%; bottom: -6%; width: 78%; height: 62%; transform: translateX(-50%);
+  background: rgba(244,246,255,0.16); clip-path: polygon(22% 100%, 26% 46%, 40% 34%, 60% 34%, 74% 46%, 78% 100%); }
+.ph::after { /* head */
+  content: ''; position: absolute; left: 50%; top: 14%; width: 34%; aspect-ratio: 1; transform: translateX(-50%);
+  border-radius: 50%; background: rgba(244,246,255,0.20); }
+.stock { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); position: relative;
+  box-shadow: 0 0 0 3px var(--void), 4px 4px 0 3px rgba(5,6,15,0.5); }
+.stock::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--ink-600); }
+
+/* dev toolbar (outside the 1920x1080 frame; not part of the design) */
+.dev { position: fixed; left: 8px; bottom: 8px; z-index: 99; display: flex; gap: 6px; font: 500 11px/1 'JetBrains Mono', monospace; }
+.dev a { color: #9aa; background: #111; border: 1px solid #333; padding: 5px 8px; text-decoration: none; }
+.dev a:hover { color: #fff; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* capture aid (?shot): every animation jumps to its resting state so headless captures are deterministic */
+html.shot *, html.shot *::before, html.shot *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }

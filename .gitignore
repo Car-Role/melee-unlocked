@@ -66,3 +66,6 @@ build-*/
 
 # onnxruntime runtime libraries (tools/fetch_onnxruntime.py); headers and license are vendored
 /port/third_party/onnxruntime/bin/
+
+# Screenshot harness output (tools/rui_capture.py)
+/captures/

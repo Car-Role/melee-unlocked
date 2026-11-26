@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Style Frames</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  html, body { overflow: auto; height: auto; background: var(--ink-900); }
+  main { max-width: 1500px; margin: 0 auto; padding: 56px 32px 96px; }
+  h1 { font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .sub { margin-top: 18px; color: var(--mist); max-width: 860px; font: 500 18px/26px 'Barlow'; }
+  .sub code { font: 500 14px/1 'JetBrains Mono'; color: var(--signal); }
+  .grid { margin-top: 44px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 28px 24px; }
+  a.card { display: block; text-decoration: none; color: var(--paper); }
+  a.card img { display: block; width: 100%; aspect-ratio: 16 / 9; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); }
+  a.card:hover img, a.card:focus-visible img { outline: 4px solid var(--signal); outline-offset: 0; }
+  a.card .t { margin-top: 12px; display: flex; align-items: baseline; gap: 12px; }
+  a.card .t b { font: 700 30px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
+  a.card .t span { color: var(--haze); }
+  a.card p { margin-top: 6px; color: var(--mist); font: 500 15px/21px 'Barlow'; }
+</style>
+</head>
+<body>
+<main>
+  <div class="mono c-signal">MELEE UNLOCKED · REDESIGNED UI · DIRECTION "MAIN STAGE"</div>
+  <h1 style="margin-top:14px">Style Frames</h1>
+  <p class="sub">Static 1920×1080 targets for the implementer and for scoring. Each page scales to the window and plays its entrance choreography on load.
+    States are linked with a hash (for example <code>hud.html#bright</code>). Portraits, stock icons and stage previews are neutral stand-ins: the real art is decoded from the player's own disc at runtime.
+    Spec: <code>../DIRECTION.md</code>. Reference renders: <code>renders/*.jpg</code>.</p>
+  <div class="grid">
+    <a class="card" href="main-menu.html"><img src="renders/main-menu.jpg" alt="Main menu style frame"><div class="t"><b>Main menu</b><span class="mono">MENU TREE</span></div><p>Signal plate, peek panel, next-screen wireframe.</p></a>
+    <a class="card" href="online.html"><img src="renders/online.jpg" alt="Online play style frame"><div class="t"><b>Online play</b><span class="mono">MENU + STATUS + TOAST</span></div><p>Service pages, row sliders, player card, matchmaking console, toast.</p></a>
+    <a class="card" href="character-select.html"><img src="renders/css-choosing.jpg" alt="Character select style frame"><div class="t"><b>Character select</b><span class="mono">CHOOSING</span></div><p>Vanilla roster topology, coins, port doors.</p></a>
+    <a class="card" href="character-select.html#ready"><img src="renders/css-ready.jpg" alt="Character select, ready to fight"><div class="t"><b>Character select</b><span class="mono">READY TO FIGHT</span></div><p>The band lives in the seam and never covers a character.</p></a>
+    <a class="card" href="stage-select.html"><img src="renders/sss.jpg" alt="Stage select style frame"><div class="t"><b>Stage select</b><span class="mono">LEGAL-FIRST</span></div><p>Legal strip, blueprint schematic, struck / frozen / locked.</p></a>
+    <a class="card" href="hud.html"><img src="renders/hud-1v1-dark.jpg" alt="Match HUD, 1v1, dark stage"><div class="t"><b>Match HUD</b><span class="mono">1V1 · DARK</span></div><p>Centre console. Hit feedback loops on P2.</p></a>
+    <a class="card" href="hud.html#bright"><img src="renders/hud-1v1-bright.jpg" alt="Match HUD, 1v1, bright stage"><div class="t"><b>Match HUD</b><span class="mono">1V1 · BRIGHT</span></div><p>Worst case: white floor. Outline carries legibility.</p></a>
+    <a class="card" href="hud.html#four bright"><img src="renders/hud-4p-teams.jpg" alt="Match HUD, four players"><div class="t"><b>Match HUD</b><span class="mono">4P · TEAMS</span></div><p>Last-stock hazard cap, KO ghost, CPU tag.</p></a>
+    <a class="card" href="hud.html#ready"><img src="renders/hud-ready.jpg" alt="READY banner"><div class="t"><b>Match intro</b><span class="mono">READY</span></div><p>Port-striped band. <code>#intro</code> plays READY → GO.</p></a>
+    <a class="card" href="hud.html#go"><img src="renders/hud-go.jpg" alt="GO banner"><div class="t"><b>Match intro</b><span class="mono">GO!</span></div><p>120 ms punch, gone by 500 ms.</p></a>
+    <a class="card" href="pause.html"><img src="renders/pause.jpg" alt="Pause style frame"><div class="t"><b>Pause</b><span class="mono">VIEWFINDER</span></div><p>Blade in the pauser's port colour; HUD stays readable.</p></a>
+    <a class="card" href="results.html"><img src="renders/results.jpg" alt="Results style frame"><div class="t"><b>Results</b><span class="mono">GAME SET</span></div><p>Winner blade, standings, head-to-head bars.</p></a>
+  </div>
+</main>
+</body>
+</html>

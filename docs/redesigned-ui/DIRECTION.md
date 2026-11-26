@@ -1,0 +1,702 @@
+# Redesigned UI: direction "Main Stage"
+
+Round 1, 2026-11-26. Owner: Carl. Audience: the implementing engineer and the reviewer who scores captures.
+
+**Order of authority.** Principles (section 2) beat tokens (3) beat per-surface specs (6). The style frames in `mockups/` are the visual truth for anything this text leaves open; where text and frame disagree on a number, the text wins and the frame gets fixed. If a spec cannot be met without breaking a principle, stop and ask.
+
+**Units.** All sizes are in `u`, where `1u = picture_height / 1080`. Positions are given on a 1920x1080 canvas; section 3.3 says how they move at other aspect ratios.
+
+Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects and their price · 6 Surfaces · 7 Data the snapshot must add · 8 Phases · 9 Scoring rubric · 10 Decisions for Carl
+
+---
+
+## 1. Point of view
+
+### The mood: Main Stage
+
+Melee as it looks on the main stage of a major: a dark arena, indigo air, one hot yellow signal, and the players' port colours as the only stage lights. The graphic language is Melee's own 2001 vocabulary (blueprint grids, wireframes, the yellow selection bar, forward-leaning italics, the coin) rebuilt with 2026 broadcast discipline: flat, hard-edged, typographic, and fast.
+
+In one line: **Y2K blueprint, broadcast discipline.**
+
+Why it is right for this game:
+
+- It is Melee's identity, not a borrowed one. The vanilla menus are indigo space, grid lines, wireframe previews and a yellow selected row. We keep those four things and throw away the bevels, glows and lens flares.
+- It survives a stream. Solid colour, heavy type and hard shadows compress cleanly. Thin lines and soft translucency do not.
+- It needs no art we cannot ship. Everything is type, flat geometry and procedural texture. Disc art is used small and treated.
+- It costs nothing in the engine. Every screen can be built with `ImDrawList` alone (section 5).
+
+### Two moods rejected
+
+**A. Obsidian Glass** (the current draft: dark slate, glass cards, hairlines, crimson accent). Rejected because (1) glass only looks like glass with a real backdrop blur, which is engine work on three backends, and the fallback is grey boxes; (2) it is the anonymous premium-dark look of 2016 to 2022 and says nothing about Melee; (3) its hairlines and low-contrast translucency are the first things a video encoder destroys; (4) its crimson accent collides with port 1.
+
+**B. Punk-zine maximalism** (Persona 5, 2XKO, Hi-Fi Rush). Rejected because (1) it lives on bespoke illustration and hand-made texture, and we may ship neither Nintendo art nor a team of illustrators; (2) it is somebody else's signature; (3) players pass through these menus thousands of times and Atlus's own designers acknowledge the overstimulation complaints; (4) it fights the game's sci-fi tone.
+
+### Minimal where it counts, maximal where it counts
+
+| Surface | Minimal (never negotiable) | Maximal (the one beat) |
+|---|---|---|
+| Match HUD | No panels in the playfield. Digits, stocks, one name tag per player. Nothing moves unless something happened. | Hit reaction on the digits; stock break. |
+| Match intro | Gone within 500 ms of GO. | GO! at 400u in signal yellow. |
+| Pause | One blade, four rows, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
+| Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral; READY TO FIGHT band. |
+| Stage select | Legal stages first, one line of facts. | Blueprint schematic of the hovered stage, drawn on. |
+| Menus | One list, one highlight object, one description. | The signal plate; the next-screen wireframe. |
+| Results | One winner, one table. | The winner blade: a full-height port-colour slash. |
+| Online | Status always says what is happening and for how long. | Opponent-found reveal. |
+| Settings, toasts | Tokens only. No signature. | None. They are tools. |
+
+---
+
+## 2. Principles
+
+Each one is written so a reviewer can pass or fail it from a capture.
+
+1. **Input first.** State changes on the same frame as the input that caused it. Animation decorates a change that has already happened. Test: step any transition frame by frame; on frame 0 the new selection, value or screen is already readable and already accepts input.
+2. **Numbers never tween.** Damage, stocks, timer, scores and CPU level always show the true current value. Test: no captured frame shows an intermediate or blended digit.
+3. **Colour has an owner.** Port colours belong to players. Signal yellow belongs to the system. A component uses one or the other, never both as equals. Semantic colours (ok, warn, danger, frost) never appear without a shape or word beside them. Test: desaturate the capture; every state is still distinguishable.
+4. **Outline carries legibility.** Anything drawn over the live game is readable because of its ink outline and hard shadow, not because of its fill colour. Test: the HUD passes on the brightest stage and the darkest stage with the same assets.
+5. **Geometry is muscle memory.** Where the game hit-tests a cursor, we draw exactly where it hit-tests. Vanilla positions are kept unless a move makes selection measurably faster. Test: overlay the published hit rects on the capture; visuals and rects agree within 2u.
+6. **One slant.** Every leaning edge and every leaning glyph leans 10 degrees forward. Nothing leans back, nothing uses a second angle (the stage-strike slash is the single exception). Test: measure.
+7. **Flat and hard.** No soft shadows, no glows, no bevels, no gradients inside controls. Depth comes from overlap, scrims and hard offset shadows. Gradients are allowed only in backdrops and port-colour fields. Test: zoom to 400%; edges are crisp.
+8. **Whole screens only.** A screen is either fully redesigned or fully vanilla. No frame may show vanilla chrome and redesigned chrome together. Test: any capture.
+
+---
+
+## 3. Tokens
+
+### 3.1 Colour
+
+Ink (indigo-biased neutrals):
+
+| Token | Hex | Use |
+|---|---|---|
+| `void` | `#05060F` | Outlines, hard shadows, text on bright fills, letterbox |
+| `ink-900` | `#0A0C1C` | Screen base, name tags, bars |
+| `ink-800` | `#10132B` | Panels, tiles |
+| `ink-700` | `#181C3D` | Raised or hovered panel, empty tracks |
+| `ink-600` | `#242A57` | Disabled fill, empty pips |
+| `ink-500` | `#39407A` | 1u borders, fine grid |
+| `blueprint` | `#5B6CFF` | Wireframes, coarse grid, schematic strokes. Structure only, never focus. |
+| `haze` | `#8E97C9` | Tertiary text, captions (6.4:1 on `ink-900`) |
+| `mist` | `#C5CBEA` | Secondary text, unselected rows |
+| `paper` | `#F4F6FF` | Primary text, inverted plates, the cursor |
+
+System voice:
+
+| Token | Hex | Use |
+|---|---|---|
+| `signal` | `#FFD60A` | Navigation focus in system screens, primary call to action, GO!, READY TO FIGHT |
+| `signal-deep` | `#C99A00` | Hard shadow under a signal plate |
+| `signal-ink` | `#161200` | Text on signal |
+
+Player voices (bright for marks and text, deep for the far end of a field gradient):
+
+| Port | Bright | Deep |
+|---|---|---|
+| P1 / red team | `#FF4757` | `#B3152A` |
+| P2 / blue team | `#3F8CFF` | `#1549B8` |
+| P3 | `#FFC53D` | `#A66F00` |
+| P4 / green team | `#35D07F` | `#0F7A45` |
+| CPU | `#9BA3BD` | `#4A5068` |
+
+Text on any bright port colour is `void`. Port colour is never the only cue: the port label (P1 to P4, CPU) is always printed.
+
+Semantic: `ok #2EE6A6` (connected, locked in, positive delta) · `warn #FF9F1C` (unstable, low time) · `danger #FF3D57` (error, destructive, struck, blast zone) · `frost #5CE1FF` (frozen stage, neutral information).
+
+Ownership rules:
+
+- System screens (title, menu tree, online menus, stage select, settings): focus is `signal`.
+- Player-scoped components (doors, coins, cursors, HUD plates, pause, winner): focus is that player's port colour. Signal does not appear inside them.
+- The two call-outs that address everyone (READY TO FIGHT, GO!) are `signal`. P3's amber sits next to them without confusion because P3 is always labelled.
+- `danger` and P1 share a hue. Danger is therefore always paired with a word or a slash, and never used as a field.
+
+Damage ramp (fill colour of the digits; linear RGB interpolation between stops):
+
+| Percent | 0 | 40 | 80 | 110 | 150 | 200+ |
+|---|---|---|---|---|---|---|
+| Hex | `#F4F6FF` | `#FFE08A` | `#FF9E4B` | `#FF6B3D` | `#F0283C` | `#D61F3A` |
+
+The ramp never goes darker than `#D61F3A`. Stamina mode uses the same ramp inverted on remaining HP.
+
+Scrims: over gameplay `void` at 58%; under text on art, a linear `void` gradient from 92% to 0%.
+
+### 3.2 Typography
+
+Bundle these static TTFs (all SIL OFL 1.1; copy each upstream `OFL.txt` into `docs/licenses/` and list them in `third-party-ui-attribution.md`). Upright cuts only: obliques are synthesised by shearing vertices at the system slant, so glyph stems are exactly parallel to panel edges.
+
+| Family | Weights to ship | Role |
+|---|---|---|
+| Barlow Condensed | 600, 700, 800, 900 | Display, headings, all numerals |
+| Barlow | 500, 600, 700 | Body, labels, hints |
+| JetBrains Mono | 500, 700 | Annotation, connect codes, file names |
+
+Why these: DIN-lineage numerals stay distinct when small, outlined and compressed; Barlow is a near relative of the Bahnschrift the draft used, so the character carries over while every platform now renders the same font; a mono with a slashed zero makes connect codes unambiguous and gives the blueprint annotation its voice.
+
+Roles at 1080p (size / line height in u; tracking in em):
+
+| Role | Font | Size / LH | Tracking | Case | Slant | Used for |
+|---|---|---|---|---|---|---|
+| `display-xxl` | BC 900 | 400 / 0.84 | 0 | upper | yes | GO!, GAME! |
+| `display-xl` | BC 800 | 150 to 300 / 0.82 | -0.01 | upper | yes | Winner name, stage name, PAUSED |
+| `damage` | BC 800 | 140 / 0.84 | cells | n/a | yes | HUD percent (1v1). 4P: 112 |
+| `display-l` | BC 800 | 92 / 0.86 | 0 | upper | yes | Selected menu row |
+| `display-m` | BC 700 | 72 / 0.9 | 0.005 | upper | yes | Unselected menu row, door character name (78) |
+| `heading` | BC 700 | 40 to 48 / 1 | 0.01 | upper | yes | Panel titles |
+| `title` | BC 700 | 28 to 34 / 1 | 0.02 to 0.06 | upper | optional | Rules values, tabs, tags, tile names (19 to 24) |
+| `label-l` | Barlow 600 | 18 / 1 | 0.10 | upper | no | Eyebrows |
+| `label` | Barlow 600 | 14 to 16 / 1 | 0.14 (0.08 at 16) | upper | no | Captions, hints |
+| `body` | Barlow 500 | 20 / 28 | 0 | sentence | no | Descriptions |
+| `body-s` | Barlow 500 | 16 / 22 | 0 | sentence | no | Toast text |
+| `mono` | JBM 500 | 13 / 16 | 0.06 | upper | no | Breadcrumbs, indices, annotation |
+| `mono-l` | JBM 500 | 16 / 20 | 0.04 | as typed | no | Connect codes |
+
+Rules:
+
+- **Slanted type is for things that act or move** (titles, choices, live numbers). **Upright type is for things that inform** (body, labels, annotation).
+- **Tabular cells.** Every number that can change is drawn digit by digit in fixed cells of `0.47em`, each glyph centred in its cell. ImGui applies no OpenType features, so `tnum` is not available; keep and reuse `draw_text_tabular`.
+- **Scaling.** Size in pixels is `round(size_u * u)`. Floor: 12 px for mono, 13 px for labels, 15 px for body. Below 900 px picture height, `label` and `mono` step up one size and tracking drops by 0.02.
+- **Fit, never truncate player-authored text.** Character names, tags and stage names shrink to fit their box, down to 60% of nominal, before any ellipsis.
+- **No kerning exists** in the rasteriser. Apply tracking per role as above; for `display-xl` and larger, add a hand pair table for the worst offenders (AV, TA, LT, FO) at -0.03em.
+- **Rendering.** With dynamic fonts available (section 5), request each role at its exact pixel size. Without, bake a ladder at 13, 16, 20, 28, 40, 72, 140 and 300 px and always scale down, never up.
+
+### 3.3 Space, grid, aspect ratios
+
+- Base unit 8u. Component padding is 8, 16 or 24u. Gaps inside a group are 8 to 12u; between groups 24 to 32u.
+- Menu-class screens: 64u side margins, 44u top, 36u bottom; footer hint bar 40u high on a 1u `paper` 14% rule.
+- Select screens: 110u side margins, shared by header, roster, doors and footer, giving a 1700u content width.
+- **16:9** is the reference.
+- **16:10**: the extra height goes to backdrop above and below; nothing rescales.
+- **4:3** (1440 x 1080): side margins become 60u. Right-hand "peek" panels narrow to their text column and drop their decorative wireframe and ghost word. Select-screen tiles and doors narrow with the frame (their rects come from the game, section 6.5). Display type above 150u scales by 0.8.
+- **Ultrawide**: all layout stays inside the centred 16:9 safe frame; only backdrops and full-bleed blades extend to the window edge. The HUD never leaves the safe frame.
+- Keep `theme::SwissGrid` and its `pt(nx, ny)` mapping; replace its 12.35% rail with the margins above.
+
+### 3.4 Shape
+
+- **Slant** `S = 10 degrees` (`tan S = 0.1763`), top leaning right. Applied as a vertex shear about the element's baseline.
+- **Blade**: a parallelogram with both vertical edges slanted. The only decorative container. Tiles, tabs, tags, plates, bars and bands are all blades.
+- **Plate**: an axis-aligned rectangle. Used for panels that hold upright text or tables.
+- **Corner radius**: 0 on blades, 0 on plates. Circles only for coins, stock icons, button glyphs and the cursor ring.
+- **Strokes**: hairline 1u (never below 1 physical px), structural 2u, emphasis 3 to 4u, port edge 6 to 14u.
+- **Diamond**: a 45-degree square, 8 to 16u. The status mark (online, locked, set pips).
+- **Registration marks**: 22u crosses, `haze` at 55%, 24u in from each corner of every menu-class screen.
+
+### 3.5 Depth
+
+- **Hard shadow**: a copy of the shape in `void` at 55%, offset (6u, 6u); (10u, 10u) under plates; (12 to 14u) under `display-xl` and larger. Under signal the shadow is `signal-deep`; under a port plate it is the port's deep colour.
+- **Outline** for anything over the live game: `void`, outside the glyph, 6u on `damage`, 3.5u on the timer, 3u on tags and coins. Implement as 12 offset copies on a circle, or a stroked glyph pass if FreeType is enabled.
+- **Scrim** layers, not blur. A panel is `ink-800` at 92 to 95% with a 1u inner top line of `paper` at 10%.
+- **Glass** is not part of this direction. If the optional blur (section 5) is ever built it may sit behind the pause scrim and nowhere else, and the UI must still pass review with it off.
+
+### 3.6 Texture (all procedural)
+
+- **Blueprint grid**: 64u cells in `ink-500` at 22%, every fourth line in `blueprint` at 20%. Static. On every menu-class backdrop at 35 to 55% layer opacity.
+- **Perspective floor**: a 128u grid, `blueprint` at 42%, pitched 58 degrees, fading out by 82% of its height, drifting toward the viewer at 9u per second. Menu tree only.
+- **Wireframe ring**: concentric circles and a crosshair, `blueprint`, 1.5u, 32% opacity, rotating 4 degrees per second. Menu tree only.
+- **Halftone**: `void` dots at 55%, 10u pitch, dot radius 28% of pitch, masked by a gradient. Only on port-colour fields. It adds print texture and hides the softness of upscaled disc portraits.
+- **Hatch**: 6u `void` stripes on a 13u pitch, leaning with the slant. Means "limited": last stock, locked, empty slot.
+- **Ghost type**: a word or numeral at 300 to 1200u, outlined 2u in `blueprint` at 16 to 20%, or filled `void` at 16 to 20% on a port field.
+
+### 3.7 Glyphs
+
+Controller prompts are original vector shapes: A (`ok` circle, 28u), B (`danger` circle, 24u), X and Y (`mist` kidney shapes), Z (`blueprint` bar), L and R (outlined shoulder shapes), START and keyboard keys (outlined capsules). The letter is always printed; colour is secondary. Prompts sit left of their label, 10u gap.
+
+### 3.8 Disc art
+
+Portraits, stock icons and stage previews come from the player's disc and are small.
+
+- Character portraits are shown at no more than 2x native in an unslanted clip with a slanted mask, over a port-colour field, under the halftone. The character's **name** is the hero, set in `display-m` or larger.
+- Stock icons are drawn at integer multiples when possible (34u at 1080p), with a 3u `void` ring.
+- Stage previews used full-bleed are deliberately upscaled with bilinear filtering and graded with the two scrim gradients; treat them as atmosphere, not as pictures.
+- With no disc, draw the neutral stand-ins used in the style frames (bust silhouette, ringed disc, platform bar). Never an empty box.
+- HD texture packs, when present, replace the disc art through the existing path and need no layout change.
+
+---
+
+## 4. Motion
+
+### 4.1 Curves and springs
+
+| Name | Definition | Use |
+|---|---|---|
+| `snap` | `cubic-bezier(0.16, 1, 0.3, 1)` | Entrances, wipes, anything answering an input |
+| `swift` | `cubic-bezier(0.2, 0, 0, 1)` | Moves between two resting states, draw-on strokes |
+| `exit` | `cubic-bezier(0.4, 0, 1, 1)` | Everything leaving |
+| `punch` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | Coin drop, stock pop, delta chip. About 10% overshoot. |
+| `linear` | linear | Scrim fades, countdown bars |
+| `spring-ui` | stiffness 600, damping 40, mass 1 (ratio 0.82) | The highlight plate following selection |
+| `spring-heavy` | stiffness 320, damping 30, mass 1 (ratio 0.84) | Large panels following a value |
+
+Springs are integrated with a fixed 1/240 s substep or solved in closed form so behaviour is identical at 60, 120 and 240 Hz. All timing uses host wall-clock `dt`, clamped to 100 ms, except match banners, which are driven by the game's own frame counter so they stay locked to the announcer.
+
+### 4.2 Durations
+
+| Class | Time | Examples |
+|---|---|---|
+| `instant` | 0 | Every value, every selection state, cursor position |
+| `micro` | 80 ms | Press flash, hit flash |
+| `fast` | 120 ms | Hover lift, scrim fade, highlight travel, GO! punch |
+| `base` | 180 ms | Element entrance, plate wipe, blade slide |
+| `slow` | 260 ms | Whole-screen entrance budget, winner blade |
+| `signature` | up to 700 ms | Schematic draw-on, results bars, GO! lifetime. Never gates input. |
+
+Exits run at 60% of the matching entrance. Nothing a player triggers more than once a second may exceed `fast`.
+
+### 4.3 Stagger
+
+24 ms per item, in reading order, capped at six steps (144 ms). The seventh item onward enters with the sixth. Rows of a grid stagger by row, not by cell.
+
+### 4.4 Choreography
+
+- **Entering a screen**: backdrop is already there (it never animates in). Chrome (breadcrumb, footer) appears on frame 0. Primary content slides 28u along its reading axis and fades, `base` + stagger. Secondary panels follow 60 ms later, `slow`. The highlight plate wipes in from its leading edge with `scaleX 0 to 1`.
+- **Leaving a screen**: content drops to 0 opacity over 80 ms while a single `void` blade sweeps the frame along the slant (`slow` total). The next screen's entrance plays under the tail of the sweep. If the game has already switched scenes, skip the exit and play only the entrance. Starting a new transition snaps the current one to its end.
+- **Selection change**: text of the newly selected row takes its selected style on frame 0. The plate travels with `spring-ui`. Nothing cross-fades.
+- **Confirm**: the pressed element flashes `paper` for `micro`, then the screen exit begins.
+- **Value change in a slider or toggle**: value text swaps on frame 0; the track fill follows with `swift` over `fast`.
+
+### 4.5 Ambient
+
+Allowed: perspective floor drift, wireframe ring rotation, a 4% scale breathing of full-bleed stage art over 9 s, the matchmaking scan bar, toast life bars. Nothing ambient ever runs on the match HUD, on a selected control, or on text.
+
+### 4.6 Never animate
+
+Damage value, stock count, timer digits, score, CPU level, handicap, cursor and coin position while held (drawn 1:1 from the snapshot), selection state, prompt visibility, anything during rollback resimulation (the snapshot is not published then; hold the last presented state).
+
+### 4.7 Reduced motion and safety
+
+A three-way setting in F1 Settings > Customize > Redesigned UI: **Motion: Full / Reduced / Off**.
+
+- Reduced: no shake, no overshoot, no parallax or ambient motion, no travel; every transition becomes an 80 ms opacity change. Hit feedback keeps only the 80 ms flash.
+- Off: everything is instant.
+- Always, in every mode: no full-screen flash; no element larger than 5% of the frame changes luminance more than three times a second; hit flash is confined to the digits.
+
+---
+
+## 5. Effects and their price
+
+"Overlay" means `ImDrawList` only. "Engine" means work in the D3D11, D3D12 and Vulkan backends.
+
+| Effect | Where | How | Price |
+|---|---|---|---|
+| Blades, plates, hairlines, diamonds, hatch | Everywhere | Convex quads and lines | Overlay, cheap |
+| Sheared (oblique) text | All slanted roles | `AddText`, then shear the vertices just emitted | Overlay, cheap |
+| Outlined text | HUD, tags, banners | 12 offset copies under the fill | Overlay, cheap (about 13x glyph quads for a handful of glyphs) |
+| Hard shadows | Everywhere | Second copy, offset | Overlay, cheap |
+| Tabular digits | All live numbers | Existing `draw_text_tabular` | Overlay, done |
+| Blueprint grid, floor, ring | Menu backdrops | Lines; floor is a projected line set | Overlay, cheap |
+| Halftone | Port fields | Generate one small RGBA dot tile at startup, draw tiled with a gradient vertex alpha | Overlay, cheap |
+| Wipes and masks | Entrances, banners | Clip rects; slanted wipes by growing a blade | Overlay, cheap |
+| Springs, timelines, stagger | Motion | New small header, no dependencies | Overlay, cheap |
+| Crisp type at any size | Everything | ImGui 1.92 dynamic fonts need `RendererHasTextures`; set only in the D3D11 path today | **Engine, medium** (enable texture updates in D3D12 and Vulkan ImGui backends). Fallback: baked ladder, cheap. |
+| Gutter HUD when pillarboxed | Match | Lift the picture clip rect for the HUD pass | Overlay, cheap to medium |
+| Stage schematic from live collision | Stage select | Publish line segments from the stage's collision data | Game shim, medium. Fallback: hand table for the seven legal stages, cheap. |
+| Backdrop blur | Pause only | Scene copy, dual-Kawase down and up (4+4 half-res passes), sampled as a texture | **Engine, expensive** (three backends, plus FSR/DLSS/RTX paths). Not required. |
+| SDF or MSDF text | Giant type | Custom atlas and shader | Engine, medium. Not required once dynamic fonts work. |
+| Live 3D fighter in the door | Character select | Game renders the model in its own frame; overlay leaves a window | Game side, expensive. Stretch. |
+
+Performance budget: the whole overlay stays under 0.5 ms CPU and 15k vertices per frame on any screen; the match HUD under 0.15 ms and 3k vertices.
+
+---
+
+## 6. Surfaces
+
+Each entry gives layout, hierarchy, states and the signature. Style frames are named where they exist. 4:3 notes say only what changes.
+
+### 6.1 Loading and transitions
+
+- Between screens: the `void` blade sweep of 4.4. No logo, no spinner.
+- Stage load after confirm (`sss_loading`): the chosen card's name plate expands along the slant to a full-width `ink-900` band at the card's height; left, the stage name in `display-xl`; right, `mono` "LOADING" with a 320u indeterminate scan bar (`signal`, 26% wide, 1.4 s, `swift`). The band is replaced by the READY banner without a gap.
+- Anything longer than 400 ms must show the scan bar and a noun ("LOADING STAGE", "CONNECTING"). A bare spinner is never enough.
+
+### 6.2 Title
+
+- The game's own title scene keeps rendering. The overlay adds only type.
+- Bottom centre, baseline at 880u: "PRESS START" in `title` 34u, tracking 0.3em, `paper`, outlined 3u, with a 220u `signal` rule 14u below.
+- Bottom left `mono`: "MELEE UNLOCKED" and the version. Bottom right `mono`: online state diamond and tag.
+- States: idle (rule scans left to right every 3 s, `swift` 600 ms); pressed (prompt flashes `paper` for `micro`, then exit sweep); intro movie playing (`title_intro_active`): overlay hidden.
+- Signature: none beyond the sweep. The title belongs to the game.
+
+### 6.3 Main menu tree
+
+Frame: `mockups/main-menu.html`. Applies to Main, 1-P, VS, Regular Match, Stadium, Special Melee, Trophies, Options, Data, and the online pages (6.4).
+
+Layout:
+
+- Breadcrumb `mono` at (64, 44): root in `paper`, path in `haze`, 18u rules between. Status `mono` top right: online diamond, tag, version.
+- Eyebrow at (64, 196): 56u `signal` rule and the menu's name in `label-l`.
+- List from y 240, rows 112u (100u when the menu has more than six rows, 84u for eight). Each row: `mono` index at x 64, name at x 132.
+- Selection plate: one `signal` blade, 900u wide from x -80, row height, with a (10, 10) `signal-deep` shadow and two `signal-ink` bars (10u and 4u) near its right end.
+- Peek panel at (980, 236), 876u wide: `mono` position ("02 / 05") in `signal`, title in `heading` 48u, description in `body` (max 560u), a rule (120u `paper` then `paper` 14%), then the destination's own rows in two columns of `title` 26u with letter indices. For a leaf item the list is replaced by its current value or a one-line summary.
+- Next-screen wireframe at the right of the peek panel: a 300 x 380u blueprint drawing of the destination (roster grid and doors for VS, a list for menus, a reticle and strip for stage select), tilted 24 degrees toward the list, captioned "NEXT SCREEN" vertically. This is the vanilla menu's preview panel, redrawn.
+- Ghost word: the selected item's short name outlined at 620u, right-aligned, behind everything.
+- Footer: prompts left, current rules summary in `mono` right.
+
+Hierarchy: selected row, then peek title and description, then other rows, then everything else.
+
+States:
+
+- Idle row: `display-m` 72u, `mist` at 78%.
+- Selected row: `display-l` 92u, `signal-ink`, on the plate; trailing "ENTER (A)".
+- Disabled row (`menu_row_disabled_mask`): 28% opacity; selectable; peek explains why.
+- Coming soon (`menu_row_coming_soon_mask`): disabled plus an outlined "COMING SOON" blade.
+- Locked or hidden (`menu_item_mask` clear): not drawn; indices do not skip.
+- Row with a value (`menu_row_has_slider`): a left arrow, the value in an inverted `signal-ink` blade, a right arrow, inside the plate at its right. Arrows flash `micro` on press.
+- Notice (`menu_notice`): a `warn`-edged plate under the description, with the text in `body-s`.
+- Unsupported menu kinds (`menu_supported == 0`): vanilla, whole screen.
+
+Signature: the plate. It is one object for the life of the screen; it wipes in once, then only ever travels.
+
+4:3: the peek panel moves to x 820 with a 556u width, loses the wireframe, and the ghost word shrinks to 420u.
+
+### 6.4 Online menus, sign-in, search status, chat
+
+Frame: `mockups/online.html`.
+
+- Same skeleton as 6.3. Above the list, a two-segment blade tab for the service page (`menu_online_page`), with "L R Switch service". The tab sits at y 186 (52u high), so the list starts at y 272 with 100u rows and an 82u selected name. The active segment is `paper` with `void` text; switching slides the list out and in along x by 28u, `fast`.
+- Rows come from `menu_row_labels`; descriptions from `menu_row_descs` under the list in `body`.
+- Player card at (1010, 196), 846u wide: avatar stand-in (150u, slanted mask), tag in `display-xl` 120u, connect code in `mono-l` with the online diamond. Below a rule: rank name and rating in `display` 84u, last delta in an `ok` or `danger` blade, a 10u progress track to the next rank with a `signal` marker, then four facts (ping, input delay, sets today, region) in `mono` over `heading`.
+- Signed out: the card is replaced by one plate, "SIGN IN TO PLAY ONLINE", the notice text and the prompt that opens sign-in. Rows needing sign-in are disabled.
+- Matchmaking console at (1010, 790), 846 x 150u, `ink-800` 94% with a 6u `signal` left edge. Line 1: state word in `display` 54u ("SEARCHING", "OPPONENT FOUND", "CONNECTING", "CONNECTION LOST") and elapsed time in `signal`; "B Cancel" right. Line 2: an 8u scan bar. Line 3: four steps in `mono`, the current one in `signal`.
+  - Found: edge and bar turn `ok`; the state word is replaced by the opponent's tag sliding in from the right (`base`), with their rank beside it. This is the online signature.
+  - Error: edge turns `danger`; the bar empties; the status text from `css_online_status` is shown in full, never truncated.
+- Chat (`css_online_chat`): each line is a toast (6.14) with the sender's port chip. The last three stack upward from the console.
+- The same console is used on the online character select (6.6).
+
+### 6.5 Character select
+
+Frames: `mockups/character-select.html`, `#ready`.
+
+**Geometry decision.** The roster keeps vanilla topology (9 / 9 / 7 plus Random) and vanilla cursor-space positions; doors sit below in vanilla order with vanilla hit zones. The draft's 2x13 strip is retired. Reasons: players reach their main by a timed flick, so cursor-space positions are muscle memory; the 9-wide grid gives targets about 2.6 times the area of the 13-wide strip; and hit-testing goes back to the game's own tables, which removes a class of online-CSS risk. The overlay maps cursor space to the screen with one affine transform, so it may stretch the vanilla layout to fill 16:9, but it may not rearrange it. See section 7 for the rects the game should publish, and section 10 for the sign-off this needs.
+
+Layout (16:9 targets; the published rects are the truth, expect a few percent of drift):
+
+- Header y 40 to 116, three zones matching vanilla's mode, rules and back hit areas:
+  - Mode: a two-segment blade tab, SINGLES / TEAMS (other modes: the mode's name in `display` 60u).
+  - Rules: a blade holding `label` "RULES" and the values in `title` 34u separated by 1u rules, with "L R Adjust" at the right. Values swap on frame 0.
+  - Back: a 170u blade, "B BACK".
+- Roster y 140 to 544: tiles 180 x 128u, 10u gaps, third row inset 95u. A tile is a blade in `ink-800` with a 1u `ink-500` border, the disc icon unslanted inside, and a 30u name bar (`void` 82%, `title` 19u, `mist`).
+- Seam y 544 to 600: `mono` status line ("02 / 03 LOCKED IN", "WAITING FOR P2") on a hairline.
+- Doors y 600 to 1004: four doors of 410u with 20u gaps (two wider doors or one, per `css_door_count`). A door is:
+  - Top bar 46u, `ink-900`: port chip, kind (HMN / CPU / N/A, with a caret because it is a control), costume pips right (`costume_count` blades, current one `paper`).
+  - Field 304u: port gradient (bright to deep, 168 degrees), halftone, ghost port numeral at 300u, portrait at right (232 x 304u, slanted left edge), series in `label` and character name in `display-m` 78u at bottom left with a (5, 5) shadow.
+  - Bottom bar 54u, `ink-900`, 3u port-colour top edge: name tag in `title` 28u with a caret; state at right in `mono`.
+- Coins: 52u discs in port colour, `void` label, 4u `void` ring, 3u inner `paper` ring at 55%. Drawn at the snapshot's puck position.
+- Cursors: an original arrow in `paper` with a `void` outline and a slanted port chip at its tail. Drawn at the snapshot's hand position, tip on the hotspot. No glove.
+- Footer prompts: A pick up / place, B take back, X Y costume, Z name; right side shows what the screen is waiting for, or "START Fight".
+
+States:
+
+- Tile idle; hovered by a port (4u port-colour inner border, lifts 6u with a hard shadow, name bar inverts to port colour with `void` text); chosen (3u port border, name in `paper`); locked character (`css_unlocked_mask` clear: hatch, no art, no name); Random (hatch stripes and a `display` "?").
+- Two ports on one tile: the border splits into halves in port order.
+- Door HMN choosing: portrait at 55% opacity, state "CHOOSING". HMN locked: state "LOCKED" in `ok` with a diamond; the field flashes `paper` for `micro`.
+- Door CPU: gray palette regardless of port; bottom bar shows "LEVEL", nine 12 x 18u blades, and the number in `title`. While `cpu_slider_open`, the bar grows to 72u and the blades to 20 x 28u; the value follows the hand on frame 0.
+- Handicap (`handicap_active`): same control, labelled "HANDICAP", shown in place of the name tag while held.
+- Name tag picker (`tag_dropdown_open`): a plate grows upward from the bottom bar, up to eight rows of `title` 26u, selected row inverted to port colour, a 3u scroll rail at right when the list overflows.
+- Teams (`css_is_teams`): the door palette is the team's colour; the port chip still prints P1 to P4; a 46u team blade in the top bar cycles colour.
+- Door open (N/A): no field colour; `ink-500` outline, hatch at 22%, ghost numeral at 14%, "OPEN SLOT" and how to join.
+- Online, 1-P and training variants: `css_door_count` doors at the left; remaining width belongs to the online console (6.6) or, for 1-P modes, a plate with stock and difficulty controls drawn like the rules blade.
+- MEX builds (`css_is_mex`): vanilla, whole screen.
+
+READY TO FIGHT (`css_ready_to_fight`): a `signal` blade 58u high across the full width in the seam, with a (0, 6) `signal-deep` shadow; a ribbon of 26u stripes in each locked port's colour at its left, "READY TO FIGHT" in BC 900 54u `signal-ink`, "PRESS START" at the right. It wipes in from the left (`base`, `snap`); the roster drops to 55% opacity on the same frame. It covers no tile and no door control. START works from frame 0.
+
+Signature: the doors. Port colour is used at full strength here and nowhere else in the menus.
+
+4:3: tiles about 139u wide, doors about 318u; the character name fits by shrinking.
+
+### 6.6 Online character select
+
+- One local door at the left (two for doubles), as 6.5.
+- The remaining width holds, top to bottom: mode title from `css_online_mode` in `display` 60u; the matchmaking console of 6.4 fed by `css_online_status` and `css_online_searching`; an opponent card once `css_online_opp_tag` is set (their port colour, tag in `display` 84u, rank from `css_online_rank`, connect code in `mono-l`); chat toasts; and, when `css_online_can_warmup`, a prompt "Hold L + R: Warm up".
+- Rank change on returning from a set: the rating counts in fixed tabular cells from old to new over 700 ms (`signature`; this is a display of a change that already happened, so it is allowed to count), then the delta blade pops (`punch`).
+- The roster stays interactive unless the game locks it; a locked roster drops to 55%.
+
+### 6.7 Stage select
+
+Frame: `mockups/stage-select.html`.
+
+Unlike the roster, the stage layout is rearranged, because here grouping makes the common choice faster: the legal stages become seven large adjacent targets.
+
+Layout:
+
+- Full-bleed preview of the hovered stage, upscaled and graded (3.8), with the blueprint grid at 35%.
+- Breadcrumb top left. Tools top right as blades: "X Strike", "Y Frozen Stadium" (shown only when `sss_strike_enabled` / `sss_frozen_toggle_enabled`).
+- Hero block at (110, 150): legality chip (`signal` "STARTER", `paper` "COUNTERPICK", outlined "CASUAL") and a `mono` count; stage name in `display-xl` 168u with a (8, 8) shadow; a `signal` rule and the origin in `label-l`; four facts in `mono` over `heading` 38u (ledge to ledge, platforms, ceiling, side blast zone).
+- Schematic at (1090, 132), 720 x 410u: `ink-900` 72%, 1u `blueprint` border. Inside: quarter grid; blast zone as a dashed `danger` rectangle; the stage body in 3u `paper` with a `blueprint` 18% fill; platforms in 4u `signal`; ledges as `paper` dots; dimension lines and values in `mono` `haze`. One world unit maps to a fixed number of u for every stage, so stages can be compared by eye.
+- Group headers at y 572 in `mono`: RANDOM, STARTERS, COUNTERPICK.
+- Legal strip y 598 to 784: seven cards of 228 x 186u, 12u gaps, 28u between groups. A card is a blade with a 146u preview and a 40u name bar (`title` 24u).
+- "ALL STAGES" header at y 806; below, two rows of 132 x 66u blades (12 and 11, second row inset 70u), 10u gaps, at 86% opacity.
+- Cursor: a 56u reticle, `paper` cross with a `signal` ring, outlined, drawn at the snapshot position.
+- Footer prompts; right `mono` summary of rules and characters.
+
+The normalised rects in `mu_redesigned_ui.h` change to match (they already drive both hit-testing and drawing): primary `nx 0.0573 to 0.9427`, `ny 0.5537 to 0.7259`, inner gap `0.00625`, group gap `0.0146`; secondary `ny 0.7741 to 0.9056`.
+
+States:
+
+- Card idle; hovered (lifts 10u, 4u `signal` inner border, (10, 10) shadow, name bar inverts to `signal`, shows the A glyph); the hero block and schematic follow the hover on frame 0.
+- Struck (`sss_struck_mask`): preview desaturated at 45% brightness, an 8u `danger` slash at -32 degrees with a 3u `void` edge, "STRUCK" chip, name struck through. Strike animation: slash draws across in `fast`, card drops 4u and returns.
+- Locked (`sss_unlocked_mask` clear): hatch, no art.
+- Frozen Stadium (`sss_frozen_stadium`): a `frost` "FROZEN" chip on the card; the tool blade takes a 2u `frost` border.
+- No hover (`sss_hover_valid == 0`): hero block shows "SELECT A STAGE" and the schematic shows only the grid.
+- Random hovered: hero name "RANDOM"; the schematic cycles the legal stages' outlines every 400 ms with no tween.
+- Confirmed (`sss_confirmed`): the card flashes `paper` (`micro`), the other cards drop to 34%, then the load band of 6.1.
+- Online: a chip under the tools says whose pick it is, with the remaining time in tabular cells when the game provides it.
+- MEX builds: vanilla.
+
+Signature: the schematic. On each hover the body and platforms draw on over 700 ms (`swift`, stroke-dash reveal) while the numbers are already in place. A fast-moving cursor restarts the draw without flicker; with reduced motion it appears complete.
+
+Schematic data: phase 2 ships a hand table of line segments for the seven legal stages, taken from the decomp's stage data and verified there (the numbers in the style frame are illustrative). Other stages show the blast-zone frame and "NO SCHEMATIC". Phase 5 may publish live collision instead.
+
+4:3: stage name at 120u; schematic at 500 x 300u; cards about 168u wide.
+
+### 6.8 Ranked set screen, rank reveal, VS splash
+
+These are drawn natively today by `mu_ranked_setup.c`, `mu_ranked_reveal.c`, `mu_ranked_rank.c` and `mu_slippi_splash.c`. They need their own snapshot block (section 7) and stay vanilla until it exists.
+
+- **Set screen (strikes and picks).** Top: both players as facing doors (6.5 anatomy, 520u wide) with set pips between them and "GAME 2 · BEST OF 3" in `mono`. Middle: the legal strip of 6.7, larger (cards 300u). Bottom: one instruction line in `display` 54u that always names who acts ("MANG0 STRIKES 1 STAGE") and a countdown in tabular cells; under 10 s it turns `warn`, under 5 s `danger` with a per-second 1.12 scale tick. The active player's door has a 6u `signal` edge; the waiting player's door is at 70%. Strikes use the 6.7 struck state in the striker's port colour. The picked stage ends with the 6.1 load band.
+- **Rank reveal.** The player card of 6.4, centred, 1.2x. Rating counts as in 6.6. A rank change swaps the rank name with a slanted wipe in `signal` (up) or `haze` (down), then holds. Skippable from frame 0.
+- **VS splash.** Two full-height port blades meeting on a `paper` 18u diagonal, each with its ghost numeral, portrait, character name in `display-xl` 200u and tag. "VS" at the centre in BC 900 220u `paper` with a `void` outline. Blades slide in from their sides (`slow`, `snap`) and stop with a 6u overshoot. It lasts exactly as long as the game holds the scene.
+
+### 6.9 Match banners
+
+Frames: `mockups/hud.html#ready`, `#go`, `#intro`. Driven by `match_banner` and `match_banner_frame`; timings below are in game frames at 60 Hz. Hidden entirely when `MU_RUI_HUD_PREF_NO_GO_TEXT` is set.
+
+- **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands.
+- **GO!**: `display-xxl` 400u, `signal`, 22u `void` outline, (14, 14) shadow. Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
+- **GAME!**: same construction in `paper`, with a 12u underline in the winner's port colour when the winner can be read from the snapshot. Holds as long as the game holds.
+- **TIME!**: as GAME!, with the timer digits beneath at 96u.
+- **SUDDEN DEATH**: the READY band in `danger` with hatch end-caps; text `paper`.
+- **COMPLETE / FAILURE** (1-P): the READY band with `ok` or `danger` end-caps.
+- Final five seconds: the timer does its per-second tick (6.10); no giant numerals over the playfield.
+
+### 6.10 Match HUD
+
+Frames: `mockups/hud.html`, `#bright`, `#four bright`.
+
+**Position.** Bottom of the frame, as in every Smash game. What changes is the horizontal layout for two players.
+
+- **1v1: the centre console.** The two plates sit back to back at the bottom centre, mirrored: P1 right-aligned with its inner edge at `x = 960 - 56`, P2 left-aligned from `x = 960 + 56`. Both percents fall inside one glance, and the bottom corners, where ledges and recoveries happen, are left clear. Vanilla puts both players in the left half.
+- **3 or 4 players (free-for-all)**: one plate per port in port order at four equal columns (left edges at `150 + 440k` u), scaled 0.8, all left-aligned.
+- **Teams**: same columns; plates take team colours. Port order is kept so nobody's plate moves.
+- **Lower player counts in 4-slot modes**: empty ports leave empty columns.
+
+**Plate anatomy** (1v1 sizes; the whole plate is sheared by `S`; bottom edge 40u above the picture bottom):
+
+1. Stock row, 40u high: disc stock icons at 34u, 8u gaps, 3u `void` ring. Aligned to the plate's inner edge. More than five stocks: one icon, "x" and the count in `title` 28u, outlined.
+2. Damage, `damage` role: BC 800 140u, 0.47em cells, percent sign at 66u, fill from the ramp, 6u `void` outline, (6, 6) shadow.
+3. Tag, 34u high, 10u below: a port-colour segment with the port label in BC 800 24u `void`, joined to an `ink-900` 94% segment with the name in BC 700 24u `paper` and a 3u port-colour bottom edge. Port segment on the outer side. CPU: the segment is `cpu` gray and reads "CPU"; the name reads "LV 9".
+
+No panel, card or scrim sits behind a plate.
+
+**Timer.** Top centre, baseline area at y 30 to 98: BC 700 68u in cells, centiseconds at 40u in `mist`, 3.5u outline, sheared. Hidden when `timer_hidden` or not `timer_enabled`. Hours shown when `timer_shows_hours`. Under 60 s: fill `warn`. Under 10 s: fill `danger`, and each second the digits tick from scale 1.12 to 1 over `fast`. Counting-up timers never change colour.
+
+**Hit feedback.** On the frame the published damage rises:
+
+- The new value is shown immediately.
+- The digits flash to `paper` for 80 ms.
+- The digit group scales from 1.16 to 1 over 140 ms (`snap`), anchored at its baseline on the plate's inner edge.
+- It shakes horizontally with a fixed pattern (-8, +6, -4, +2 u at 60 Hz steps), amplitude multiplied by `clamp(delta / 12, 0.5, 2)`, finished within 180 ms. The pattern is fixed, not random, so replays and captures match.
+- A delta chip appears above the outer end of the digits: `paper` blade, `void` text, BC 800 30u, "+14". It enters with `punch` (100 ms), accumulates while hits keep arriving within one second of each other, and leaves 700 ms after the last hit (160 ms, `exit`). It can be turned off.
+- While `hitstun` is set the digits hold a 1u vertical offset. Nothing else.
+
+When damage falls (healing, respawn) the value just changes.
+
+**Stock loss.** The lost icon splits along the slant; its halves drift 14u apart and fade over 320 ms. Remaining icons close the gap with `spring-ui`. A port-colour slash crosses the plate once (200 ms). The digits switch to "0%" at 28% opacity while `is_ko_respawning`, and return to full opacity on the frame the fighter is live.
+
+**Last stock.** A 44u hatched end-cap in the port colour joins the tag. Static. The first time it applies, "LAST STOCK" appears above the plate in `label-l`, outlined, for 600 ms.
+
+**Eliminated.** The plate drops to 28% and its stock row empties. In teams it stays in place.
+
+**Nana.** With `MU_RUI_HUD_PREF_NANA_PERCENT` and `nana_damage >= 0`, a second value in BC 800 56u sits beside the tag on the outer side, labelled "NANA" in `label`, same ramp and outline.
+
+**Over-fighter tags.** A slanted port-colour chip, BC 800 22u `void`, 3u `void` ring, 7u pointer beneath, positioned from `tag_x`, `tag_y`. Shows the nickname when the preference is on, otherwise the port label. Hidden when `tag_visible` is 0.
+
+**Off-screen pointers.** From `offscreen_edge`: a 34u port-colour chevron on that edge at the published position, with the port label inside. No bubble.
+
+**Set score** (ranked, when published): diamonds of 14u stacked at the centre between the plates, won games in the winner's port colour.
+
+**Preferences honoured**: hide percents, hide emblems, no GO text, HUD fade, Nana percent, PAL stock icons, nicknames, stock scale, damage scale. HUD fade lowers a plate to 35% while its own fighter is within its bounds, with `fast` in and out.
+
+**Series emblems** are not drawn by default. If the preference asks for them and the disc provides them, they sit behind the digits at 16% in `paper`.
+
+**Legibility over every stage.** The 6u outline and the hard shadow are the mechanism. Acceptance is by capture on Fountain of Dreams (bright floor), Yoshi's Story (saturated), Pokemon Stadium (busy), Final Destination (dark), Brinstar (red) and Dream Land, at 0%, 60%, 120% and 180%. No per-stage tuning and no backing panels.
+
+**Gutter layout** (optional, phase 5): when the game is 4:3 inside a 16:9 window, the 240u gutters can hold the plates as vertical cards (portrait, tag, digits at 112u, stocks), leaving the game frame untouched, as on a tournament stream. Off by default.
+
+4:3: nothing changes for 1v1; four-player columns start at `60 + 345k` u at scale 0.72.
+
+### 6.11 Pause
+
+Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_pause_hud_hidden`.
+
+- Scrim: `void` 58%, in over `fast`. The HUD is drawn above the scrim at full strength, frozen.
+- Viewfinder: four 64u corner brackets, 4u `paper`, inset 44u, scaling from 1.05 to 1 with `snap` over `base`. Top right: two pause bars and `mono-l` "PAUSED · FRAME n". This is the signature; it says what Melee's pause is, a camera.
+- Blade: from the left edge, 760u wide at its base, `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`).
+- On the blade from (110, 150): the pauser's chip and "NAME PAUSED" in `label-l`; "PAUSED" in `display-xl` 150u; then four rows of 84u (index in `mono`, name in BC 700 56u `mist`): Continue, Restart, Camera, Quit Match, following `match_pause_cursor`.
+- Selected row: a plate in the pauser's port colour with a (8, 8) deep-colour shadow, text `void` at 68u, the confirming prompt at the right. Quit Match is `danger` when not selected.
+- Legend at the blade's foot in `label`: L R A START end match; Z hold to hide HUD (or "Z Retry" when `match_pause_z_is_retry`); C rotate camera.
+- Camera selected and confirmed: the blade slides out; brackets and the legend stay.
+- Training pause (`match_is_training_pause`): the same blade, wider (900u), with the training options as rows that carry values in the 6.3 slider style.
+- No pauser known (`match_pauser < 0`): the edge and plate are `paper`.
+- Unpause: everything leaves in 100 ms; the game is live on frame 0.
+
+### 6.12 Results
+
+Frame: `mockups/results.html`. Needs the results block of section 7; vanilla until then.
+
+- Winner blade: a full-height blade in the winner's port gradient covering roughly the left 46% at the base, with a `paper` 18u edge and a `void` shadow beyond it, halftone, and a ghost "1" at 1180u. Wipes in from the left over `slow`.
+- On it: `mono` meta line at the top ("GAME SET", stage, duration, mode); the winner's portrait at 2x in a slanted mask; "WINNER" in BC 800 44u tracked 0.22em `void`; the character name in `display-xl` 300u `paper` with a (12, 12) shadow, fitted to 780u; a tag row (port in `void` blade, name in `paper` blade) and the stocks left.
+- Right column from x 1150: set pips and rating delta when ranked; "RESULTS" in `display` 96u; one row per player in placing order (108u: a 96u place block in the port colour with the numeral in BC 900 84u, stock icon, name in BC 800 44u over a `mono` line, stocks kept and lost at the right); then head-to-head bars for 1v1 (value, `mono` caption, a 10u split bar in the two port colours, value) for KOs, damage dealt and self-destructs. With three or four players the bars become columns in the rows.
+- Teams: the blade is the winning team's colour and names both players; rows group by team.
+- No contest: the blade is `ink-700`, the word is "NO CONTEST", there is no numeral.
+- Sequence: blade 0 ms; portrait 120 ms; label 140; name 180; tag 240; right column 200 to 380; bars grow from the centre over 420 ms starting at 380. A or START skips to the end state on the first press and continues on the second; nothing delays the first press being accepted.
+- 1-P results (Classic, Adventure, All-Star, Stadium records) keep vanilla in this round.
+
+Signature: the winner blade.
+
+### 6.13 F1 PC Settings
+
+- Tokens only. Window `ink-900` 97%, 0 radius, 1u `ink-500` border, (10, 10) hard shadow.
+- Header: "PC SETTINGS" in `heading` 40u slanted, with the `mono` breadcrumb above. Left rail of sections in `title` 26u; the active one on a `signal` plate with `signal-ink` text.
+- Controls: toggle is a 44 x 22u blade track (`ink-700` off, `signal` on) with a `paper` blade thumb; slider is an 8u `ink-700` track with a `paper` fill and a 4u `signal` marker, value in tabular cells at the right; dropdown is a plate with a caret; buttons are blades (`paper` primary, outlined secondary, `danger` destructive).
+- Focus ring: 2u `signal`, 2u outside. Disabled: 35% opacity.
+- Body text Barlow 500 at 16 px minimum; settings are read at desk distance and must not be condensed.
+- The Redesigned UI section gains: Motion (Full / Reduced / Off), Damage delta chip, HUD layout (Console / Classic columns / Gutter when available), Colour-blind port palette.
+- The 320x240 preview thumbnail in `menu_previews/assets/redesigned.png` is regenerated from the new theme.
+
+### 6.14 Toasts and notifications
+
+Shown in `mockups/online.html`.
+
+- Stack at the top right, 64u from the edges, 520u wide, newest on top, at most three; older ones leave early.
+- A toast is an `ink-800` 96% plate with a 6u left edge in the owner's colour (a player's port colour, or `signal`, `ok`, `warn`, `danger`), a (8, 8) shadow, an optional chip, a title in `title` 26u, one or two lines of `body-s`, an optional prompt at the right, and a 3u life bar along the bottom that drains linearly.
+- In: slides from the right edge, `base`, `snap`. Out: 40u right and fade, 110 ms. Default life 5 s; errors stay until dismissed or resolved.
+- Toasts never take focus and never cover the HUD plates or the timer. During a match they are limited to one line and sit under the timer, 360u wide.
+- Existing host toasts (friends, invites, practice, replay) adopt this component.
+
+### 6.15 Other host overlays
+
+`net_overlay`, `replay_bar`, `replay_hud`, `training_overlay`, `practice_menu`, `signin_overlay`, `arena_panel`, `phob_menu`, `lab_view`, `coming_soon_overlay`. When Redesigned UI is on they take the 6.13 control set and these tokens: `mono` for readouts, tabular cells for every number, port chips for players, blades for buttons. Net stats in a match are one `mono` line under the timer ("28 MS · 2F · RB 1"), outlined, turning `warn` or `danger` by threshold with the word changing too ("UNSTABLE"). No layout redesign in this round.
+
+### 6.16 Surfaces the current code does not cover
+
+All of these fall back to vanilla, whole screen, until listed in a phase: rules and item switch, name entry and connect-code entry, tournament mode, event match select, trophy gallery, lottery and collection, sound test, VS records, snapshots, archives, language, erase data, memory-card prompts, "challenger approaching" and unlock notices, Classic / Adventure / All-Star interstitials, Target Test, Home-Run Contest and Multi-Man HUD extras, coin and bonus mode scoring, the debug menu. Of these, name entry (it is on the path to every online session) and the rules screens come first.
+
+---
+
+## 7. Data the snapshot must add
+
+Presentation only; all read from state the game already has. Bump `MU_RUI_SNAPSHOT_VERSION` to 3 and append fields.
+
+Screens: add `MU_RUI_SCREEN_RESULTS`, `MU_RUI_SCREEN_RANKED_SETUP`, `MU_RUI_SCREEN_VS_SPLASH`, `MU_RUI_SCREEN_LOADING`, and matching `MU_RUI_FLAG_*` bits.
+
+Character select:
+
+- `css_icon_rect[26][4]`: each icon's hit rectangle in cursor world space, exactly as hit-tested this frame. The host draws tiles from these.
+- `css_door_rect[4][4]` and, per door, the kind toggle, name tag, slider and team zones in the same space.
+- `css_ports[i].hover_icon` (0xFF when none), `is_local`, `connected`.
+- Rules as fields: item switch on or off, and a short free-text slot for build tags such as the UCF version.
+
+Stage select: `sss_picker_port`; `sss_pick_seconds_left` (or -1).
+
+Match:
+
+- `match_frame` (frames since GO; for the pause readout and banner timing).
+- `hud_players[i].is_local`, `score` (time and coin modes), `hp` (stamina), `last_hit_by` (-1 when none).
+- `set_games_won[4]`, `set_best_of` (0 when not a set).
+- `match_winner_port`, `match_winner_team` while the GAME banner is up (-1 otherwise).
+
+Results (new block): `count`; per entry `port`, `placing`, `char_kind`, `costume`, `team`, `is_cpu`, `name[28]`, `stocks_left`, `kos`, `falls`, `self_destructs`, `damage_dealt`, `damage_taken`; plus `stage_kind`, `duration_centiseconds`, `is_teams`, `no_contest`, `is_online`, `rating_before`, `rating_after` (NaN when not ranked).
+
+Ranked set (new block): game number, best-of, both players' identity as in the results entry, the stage list with a struck-by mask per player, whose turn, the action expected ("strike n", "pick"), seconds left.
+
+Net (host side, not from the game): ping, input delay, rollback frames, and a stability enum, exposed to the overlay next to `set_online_names`.
+
+Nothing here is read during rollback resimulation, and nothing is written back to the game.
+
+---
+
+## 8. Phases
+
+| Phase | Scope | Kind | Cost |
+|---|---|---|---|
+| **P0 Foundation** | Bundle the three font families and licences. `theme.h` v2: these tokens replace the old ones outright. Primitives: blade, sheared text, outlined text, hard shadow, tabular cells, halftone tile, hatch, blueprint grid, registration marks, button glyphs, chips. Motion header: curves, springs, timeline, stagger, the Motion setting. Grid v2 with the new margins. Dynamic font sizes on D3D12 and Vulkan, or the baked ladder. Capture harness: 1920x1080 and 1440x1080, one PNG per state, frame strips for motion, a synthetic bright and dark game frame. | Overlay, one engine item | Medium |
+| **P1 Match** | HUD (console, columns, teams, every state in 6.10), banners, pause. | Overlay; small snapshot additions | Medium |
+| **P2 Select** | Character select on vanilla geometry (publish rects, retire the 2x13 contract), stage select with updated rects and the hand-table schematic, loading band, screen transitions. | Overlay plus game shim | Medium to large |
+| **P3 Menus** | Title, menu tree, online menus, player card, matchmaking console, toasts, F1 theme, other overlays reskinned. | Overlay | Medium |
+| **P4 After the match** | Results (new hook and block), ranked set screen, rank reveal, VS splash, online character select console. | Game shim plus overlay | Large |
+| **P5 Extras, each optional** | Gutter HUD; colour-blind palette; live collision schematics; name entry and rules screens; pause blur; live 3D fighter in doors. | Mixed | Small to large each |
+
+Order rationale: P1 is where players spend their time and it needs nothing from the engine. P2 carries the one risky change (cursor geometry) and should land early enough to be play-tested online. P4 is last because it needs the most new game-side plumbing.
+
+Each phase ends with a capture set and a score against section 9.
+
+---
+
+## 9. Scoring rubric
+
+Scores are given per surface and then combined. A reviewer needs, for each surface: a 1920x1080 capture and a 1440x1080 capture of every state named in section 6; for anything that moves, a frame strip at 60 Hz from the trigger frame to rest; for the HUD, the six-stage, four-percent matrix of 6.10. Captures come from `redesigned_ui_test --render-previews` and from the running game. A surface with missing evidence scores 0 on the affected category.
+
+### Categories (100 points)
+
+| # | Category | Points | What full marks requires |
+|---|---|---|---|
+| 1 | Legibility and hierarchy | 20 | The primary element is found first at arm's length and at 25% zoom. All text meets its size floor. Over-game elements pass on the brightest and darkest captures with identical assets. Tabular numbers do not jitter between frames. |
+| 2 | System fidelity | 15 | Every colour is a token (sampled values within 2 per channel). Every face, weight, size and tracking matches its role. One slant, measured at 10 degrees within 0.5. No radius, glow, soft shadow or stray gradient. Ownership of colour respected. |
+| 3 | Layout and composition | 15 | Positions match the spec within 4u, or within 2u of published hit rects. Margins, gaps and alignments hold. 4:3 follows its notes with nothing clipped or overlapping. Ultrawide stays in the safe frame. Long names fit by shrinking. |
+| 4 | Motion and responsiveness | 15 | Frame 0 of every strip shows the new state. Durations within 20 ms of spec, curves visibly correct (no linear where `snap` is specified). Stagger counts and caps are right. Interrupting a transition never shows a broken frame. Reduced and Off behave as specified. |
+| 5 | Melee identity | 10 | The screen could belong to no other game: blueprint structure, signal plate, coins, port colours, forward lean are present where specified, and nothing reads as a generic dark dashboard. |
+| 6 | State coverage | 10 | Every state listed for the surface exists and is distinguishable in grayscale: idle, focus, selected, locked, disabled, error, loading, plus the surface's own. |
+| 7 | Craft | 10 | Pixel-level finish: crisp edges at 1080p and 4K, no blurry scaled type, no z-fighting, no 1 px gaps or seams, outlines even on all sides, disc art treated as specified, stand-ins when there is no disc. |
+| 8 | Safety and budget | 5 | No simulation or input-path change. Hidden in Clean Replays. Stable through rollback. Within the vertex and time budget of section 5. No full-screen flashes. |
+
+### Deduction guide
+
+Within a category: a blocking fault (the category's purpose is defeated) loses at least half the category; a clear fault a player would notice loses 2 to 4 points; a fault only a reviewer at 400% would find loses 1.
+
+### Hard caps (apply to the combined score)
+
+- Any animation delays an input or a value: cap 50.
+- Damage or stocks unreadable on any capture of the matrix: cap 60.
+- Vanilla and redesigned chrome visible in one frame: cap 70.
+- A surface in the phase's scope is missing: cap 80.
+- Copyrighted art, or a font without its licence, committed to the repo: score 0 until removed.
+
+### Combining surfaces
+
+Weighted mean of the surfaces in scope for the round, renormalised to the weights present:
+
+| Surface | Weight |
+|---|---|
+| Match HUD | 25 |
+| Character select (including online) | 20 |
+| Stage select | 10 |
+| Menu tree and online menus | 12 |
+| Results | 8 |
+| Banners and intro | 5 |
+| Pause | 5 |
+| Ranked set, reveal, VS splash | 5 |
+| Title, loading, transitions | 4 |
+| Settings, toasts, other overlays | 6 |
+
+A round reaches 100 only when every surface in scope scores 100 and no cap applies. Scores are reported as a table of category points per surface with one line of evidence for each deduction, so a second reviewer can reproduce them.
+
+---
+
+## 10. Decisions for Carl
+
+1. **Character select geometry.** This direction keeps the vanilla roster layout and retires the Abarra-style 2x13 strip, for muscle memory, larger targets and safer online hit-testing. It is the largest departure from the reference video. Confirm, or ask for the strip to stay as a selectable layout.
+2. **1v1 HUD position.** The centre console moves both percents to the bottom centre. Confirm it as the default, with "Classic columns" as the alternative in settings.
+3. **Fonts.** Approve bundling Barlow Condensed, Barlow and JetBrains Mono (OFL 1.1), adding about 1 MB.
+4. **Accent.** Signal yellow replaces the draft's crimson. Confirm.
+5. **Engine item in P0.** Dynamic font sizes on D3D12 and Vulkan (medium) versus the baked ladder (cheap, slightly softer giant type). Recommendation: do the engine work.
+6. **Blur.** Recommendation: do not build it. Say if you want it priced into P5 anyway.
+7. **The video.** The reviewer could not watch the reference videos. If there is a specific moment in them you want preserved, name it.
+
+### Carl's answers (2026-11-26)
+
+1. Character select: **vanilla geometry, restyled.** The 2x13 strip is retired; no strip option.
+2. 1v1 HUD: **centre console by default**, with "Classic columns" as a setting.
+3. Fonts: **approved** (Barlow Condensed, Barlow, JetBrains Mono, OFL 1.1).
+4. Accent: **signal yellow approved.**
+5. Engine item: **dynamic font sizes on D3D12 and Vulkan** (do the engine work).
+6. Blur: **no blur.**
+7. Video: no specific moment named yet.

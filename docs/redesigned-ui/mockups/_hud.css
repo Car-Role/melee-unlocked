@@ -1,0 +1,54 @@
+/* Shared by hud.html and pause.html: the stand-in game frame and the match HUD primitives.
+ * See DIRECTION.md section 6.10 (HUD) and 6.9 (banners) for the spec these implement. */
+/* ---------- stand-in game frame (NOT part of the design; it is the thing the HUD must survive) ---------- */
+.game { position: absolute; inset: 0; background: linear-gradient(#070a22 0%, #151a52 55%, #2a1e5c 100%); }
+.game .stars { position: absolute; inset: 0; background-image: radial-gradient(#fff 1px, transparent 1.5px), radial-gradient(#9ab 1px, transparent 1.5px);
+  background-size: 190px 170px, 130px 110px; background-position: 20px 30px, 80px 90px; opacity: 0.5; }
+.plat { position: absolute; background: linear-gradient(#5d6aa8, #2a3160); border-top: 6px solid #aab6ff; border-radius: 4px; }
+.main { left: 420px; top: 700px; width: 1080px; height: 80px; border-radius: 4px 4px 60px 60px; }
+.fighter { position: absolute; width: 64px; height: 110px; border-radius: 32px; background: linear-gradient(#e9ecff, #8d95c4); box-shadow: inset -8px -10px 0 rgba(0,0,0,0.25); }
+body.s-bright .game { background: linear-gradient(#cfe0ff 0%, #f1ecff 50%, #ffffff 72%, #e8f6ff 100%); }
+body.s-bright .stars { display: none; }
+body.s-bright .plat { background: linear-gradient(#f6f1ff, #cfc6ee); border-top-color: #fff; }
+body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
+
+/* ---------- outlined HUD type: fill colour is never what makes it readable ---------- */
+.o { -webkit-text-stroke: 12px var(--void); paint-order: stroke fill; text-shadow: 6px 6px 0 rgba(5,6,15,0.55); }
+.o-s { -webkit-text-stroke: 7px var(--void); paint-order: stroke fill; text-shadow: 3px 3px 0 rgba(5,6,15,0.55); }
+
+/* ---------- timer ---------- */
+.timer { position: absolute; left: 0; right: 0; top: 30px; text-align: center; transform: skewX(var(--slant)); }
+.timer .t { font: 700 68px/1 'Barlow Condensed'; color: var(--paper); letter-spacing: 0.01em; }
+.timer .t b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
+.timer .cs { font-size: 40px; color: var(--mist); margin-left: 2px; }
+.timer .cs b { width: 0.47em; }
+
+/* ---------- player plate ---------- */
+.pl { position: absolute; bottom: 40px; width: 400px; transform: skewX(var(--slant)); }
+.pl.l { transform-origin: 100% 100%; text-align: right; }
+.pl.r { transform-origin: 0 100%; text-align: left; }
+.pl .stocks { display: flex; gap: 8px; height: 40px; align-items: center; }
+.pl.l .stocks { justify-content: flex-end; padding-right: 10px; } .pl.r .stocks { padding-left: 10px; }
+.pl .stocks .stock { transform: skewX(var(--unslant)); }
+.pl .dmg { display: inline-flex; align-items: baseline; font: 800 140px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); margin-top: 2px; position: relative; }
+.pl .dmg b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+.pl .dmg .pct { font-size: 66px; margin-left: 6px; }
+.pl .tag { display: flex; margin-top: 10px; height: 34px; }
+.pl.l .tag { justify-content: flex-end; }
+.pl .tag .port { background: var(--pc); color: var(--void); font: 800 24px/34px 'Barlow Condensed'; padding: 0 12px; letter-spacing: 0.03em; }
+.pl .tag .name { background: rgba(10,12,28,0.94); color: var(--paper); font: 700 24px/31px 'Barlow Condensed'; padding: 0 16px; letter-spacing: 0.04em;
+  text-transform: uppercase; border-bottom: 3px solid var(--pc); }
+.pl .tag .hz { width: 44px; background: var(--pc); position: relative; }       /* last-stock hazard end-cap (static) */
+.pl .tag .hz::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, var(--void) 7px 13px); }
+.p1 { --pc: var(--p1); } .p2 { --pc: var(--p2); } .p3 { --pc: var(--p3); } .p4 { --pc: var(--p4); } .pc { --pc: var(--cpu); }
+.delta { position: absolute; top: 2px; background: var(--paper); color: var(--void); font: 800 30px/38px 'Barlow Condensed'; padding: 0 10px; opacity: 0;
+  -webkit-text-stroke: 0; text-shadow: none; box-shadow: 0 0 0 3px var(--void); letter-spacing: 0.02em; }
+.pl.r .delta { left: 262px; } .pl.l .delta { right: 262px; }
+.setpips { position: absolute; left: 960px; bottom: 96px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.setpips i { display: block; width: 14px; height: 14px; transform: rotate(45deg); box-shadow: 0 0 0 3px var(--void); }
+.setpips .mono { color: var(--paper); text-shadow: 0 0 0 var(--void); background: rgba(10,12,28,0.9); padding: 2px 6px; }
+
+/* over-fighter tag + off-screen pointer */
+.ftag { position: absolute; transform: skewX(var(--slant)); font: 800 22px/28px 'Barlow Condensed'; color: var(--void); background: var(--pc); padding: 0 10px; box-shadow: 0 0 0 3px var(--void); }
+.ftag::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -7px; border: 7px solid transparent; border-top: 9px solid var(--pc); }
+

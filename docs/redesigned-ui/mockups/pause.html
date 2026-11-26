@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Pause</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<style>
+  /* scrim: flat ink, no blur required. Optional engine blur (P3) only softens what is behind it. */
+  .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); animation: fadein var(--t-fast) linear both; }
+  @keyframes fadein { from { opacity: 0; } }
+
+  /* viewfinder: Melee's pause IS a camera. Four brackets snap in around the frozen frame. */
+  .vf { position: absolute; inset: 44px; pointer-events: none; animation: vf var(--t-base) var(--e-snap) both; }
+  @keyframes vf { from { transform: scale(1.05); opacity: 0; } }
+  .vf i { position: absolute; width: 64px; height: 64px; border: 4px solid var(--paper); }
+  .vf i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } .vf i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
+  .vf i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } .vf i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+  .rec { position: absolute; right: 84px; top: 70px; display: flex; align-items: center; gap: 14px; color: var(--paper); }
+  .rec .bars { display: flex; gap: 5px; } .rec .bars i { width: 7px; height: 22px; background: var(--paper); }
+  .rec .mono-l b { color: var(--haze); font-weight: 500; }
+
+  /* the blade: one slanted panel from the left edge, edged in the pauser's port colour */
+  .blade-p { position: absolute; left: -140px; top: -40px; bottom: -40px; width: 760px; transform: skewX(var(--slant)); transform-origin: 0 100%;
+    background: rgba(10,12,28,0.95); box-shadow: 14px 0 0 var(--p1), 26px 0 0 rgba(5,6,15,0.5); animation: bladein var(--t-base) var(--e-snap) both; }
+  @keyframes bladein { from { transform: skewX(var(--slant)) translateX(-760px); } }
+  .blade-p .bp-grid { opacity: 0.5; }
+  .pmenu { position: absolute; left: 110px; top: 150px; width: 560px; animation: fadein var(--t-fast) linear both; animation-delay: 40ms; }
+  .who { display: flex; align-items: center; gap: 14px; color: var(--mist); }
+  .ttl { margin-top: 14px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; letter-spacing: -0.005em; }
+  .rows { margin-top: 44px; position: relative; }
+  .mrow { position: relative; height: 84px; display: flex; align-items: center; gap: 22px; padding-left: 4px;
+    animation: rin var(--t-base) var(--e-snap) both; }
+  .mrow:nth-child(2) { animation-delay: 24ms; } .mrow:nth-child(3) { animation-delay: 48ms; } .mrow:nth-child(4) { animation-delay: 72ms; } .mrow:nth-child(5) { animation-delay: 96ms; }
+  @keyframes rin { from { opacity: 0; transform: translateX(-22px); } }
+  .mrow .mono { color: var(--haze); width: 26px; position: relative; z-index: 2; }
+  .mrow .n { font: 700 56px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; }
+  .mrow .k { margin-left: auto; margin-right: 40px; position: relative; z-index: 2; color: var(--haze); display: flex; gap: 8px; align-items: center; }
+  .mrow.sel .n { color: var(--void); font-weight: 800; font-size: 68px; } .mrow.sel .mono { color: var(--void); font-weight: 700; }
+  .selp { position: absolute; left: -260px; top: 0; width: 840px; height: 84px; background: var(--p1); transform: skewX(var(--slant));
+    box-shadow: 8px 8px 0 var(--p1d); animation: platein var(--t-base) var(--e-snap) both; transform-origin: 0 50%; }
+  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
+  .mrow.danger .n { color: var(--danger); opacity: 0.9; }
+  .legend { position: absolute; left: 110px; bottom: 60px; width: 500px; display: grid; gap: 12px; color: var(--mist); }
+  .legend div { display: flex; align-items: center; gap: 12px; font: 600 16px/1 'Barlow'; letter-spacing: 0.08em; text-transform: uppercase; }
+  .legend .keys { display: flex; gap: 5px; width: 190px; }
+
+  /* HUD stays above the scrim, frozen and fully legible */
+  .hudlayer { position: absolute; inset: 0; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="game">
+    <div class="stars"></div>
+    <div class="plat main"></div>
+    <div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
+    <div class="fighter" style="left:900px;top:592px"></div>
+    <div class="fighter" style="left:1206px;top:432px"></div>
+  </div>
+  <div class="scrim"></div>
+
+  <div class="hudlayer">
+    <div class="timer o-s"><span class="t"><b>0</b><b>6</b>:<b>4</b><b>2</b><span class="cs">.<b>1</b><b>7</b></span></span></div>
+    <div class="pl l p1" style="left:504px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#F7F1EC"><b>1</b><b>2</b><span class="pct">%</span></div>
+      <div class="tag"><span class="name">Carl</span><span class="port">P1</span></div>
+    </div>
+    <div class="pl r p2" style="left:1016px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#FF9E4B"><b>7</b><b>8</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port">P2</span><span class="name">Mang0</span></div>
+    </div>
+  </div>
+
+  <div class="rec"><span class="bars"><i></i><i></i></span><span class="mono-l">PAUSED <b>· FRAME 24 102</b></span></div>
+
+  <div class="blade-p"><div class="bp-grid"></div></div>
+  <div class="pmenu">
+    <div class="who"><span class="chip p1">P1</span><span class="label-l">Carl paused</span></div>
+    <div class="ttl">Paused</div>
+    <div class="rows">
+      <div class="mrow sel"><span class="selp"></span><span class="mono">01</span><span class="n">Continue</span><span class="k"><b class="gc st" style="border-color:var(--void);color:var(--void)">START</b></span></div>
+      <div class="mrow"><span class="mono">02</span><span class="n">Restart</span></div>
+      <div class="mrow"><span class="mono">03</span><span class="n">Camera</span><span class="k label">Free look</span></div>
+      <div class="mrow danger"><span class="mono">04</span><span class="n">Quit Match</span></div>
+    </div>
+  </div>
+  <div class="vf"><i></i><i></i><i></i><i></i></div>
+  <div class="legend">
+    <div><span class="keys"><b class="gc lr">L</b><b class="gc lr">R</b><b class="gc a">A</b><b class="gc st">START</b></span>End match</div>
+    <div><span class="keys"><b class="gc z">Z</b></span>Hold to hide HUD</div>
+    <div><span class="keys"><b class="gc" style="background:var(--signal)">C</b></span>Rotate camera</div>
+  </div>
+</div>
+<script src="_stage.js"></script>
+</body>
+</html>

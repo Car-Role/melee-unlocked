@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Online Play</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  .bg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 74% 42%, #14285e 0%, #0e1436 42%, var(--ink-900) 76%); }
+  .ghost { position: absolute; right: -60px; top: 96px; font: 900 520px/0.8 'Barlow Condensed'; letter-spacing: -0.02em; color: transparent;
+    -webkit-text-stroke: 2px rgba(91,108,255,0.16); transform: skewX(var(--slant)); white-space: nowrap; }
+
+  .eyebrow { position: absolute; left: 64px; top: 150px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); }
+  /* service pages: L / R flips the whole list, like vanilla page tabs */
+  .svc { position: absolute; left: 64px; top: 186px; display: flex; align-items: center; gap: 14px; }
+  .svc .seg { display: inline-flex; transform: skewX(var(--slant)); height: 52px; }
+  .svc .seg span { display: flex; align-items: center; padding: 0 24px; font: 700 26px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--haze); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); }
+  .svc .seg span.on { background: var(--paper); color: var(--void); box-shadow: none; }
+  .svc .label { color: var(--haze); display: flex; align-items: center; gap: 8px; }
+
+  .list { position: absolute; left: 0; top: 272px; width: 900px; }
+  .row { position: relative; height: 100px; display: flex; align-items: center; padding-left: 64px; gap: 28px; animation: rowin var(--t-base) var(--e-snap) both; }
+  .row:nth-child(3) { animation-delay: 24ms; } .row:nth-child(4) { animation-delay: 48ms; } .row:nth-child(5) { animation-delay: 72ms; } .row:nth-child(6) { animation-delay: 96ms; }
+  @keyframes rowin { from { opacity: 0; transform: translateX(-28px); } }
+  .row .idx { width: 34px; color: var(--haze); position: relative; z-index: 2; }
+  .row .name { font: 700 64px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); opacity: 0.78; transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; }
+  .row.sel .idx { color: var(--signal-ink); font-weight: 700; }
+  .row.sel .name { font-weight: 800; font-size: 82px; color: var(--signal-ink); opacity: 1; }
+  .row.dis .name { opacity: 0.3; }
+  .row .tail { margin-left: auto; margin-right: 130px; position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; }
+  /* inline slider: a row can carry a left/right value (queue type) */
+  .sl { display: flex; align-items: center; gap: 10px; font: 700 22px/1 'Barlow Condensed'; letter-spacing: 0.1em; color: var(--signal-ink); }
+  .sl .ar { width: 0; height: 0; border: 8px solid transparent; } .sl .ar.l { border-right: 11px solid var(--signal-ink); } .sl .ar.r { border-left: 11px solid var(--signal-ink); }
+  .sl .val { background: var(--signal-ink); color: var(--signal); padding: 0 14px; height: 36px; display: flex; align-items: center; transform: skewX(var(--slant)); }
+  .soon { transform: skewX(var(--slant)); font: 700 16px/26px 'Barlow Condensed'; letter-spacing: 0.12em; padding: 0 10px; color: var(--haze); box-shadow: inset 0 0 0 1px var(--ink-500); }
+  .plate { position: absolute; left: -80px; top: 0; width: 900px; height: 100px; background: var(--signal); transform: skewX(var(--slant));
+    box-shadow: 10px 10px 0 var(--signal-deep); animation: platein var(--t-base) var(--e-snap) both; transform-origin: 0 50%; }
+  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
+  .desc { position: absolute; left: 64px; top: 800px; width: 720px; color: var(--mist); }
+
+  /* ---------- player card ---------- */
+  .card { position: absolute; left: 1010px; top: 196px; width: 846px; animation: cardin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  @keyframes cardin { from { opacity: 0; transform: translateX(36px); } }
+  .card .id { display: flex; align-items: flex-end; gap: 26px; }
+  .card .av { width: 150px; height: 150px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); }
+  .card .tg { font: 800 120px/0.82 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .card .code { margin-top: 10px; color: var(--mist); display: flex; gap: 14px; align-items: center; }
+  .card .code .dot { margin: 0; }
+  .card .rule { margin-top: 30px; height: 2px; background: linear-gradient(to right, var(--paper) 0 120px, rgba(244,246,255,0.14) 120px); }
+  .rank { margin-top: 30px; display: grid; grid-template-columns: 300px 1fr; gap: 0 36px; align-items: end; }
+  .rank .tier { font: 800 84px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .rank .tier small { display: block; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.08em; color: var(--haze); margin-bottom: 12px; transform: skewX(var(--unslant)); }
+  .rank .rt { display: flex; align-items: baseline; gap: 14px; }
+  .rank .rt .n { font: 800 84px/0.84 'Barlow Condensed'; } .rank .rt .d { background: var(--ok); color: var(--void); font: 800 24px/32px 'Barlow Condensed'; padding: 0 10px; transform: skewX(var(--slant)); }
+  .prog { grid-column: 1 / 3; margin-top: 22px; }
+  .prog .trk { height: 10px; background: var(--ink-700); transform: skewX(var(--slant)); position: relative; }
+  .prog .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 64%; background: var(--paper); }
+  .prog .trk b { position: absolute; left: 64%; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
+  .prog .cap { margin-top: 10px; display: flex; justify-content: space-between; color: var(--haze); }
+  .net { margin-top: 34px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 24px; }
+  .net div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
+  .net .mono { color: var(--haze); display: block; } .net .h1 { display: block; margin-top: 6px; font-size: 38px; }
+
+  /* ---------- matchmaking console: status is never a spinner alone; it always says what and for how long ---------- */
+  .mm { position: absolute; left: 1010px; top: 790px; width: 846px; height: 150px; background: rgba(16,19,43,0.94); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 6px 0 0 var(--signal);
+    padding: 22px 28px 0 34px; animation: cardin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
+  .mm .top { display: flex; align-items: baseline; gap: 18px; }
+  .mm .s { font: 800 54px/1 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .mm .el { font: 700 40px/1 'Barlow Condensed'; color: var(--signal); }
+  .mm .sub { margin-left: auto; color: var(--haze); display: flex; gap: 10px; align-items: center; }
+  .scan { margin-top: 20px; height: 8px; background: var(--ink-700); position: relative; overflow: hidden; transform: skewX(var(--slant)); }
+  .scan i { position: absolute; top: 0; bottom: 0; left: 38%; width: 26%; background: var(--signal); animation: scan 1.4s var(--e-swift) infinite; }
+  @keyframes scan { from { left: -26%; } to { left: 100%; } }
+  .mm .steps { margin-top: 14px; display: flex; gap: 22px; color: var(--haze); }
+  .mm .steps b { color: var(--paper); font-weight: 500; } .mm .steps .on { color: var(--signal); }
+
+  /* ---------- toast: top-right, slides from the edge, never steals focus ---------- */
+  .toast { position: absolute; right: 64px; top: 78px; width: 520px; background: rgba(16,19,43,0.96); box-shadow: inset 6px 0 0 var(--p2), 8px 8px 0 rgba(5,6,15,0.5);
+    padding: 16px 20px 16px 28px; display: flex; gap: 16px; align-items: center; animation: toast 6s var(--e-snap) infinite; }
+  @keyframes toast { 0% { transform: translateX(600px); opacity: 0; } 4%, 86% { transform: none; opacity: 1; } 90%, 100% { transform: translateX(40px); opacity: 0; } }
+  .toast .t1 { font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.03em; } .toast .t2 { margin-top: 6px; color: var(--mist); font: 500 16px/20px 'Barlow'; }
+  .toast .act { margin-left: auto; display: flex; gap: 8px; align-items: center; color: var(--mist); }
+  .toast .life { position: absolute; left: 6px; right: 0; bottom: 0; height: 3px; background: var(--p2); transform-origin: 0 50%; animation: life 6s linear infinite; }
+  @keyframes life { 0%, 4% { transform: scaleX(1); } 86%, 100% { transform: scaleX(0); } }
+  body.s-shot .toast, body.s-shot .toast .life { animation: none; } body.s-shot .toast .life { transform: scaleX(0.6); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg"></div><div class="bp-grid" style="opacity:.55"></div>
+  <div class="ghost">RANKED</div>
+  <div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>ONLINE PLAY</div>
+
+  <div class="eyebrow label-l"><i></i>Online Play</div>
+  <div class="svc">
+    <div class="seg"><span class="on">YouGame</span><span>Slippi</span></div>
+    <span class="label"><b class="gc lr">L</b><b class="gc lr">R</b>Switch service</span>
+  </div>
+
+  <div class="list">
+    <div class="row sel"><span class="plate"></span><span class="idx mono">01</span><span class="name">Ranked</span>
+      <span class="tail"><span class="sl"><i class="ar l"></i><span class="val">SINGLES</span><i class="ar r"></i></span></span></div>
+    <div class="row"><span class="idx mono">02</span><span class="name">Unranked</span></div>
+    <div class="row"><span class="idx mono">03</span><span class="name">Doubles</span></div>
+    <div class="row"><span class="idx mono">04</span><span class="name">Friends</span></div>
+    <div class="row dis"><span class="idx mono">05</span><span class="name">Squad Strike</span><span class="tail"><span class="soon">COMING SOON</span></span></div>
+  </div>
+  <p class="desc body">Competitive ranked sets with matchmaking rating. Best of three, stage strikes before game one. Left / Right switches Singles and Doubles.</p>
+
+  <div class="card">
+    <div class="id">
+      <div class="av ph"></div>
+      <div><div class="tg">Carl</div><div class="code mono-l"><span class="dot"></span>CARL#123<span class="c-haze">· SIGNED IN</span></div></div>
+    </div>
+    <div class="rule"></div>
+    <div class="rank">
+      <div class="tier"><small>RANK</small>Gold II</div>
+      <div class="rt"><span class="n tnum">1642.8</span><span class="d">+18.4</span><span class="mono c-haze">LAST SET</span></div>
+      <div class="prog"><div class="trk"><i></i><b></b></div><div class="cap mono"><span>GOLD II · 1598</span><span>GOLD III · 1668</span></div></div>
+    </div>
+    <div class="net">
+      <div><span class="mono">PING</span><span class="h1 tnum c-ok">28 MS</span></div>
+      <div><span class="mono">INPUT DELAY</span><span class="h1 tnum">2 F</span></div>
+      <div><span class="mono">SETS TODAY</span><span class="h1 tnum">5 – 2</span></div>
+      <div><span class="mono">REGION</span><span class="h1">NA EAST</span></div>
+    </div>
+  </div>
+
+  <div class="mm">
+    <div class="top"><span class="s">Searching</span><span class="el tnum">0:14</span><span class="sub label"><b class="gc b">B</b>Cancel</span></div>
+    <div class="scan"><i></i></div>
+    <div class="steps mono"><span><b>QUEUE</b> RANKED SINGLES</span><span class="on">FINDING OPPONENT</span><span>CONNECTING</span><span>CHARACTER SELECT</span></div>
+  </div>
+
+  <div class="toast">
+    <span class="chip p2">ZAIN</span>
+    <div><div class="t1">Lobby invite</div><div class="t2">Zain invited you to a friends lobby.</div></div>
+    <span class="act label"><b class="gc y">Y</b>Join</span>
+    <i class="life"></i>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Find match</span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="hint"><b class="gc lr">L</b><b class="gc lr">R</b>Service</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">ROLLBACK NETPLAY · CLEAN REPLAYS OFF</span>
+  </div>
+</div>
+<div class="dev"><a href="#">live (toast loops)</a><a href="#shot">still</a></div>
+<script src="_stage.js"></script>
+</body>
+</html>

@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -237,6 +238,10 @@ void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
 }
 
 void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
+  // Tests (MELEE_TEST_RUI_FIXED_DT=1, tools/rui_capture.py): every drawn frame advances the
+  // animations by exactly 1/60 s, so hidden --fast captures land on the same animation frame.
+  static const bool fixed_dt = [] { const char* v = std::getenv("MELEE_TEST_RUI_FIXED_DT"); return v && *v == '1'; }();
+  if (fixed_dt) dt = 1.0f / 60.0f;
   g_assets.pump_retired();
   const uint32_t f = g_flags.load(std::memory_order_relaxed);
   if (!(f & MU_RUI_FLAG_ENABLED)) return;
