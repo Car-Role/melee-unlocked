@@ -15,6 +15,7 @@ struct CachedTex {
   ImGuiContext* registered_in = nullptr;
   int w = 0, h = 0;
   bool attempted = false;
+  float coverage = 0.0f;   // stock icons: radius of the art's opaque pixels from the centre (native px)
 };
 
 struct RetiredTex {
@@ -518,14 +519,19 @@ class DiscAssetBank {
     stage_special_ = {};
   }
 
-  // Returns an ImTextureData* for a fighter's costume-matched 24x24 stock icon (IfAll.usd).
-  ImTextureData* stock_icon(int ckind, int costume) {
+  // Returns an ImTextureData* for a fighter's costume-matched 24x24 stock icon (IfAll.usd), enlarged
+  // `k` times with nearest sampling: drawn with the bilinear sampler at a size between k-1 and k
+  // times native, that is sharp-bilinear (DIRECTION.md 3.8). `coverage` receives the radius of the
+  // art's opaque pixels from the icon centre, in native pixels.
+  ImTextureData* stock_icon(int ckind, int costume, int k = 1, float* coverage = nullptr) {
     if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
     const int c = std::clamp(costume, 0, 5);
-    const int key = ckind * 8 + c;
+    k = std::clamp(k, 1, 8);
+    const int key = (ckind * 8 + c) * 16 + k;
     auto& entry = stock_textures_[key];
     if (entry.attempted) {
       if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      if (coverage) *coverage = entry.coverage;
       return entry.tex.get();
     }
     entry.attempted = true;
@@ -539,6 +545,28 @@ class DiscAssetBank {
     DecodedImage img;
     if (!decode_from_texanim(ifall_view_, stock_table_, base + c * 30, &img)) {
       if (c == 0 || !decode_from_texanim(ifall_view_, stock_table_, base, &img)) return nullptr;
+    }
+    // Coverage: the farthest pixel with alpha over half from the centre, to the pixel's far corner.
+    float cov = 0.0f;
+    const float cx = img.w * 0.5f, cy = img.h * 0.5f;
+    for (int y = 0; y < img.h; ++y)
+      for (int x = 0; x < img.w; ++x)
+        if (img.rgba[((size_t)y * img.w + x) * 4 + 3] > 127) {
+          const float dx = std::max(std::fabs(x - cx), std::fabs(x + 1.0f - cx));
+          const float dy = std::max(std::fabs(y - cy), std::fabs(y + 1.0f - cy));
+          cov = std::max(cov, std::sqrt(dx * dx + dy * dy));
+        }
+    entry.coverage = cov > 0.0f ? cov : img.w * 0.5f;
+    if (coverage) *coverage = entry.coverage;
+    if (k > 1) {
+      DecodedImage big;
+      big.w = img.w * k;
+      big.h = img.h * k;
+      big.rgba.resize((size_t)big.w * big.h * 4);
+      for (int y = 0; y < big.h; ++y)
+        for (int x = 0; x < big.w; ++x)
+          std::memcpy(&big.rgba[((size_t)y * big.w + x) * 4], &img.rgba[((size_t)(y / k) * img.w + x / k) * 4], 4);
+      img = std::move(big);
     }
     entry.w = img.w;
     entry.h = img.h;

@@ -329,14 +329,19 @@ inline float cap_height(ImFont* font, float px) {
   return (g && g->Y1 > g->Y0) ? (g->Y1 - g->Y0) : px * 0.7f;
 }
 
-// Hand kerning for display sizes (3.2): the pairs the rasteriser leaves loose.
+// Hand kerning for display sizes (3.2): the pairs the rasteriser leaves loose, in em. Checked at
+// 300u on every banner and pause word (review round 1, F3).
 inline float kern_pair(unsigned int a, unsigned int b) {
   auto up = [](unsigned int c) { return (c >= 'a' && c <= 'z') ? c - 32u : c; };
   a = up(a); b = up(b);
-  if ((a == 'A' && b == 'V') || (a == 'V' && b == 'A') || (a == 'T' && b == 'A') || (a == 'A' && b == 'T') ||
-      (a == 'L' && b == 'T') || (a == 'F' && b == 'O') || (a == 'A' && b == 'Y') || (a == 'Y' && b == 'A') ||
-      (a == 'P' && b == 'A') || (a == 'T' && b == 'O'))
-    return -0.03f;
+  struct Pair { char a, b; float em; };
+  static const Pair kPairs[] = {
+      {'P', 'A', -0.05f}, {'A', 'Y', -0.05f}, {'Y', 'A', -0.05f}, {'A', 'T', -0.04f}, {'T', 'A', -0.04f},
+      {'L', 'Y', -0.04f}, {'A', 'V', -0.03f}, {'V', 'A', -0.03f}, {'L', 'T', -0.03f}, {'F', 'O', -0.03f},
+      {'T', 'O', -0.03f}, {'R', 'A', -0.02f}, {'U', 'A', -0.02f}, {'A', 'U', -0.01f},
+  };
+  for (const Pair& p : kPairs)
+    if ((unsigned int)p.a == a && (unsigned int)p.b == b) return p.em;
   return 0.0f;
 }
 
@@ -449,6 +454,7 @@ struct Ink {
   ImU32 outline_col = 0;
   ImVec2 shadow{0.0f, 0.0f};          // offset of the hard shadow (of the outlined shape)
   ImU32 shadow_col = 0;
+  float alpha = -1.0f;                // >= 0: the ink's own opacity instead of the fill's
 };
 inline Ink ink_over_game(float outline_px, float shadow_px, float shadow_alpha = tok::kHardShadow) {
   Ink k;
@@ -482,7 +488,8 @@ inline float draw_text(ImDrawList* dl, const Type& t, ImVec2 pos, ImU32 col, con
   }
   const bool slant = slant_override ? slant_value : t.slant;
   const Affine mm = slant ? m.after(Affine::shear_about(pos.y)) : m;
-  if (ink && (ink->outline > 0.0f || ink->shadow_col != 0)) emit_ink(dl, t.font, t.px, quads, *ink, mm, alpha_of(col));
+  if (ink && (ink->outline > 0.0f || ink->shadow_col != 0))
+    emit_ink(dl, t.font, t.px, quads, *ink, mm, ink->alpha >= 0.0f ? ink->alpha : alpha_of(col));
   emit_glyphs(dl, t.font, quads, col, mm);
   return w;
 }
@@ -545,6 +552,15 @@ inline void blade_shadowed(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImU32 col, ImVe
   const float oy = std::isnan(origin_y) ? p1.y : origin_y;
   blade(dl, ImVec2(p0.x + shadow.x, p0.y + shadow.y), ImVec2(p1.x + shadow.x, p1.y + shadow.y), shadow_col,
         oy + shadow.y, m);
+  blade(dl, p0, p1, col, oy, m);
+}
+// A blade over the live game (3.5, review round 1 F2): the blade grown by `ring` on every side in
+// `void`, hard edged, drawn under it. Both share the shear origin, so the ring is even all round.
+inline void blade_outlined(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImU32 col, float ring, float origin_y = NAN,
+                           const Affine& m = Affine{}, float ring_alpha = -1.0f) {
+  const float oy = std::isnan(origin_y) ? p1.y : origin_y;
+  const float ra = ring_alpha >= 0.0f ? ring_alpha : alpha_of(col);
+  blade(dl, ImVec2(p0.x - ring, p0.y - ring), ImVec2(p1.x + ring, p1.y + ring), tok::void_(ra), oy, m);
   blade(dl, p0, p1, col, oy, m);
 }
 // Outline of a blade (inner stroke of `w` pixels).

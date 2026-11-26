@@ -101,6 +101,18 @@ inline Entrance enter(float elapsed, float duration, const Bezier& curve = kSnap
   e.t = k;
   return e;
 }
+// An entrance for anything that carries a value or answers an input (review round 1, F7): it is
+// at full opacity on its first frame and animates travel only. Reduced and Off: at rest at once.
+inline Entrance enter_value(float elapsed, float duration, const Bezier& curve = kSnap, float delay = 0.0f) {
+  Entrance e;
+  if (!full()) return e;
+  const float local = elapsed - delay;
+  const float p = duration > 0.0f ? clamp01(local / duration) : 1.0f;
+  const float k = curve.eval(p);
+  e.travel = 1.0f - k;
+  e.t = k;
+  return e;
+}
 // The matching exit: 60% of the entrance's duration, on `exit`.
 inline Entrance leave(float elapsed, float entrance_duration) {
   Entrance e;

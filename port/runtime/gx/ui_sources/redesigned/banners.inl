@@ -21,7 +21,7 @@ inline void reset(BannerState& s) { s = BannerState{}; }
 
 enum class Caps { Ports, Paper, Ok, Danger, DangerHatch };
 
-// The band: 200u at y 440, full picture width plus 80u bleed, ink-900 90% with 2u paper edges and a
+// The band: 200u at y 440, full picture width plus 80u bleed, ink-900 94% with 2u paper edges and a
 // 220u striped end-cap at each end. `reveal` 0..1 grows it from the left; `conceal` 0..1 wipes it
 // off to the right.
 inline void draw_band(ImDrawList* dl, const MuRedesignedUiSnapshot& snap, const theme::SwissGrid& g, Caps caps,
@@ -34,7 +34,7 @@ inline void draw_band(ImDrawList* dl, const MuRedesignedUiSnapshot& snap, const 
   if (clip_r <= clip_l || alpha <= 0.0f) return;
   dl->PushClipRect(ImVec2(std::max(clip_l, g.pic_min.x), g.pic_min.y), ImVec2(std::min(clip_r, g.pic_max.x), g.pic_max.y), true);
   const float edge = g.stroke(2.0f);
-  theme::blade(dl, ImVec2(x0, y0), ImVec2(x1, y1), tok::ink900(0.90f * alpha), mid);
+  theme::blade(dl, ImVec2(x0, y0), ImVec2(x1, y1), tok::ink900(0.94f * alpha), mid);
   const bool danger_edges = (caps == Caps::DangerHatch);
   const ImU32 edge_col = danger_edges ? tok::danger(alpha) : tok::paper(alpha);
   theme::blade(dl, ImVec2(x0, y0), ImVec2(x1, y0 + edge), edge_col, mid);
@@ -54,7 +54,7 @@ inline void draw_band(ImDrawList* dl, const MuRedesignedUiSnapshot& snap, const 
       case Caps::Ports:
         if (port >= 0) {
           const auto& hp = snap.hud_players[port];
-          return theme::port_bright(port, snap.match_is_teams ? hp.team : -1, hp.is_cpu != 0, alpha);
+          return theme::port_bright(port, snap.match_is_teams ? hp.team : -1, false, alpha);
         }
         return tok::paper(alpha);
       default: return tok::paper(alpha);
@@ -103,8 +103,9 @@ inline void draw_callout(ImDrawList* dl, const theme::Fonts& f, const theme::Swi
   const float u = g.u;
   const float size_u = g.is_narrow ? 320.0f : 400.0f;   // 4:3: display above 150u scales by 0.8
   Type t = theme::role(f, Role::DisplayXXL, u, size_u);
-  const float outline = 22.0f * u * (size_u / 400.0f);
-  const float shadow = 14.0f * u * (size_u / 400.0f);
+  // The outline's visible width equals the shadow offset (6.9): 14u at 400u type, 11u at 320u.
+  const float outline = 14.0f * u * (size_u / 400.0f);
+  const float shadow = outline;
   TextOpts o;
   o.kern = true;
   const float w = theme::text_width(t.font, t.px, text, o);
@@ -136,12 +137,13 @@ inline void draw_callout(ImDrawList* dl, const theme::Fonts& f, const theme::Swi
   const theme::Ink ink = theme::ink_over_game(outline, shadow);
   theme::draw_text(dl, t, ImVec2(x, base), theme::mul_alpha(fill, alpha), text, o, M, &ink);
   if (underline) {
-    // A 12u underline in the winner's port colour, leaning with the text.
-    const float uy0 = base + 30.0f * u, uy1 = uy0 + 12.0f * u;
-    const float inset = 0.08f * w;
-    const ImVec2 p0(x + inset, uy0), p1(x + w - inset, uy1);
+    // A 12u blade in the winner's port colour, 16u below the baseline, as wide as the word, with a
+    // 3u void outline and the word's hard shadow, leaning with the text.
+    const float k = size_u / 400.0f;
+    const float uy0 = base + 16.0f * u * k, uy1 = uy0 + 12.0f * u * k;
+    const ImVec2 p0(x, uy0), p1(x + w, uy1);
     const Affine MU = M.after(Affine::shear_about(base));
-    const float ring = 4.0f * u;
+    const float ring = 3.0f * u;
     theme::rect_m(dl, MU, ImVec2(p0.x + shadow, p0.y + shadow), ImVec2(p1.x + shadow, p1.y + shadow), tok::void_(tok::kHardShadow * alpha));
     theme::rect_m(dl, MU, ImVec2(p0.x - ring, p0.y - ring), ImVec2(p1.x + ring, p1.y + ring), tok::void_(alpha));
     theme::rect_m(dl, MU, p0, p1, theme::mul_alpha(underline, alpha));
@@ -161,7 +163,7 @@ inline void draw_callout(ImDrawList* dl, const theme::Fonts& f, const theme::Swi
 inline void prewarm_go(const theme::Fonts& f, const theme::SwissGrid& g) {
   const float size_u = g.is_narrow ? 320.0f : 400.0f;
   const Type t = theme::role(f, Role::DisplayXXL, g.u, size_u);
-  theme::ink_prewarm(t.font, t.px, "GO!", 22.0f * g.u * (size_u / 400.0f));
+  theme::ink_prewarm(t.font, t.px, "GO!", 14.0f * g.u * (size_u / 400.0f));
 }
 
 inline void draw(ImDrawList* dl, const theme::Fonts& f, BannerState& st, const MuRedesignedUiSnapshot& snap,
@@ -206,17 +208,14 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, BannerState& st, const M
       ImU32 underline = 0;
       if (snap.match_winner_port >= 0 && snap.match_winner_port < 4) {
         const auto& hp = snap.hud_players[snap.match_winner_port];
-        underline = theme::port_bright(snap.match_winner_port, snap.match_is_teams ? hp.team : -1, hp.is_cpu != 0);
+        // A CPU winner keeps its port colour, never grey (6.9).
+        underline = theme::port_bright(snap.match_winner_port, snap.match_is_teams ? hp.team : -1, false);
       } else if (snap.match_winner_team >= 0) {
         underline = theme::port_bright(0, snap.match_winner_team, false);
       }
-      char sub[24] = {0};
-      if (b == MU_RUI_BANNER_TIME) {
-        const int s = std::max(0, (int)snap.timer_seconds), cs = std::clamp((int)snap.timer_centiseconds, 0, 99);
-        std::snprintf(sub, sizeof sub, "%02d:%02d.%02d", std::min(s / 60, 99), s % 60, cs);
-      }
-      draw_callout(dl, f, g, b == MU_RUI_BANNER_TIME ? "TIME!" : "GAME!", tok::paper(), fr, false, underline,
-                   b == MU_RUI_BANNER_TIME ? sub : nullptr);
+      // TIME! stands alone: no underline and nothing beneath it (6.9, round 1).
+      if (b == MU_RUI_BANNER_TIME) underline = 0;
+      draw_callout(dl, f, g, b == MU_RUI_BANNER_TIME ? "TIME!" : "GAME!", tok::paper(), fr, false, underline, nullptr);
       break;
     }
     case MU_RUI_BANNER_SUDDEN_DEATH:
