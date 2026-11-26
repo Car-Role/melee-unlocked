@@ -74,7 +74,7 @@ def rui_door_zone(door, zone, doors=4):
     gap = 0.016
     w = (RAIL_W - 3 * gap) / 4 if doors >= 4 else 0.3415
     x0 = RAIL_L + door * (w + gap)
-    nx = x0 + w * (0.14 if zone == "toggle" else 0.54)
+    nx = x0 + w * {"toggle": 0.14, "tag": 0.54, "team": 0.90}[zone]
     return tip_to_hand(nx_to_wx(nx), ny_to_wy(NAMEPLATE_NY))
 
 
@@ -289,13 +289,58 @@ def route_sss(mode, variant):
     return s, env, [], 1100
 
 
+# --match forces the players where the VS rules are finalised (gmvsmelee.c); the select screen still
+# runs. P1 and P2 stay humans driven by the script; P3 and P4 join as level 9 CPUs.
+MATCH_FOUR = "31:%d:%d:9/c9:15/c9" % (EXT["fox"], EXT["falco"])
+MATCH_CPU4 = "31:%d/c9:%d/c9:9/c9:15/c9" % (EXT["fox"], EXT["falco"])
+
+
+def css_teams_then_pick(s, mode, start=100):
+    """Both hands start on their fighters (MELEE_TEST_CSS_CHAR); both lock in, then P1 walks up to the
+    SINGLES / TEAMS tab and turns Teams on. Returns the first free frame."""
+    tip = (-TIP[0], -TIP[1]) if mode == "rui" else (0.0, 0.0)
+    f1 = s.move("css", start, tip[0], tip[1])
+    s.press("css", f1 + 2, "A")
+    f2 = s.move("css", start, tip[0], tip[1], port=2)
+    s.press("css", f2 + 2, "A", port=2)
+    fox = rui_icon_center(ICON["fox"]) if mode == "rui" else VANILLA_ICON_CENTER["fox"]
+    here = tip_to_hand(*fox) if mode == "rui" else fox
+    tab = rui_header("teams") if mode == "rui" else VANILLA_HEADER["teams"]
+    f = s.move("css", f1 + 14, tab[0] - here[0], tab[1] - here[1])
+    s.press("css", f + 2, "A")
+    # Teams puts both on red; P2 cycles its door's team to blue so START is accepted.
+    if mode == "rui":
+        falco = rui_icon_center(ICON["falco"])
+        here2 = tip_to_hand(*falco)
+        zone = rui_door_zone(1, "team")
+        f2 = s.move("css", f + 12, zone[0] - here2[0], zone[1] - here2[1], port=2)
+        s.press("css", f2 + 2, "A", port=2)
+        f = max(f, f2)
+    return f + 20
+
+
 def route_match(mode, variant):
     s = to_vs_css(Script())
     env = p1_pin(mode, "fox")
     env["MELEE_TEST_CSS_CHAR"] = ("-," if mode == "rui" else "%d," % EXT["fox"]) + str(EXT["falco"])
     env["MELEE_TEST_VS_STAGE"] = "31"            # Battlefield, no stage select
-    css_pick_both(s, mode)
-    s.press("css", 170, "START")
+    args = []
+    start_at = 170
+    if variant == "teams":
+        env.pop("MELEE_TEST_CSS_HAND", None)
+        env["MELEE_TEST_CSS_CHAR"] = "%d,%d" % (EXT["fox"], EXT["falco"])
+        start_at = max(170, css_teams_then_pick(s, mode))
+    else:
+        css_pick_both(s, mode)
+    if variant in ("four", "teams"):
+        args = ["--match", MATCH_FOUR]
+    elif variant == "cpu4":
+        args = ["--match", MATCH_CPU4]
+    if variant == "columns":
+        env["RUI_SETTING_redesigned_ui_hud_layout"] = "1"
+    elif variant == "reduced":
+        env["RUI_SETTING_redesigned_ui_motion"] = "1"
+    s.press("css", start_at, "START")
     # Both drop through their side platforms; Falco walks left into Fox, who keeps down-smashing
     # (it hits on both sides). The match section counts from GO.
     s.press("match", 20, "sy=-80", hold=4).press("match", 20, "sy=-80", port=2, hold=4)
@@ -306,8 +351,8 @@ def route_match(mode, variant):
         s.press("match", 420, "START")
     if variant == "results":
         s.at("match", 470, "L R A START").at("match", 520)
-    frames = 30000 if variant == "low_time" else 1800
-    return s, env, [], frames
+    frames = 30000 if variant in ("low_time", "cpu4") else 1800
+    return s, env, args, frames
 
 
 ROUTES = {"boot": route_boot, "css": route_css, "sss": route_sss, "match": route_match}
@@ -352,8 +397,20 @@ SHOTS = [
     ("pause", "", "match", "pause", "02:02", 620, "still", "Pause menu"),
     ("burst_pause", "open", "match", "pause", "02:02", 538, "burst", "Pause open"),
     ("results", "", "match", "results", "+02:02", 150, "still", "Game end / results after L+R+A+Start"),
+    # Main Stage P1 match states (DIRECTION.md 6.9-6.11).
+    ("hud", "columns", "match", "columns", "02:02", 320, "still", "1v1 HUD with the Classic columns setting"),
+    ("hud", "four", "match", "four", "02:02", 320, "still", "Four-player free-for-all HUD (P3, P4 level 9 CPUs via --match)"),
+    ("hud", "teams", "match", "teams", "02:02", 320, "still", "Teams HUD (Teams turned on by P2 at the select screen)"),
+    ("hud", "cpu4_mid", "match", "cpu4", "02:02", 7200, "still", "Four level 9 CPUs, two minutes in (stock losses)"),
+    ("hud", "cpu4_late", "match", "cpu4", "+02:02", -400, "still", "Four level 9 CPUs, shortly before the last KO"),
+    ("banner", "game", "match", "cpu4", "+02:02", -90, "still", "GAME! with the winner's underline"),
+    ("burst_banner", "game", "match", "cpu4", "+02:02", -150, "burst", "The last KO -> GAME!"),
+    ("banner", "time", "match", "low_time", "02:02", 28830, "still", "TIME! after the 8:00 timer runs out"),
+    ("burst_match", "go_reduced", "match", "reduced", "02:02", 60, "burst", "Ready -> GO with Motion: Reduced"),
+    ("burst_hud", "hit", "match", "hud", "02:02", 296, "burst", "Hit feedback on Falco's plate (punch, shake, delta chip)"),
 ]
-DEFAULT_SKIP = {"hud_low_time"}   # 28k frames; add with --surfaces hud_low_time or --all
+DEFAULT_SKIP = {"hud_low_time", "banner_time", "hud_cpu4_mid", "hud_cpu4_late", "banner_game",
+                "burst_banner_game"}   # long matches; add with --surfaces or --all
 
 
 def shot_id(shot):
@@ -363,10 +420,10 @@ def shot_id(shot):
 # ------------------------------------------------------------------------------------------------
 # Running the game
 # ------------------------------------------------------------------------------------------------
-def settings_text(mode, res, aspect):
+def settings_text(mode, res, aspect, backend="d3d12"):
     on = mode == "rui"
     return "\n".join([
-        "backend d3d12", "vsync 0", "fps 60", "window %s" % res, "scale 0",
+        "backend %s" % backend, "vsync 0", "fps 60", "window %s" % res, "scale 0",
         "fullscreen 0", "showfps 0", "pathtracing 0", "dlss 0", "framegen 0",
         "widescreen 0", "truewidescreen %d" % (1 if aspect == "16:9" else 0), "truewsaspect 0",
         "overlaystyle %d" % (8 if on else 0),
@@ -409,15 +466,17 @@ class Runner:
         if d.exists():
             shutil.rmtree(d)
         (d / "user").mkdir(parents=True)
-        (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect))
+        extra_settings = ["%s %s" % (k[len("RUI_SETTING_"):], v) for k, v in env_extra.items() if k.startswith("RUI_SETTING_")]
+        (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
         env = os.environ.copy()
         for k in list(env):
             if k.startswith("MELEE_TEST_") or k in ("MELEE_SETTINGS_TAB",):
                 del env[k]
-        env.update({k: v for k, v in env_extra.items() if not k.startswith("RUI_CAPTURE_")})
+        env.update({k: v for k, v in env_extra.items() if not k.startswith(("RUI_CAPTURE_", "RUI_SETTING_"))})
         env["MELEE_TEST_RUI_FIXED_DT"] = "1"
         env["MELEE_NO_GC_ADAPTER"] = "1"
+        env["MELEE_TEST_BIG_WINDOW"] = "1"   # the exact client size: the back buffer and the overlay agree
         cmd = [str(self.exe), "--iso", str(self.args.iso), "--hidden", "--fast", "--volume", "0", "--no-music",
                "--load-settings", "--settings-path", str(d / "settings.ini"), "--pc-settings",
                "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
@@ -587,6 +646,8 @@ def main():
     ap.add_argument("--rui", choices=["on", "off", "both"], default="both")
     ap.add_argument("--res", default="1920x1080")
     ap.add_argument("--aspect", choices=["4:3", "16:9"], default="4:3")
+    ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
+                    help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--iso", type=Path)
     ap.add_argument("--jobs", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))

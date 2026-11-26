@@ -17,7 +17,7 @@ python tools/rui_capture.py --compare captures/rui/A captures/rui/B   # before/a
 
 Options: `--out DIR` (default `captures/rui/<timestamp>/`, gitignored), `--surfaces` (ids or
 prefixes), `--rui on|off|both`, `--res WxH`, `--aspect 4:3|16:9`, `--exe`, `--iso`, `--jobs`,
-`--burst frames:step` (default `30:3`), `--no-gif`, `--keep-work`.
+`--burst frames:step` (default `30:3`), `--backend d3d12|vulkan|d3d11`, `--no-gif`, `--keep-work`.
 
 Output: `rui/` and `vanilla/` PNGs named `<surface>[_<state>].png`, `contact_sheet.png` (stills,
 modes side by side), `bursts_sheet.png`, a filmstrip PNG and a GIF per burst, the burst frames
@@ -32,6 +32,10 @@ user, card and replay folders. It reads the ISO in place; the path comes from
 `build-sourceport-gcc/melee_game.dll` is newer than the copy next to the exe.
 
 ## How it works
+
+Runs set `MELEE_TEST_BIG_WINDOW=1`, so the hidden window keeps exactly the client size asked for
+(even past the desktop's work area); the overlay is then laid out over the same pixels the capture
+reads. Routes can add settings lines with `RUI_SETTING_<key>` entries in their environment.
 
 1. **Probe pass.** It runs each distinct input route once, in parallel, and reads the
    `scene: major MM minor mm (frame N)` lines from the log.
@@ -70,6 +74,12 @@ Captured in both modes:
   - Name tag list open
 - Stage select: default hover, after X (strike), and confirm/fade-out
 - Match: Ready, HUD early, HUD after damage, pause, results. The low-time HUD needs `--all`.
+- Main Stage match states: the 1v1 HUD with Classic columns (`hud_columns`), a four-player
+  free-for-all (`hud_four`) and teams (`hud_teams`, P1 turns Teams on and P2 switches to blue),
+  both with P3 and P4 joined as level 9 CPUs through `--match`; hit feedback (`burst_hud_hit`) and
+  GO with Motion: Reduced (`burst_match_go_reduced`). With `--all`, four level 9 CPUs play a whole
+  match for the stock losses, last stock, GAME! and its burst (`hud_cpu4_*`, `banner_game`), and the
+  8:00 timer runs out for TIME! (`banner_time`).
 - Bursts: main menu to VS, entering the character select, P1 lock-in, entering the stage select,
   stage confirm, Ready to GO, and opening pause
 
