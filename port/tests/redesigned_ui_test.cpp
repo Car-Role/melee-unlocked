@@ -1148,6 +1148,31 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     reset_match_anim();
   }
 
+  // 16. Kerning check (review round 1, F3): every banner and pause word at 300u, kerned, in the
+  // display faces they are drawn in (BC 900 for the call-outs, BC 800 for the rest).
+  if (bundled && io.Fonts->Fonts.Size > 3) {
+    struct Word { const char* text; int face; };
+    const Word words[] = {{"PAUSED", 2}, {"GO!", 3}, {"GAME!", 3}, {"TIME!", 3}, {"READY", 2}, {"SUDDEN DEATH", 2},
+                          {"COMPLETE", 2}, {"FAILURE", 2}, {"TRAINING", 2}, {"CONTINUE", 2}, {"QUIT MATCH", 2},
+                          {"CAMERA", 2}, {"RETRY", 2}, {"HIDE HUD", 2}};
+    const int n = (int)(sizeof words / sizeof words[0]);
+    const int w = 3000, h = 300 * ((n + 1) / 2) + 80;
+    render_scene("kerning_300u", "16_kerning_300u.png", w, h, [&](ImDrawList* dl, float cw, float) {
+      for (int i = 0; i < n; ++i) {
+        namespace th = gx::redesigned::theme;
+        th::Type t;
+        t.font = io.Fonts->Fonts[words[i].face];
+        t.em = 300.0f * 0.8f;   // 240 px em: a 300u word on a 1080 picture at the 4:3 scale (0.8)
+        t.px = th::font_px(t.font, t.em);
+        th::TextOpts o;
+        o.kern = true;
+        const float x = (i % 2) ? cw * 0.5f + 40.0f : 40.0f;
+        const float y = 60.0f + 300.0f * (float)(i / 2) + 230.0f;
+        th::draw_text(dl, t, ImVec2(x, y), th::tok::paper(), words[i].text, o, th::Affine{}, nullptr, true, true);
+      }
+    });
+  }
+
   // 9. F1 Settings "Redesigned" Style Gallery Preview Card (320x240)
   render_scene("settings_preview", "redesigned.png", 320, 240, [&](ImDrawList* dl, float w, float h) {
     draw_simulated_stage_backdrop(dl, w, h);
