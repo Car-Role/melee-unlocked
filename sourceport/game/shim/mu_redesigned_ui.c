@@ -10,7 +10,10 @@
  * SPDX-License-Identifier: GPL-2.0-or-later */
 #include "mu_native.h"
 
+#include <mu_ranked.h>
+
 #include <melee/gm/gm_1601.h>
+#include <melee/gm/gm_1884.h>
 #include <melee/gm/gm_unsplit.h>
 #include <melee/gm/gmscene.h>
 #include <melee/gm/gmvs.h>
@@ -29,6 +32,7 @@
 #include <sysdolphin/baselib/controller.h>
 #include <sysdolphin/baselib/gobj.h>
 #include <sysdolphin/baselib/gobjplink.h>
+#include <sysdolphin/baselib/jobj.h>
 #if MU_SQUAD
 #include <mu_squad.h>
 #endif
@@ -203,6 +207,13 @@ int mu_rui_pause_active(void)
 {
     uint32_t f = rui_flags_raw();
     return (f & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_PAUSE)) == (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_PAUSE);
+}
+
+/* The Redesigned pause draws the vanilla Training menu's rows itself (gm_1884.c hides its own
+ * menu while this holds). TM-CE replaces that menu with its own, so it is left alone then. */
+int mu_rui_training_menu_owned(void)
+{
+    return mu_rui_pause_active() && !mu_tmce_active();
 }
 
 int mu_rui_title_active(void)
@@ -693,6 +704,81 @@ static uint8_t rui_map_magnify_edge(int mag_edge)
     }
 }
 
+/* The vanilla Training pause menu (gm_1884.c), published as rows (DIRECTION.md 6.11). The game
+ * draws its labels and most values as textures, so the wording is ours: raw row 5 is never reached
+ * by the cursor and is left out. Read only. */
+static const char* const rui_training_speed[6] = { "X2", "X1.5", "X1", "X2/3", "X1/2", "X1/4" };
+static const char* const rui_training_cpu[6] = { "STOP", "WALK", "JUMP", "ATTACK", "CPU", "HUMAN" };
+static const char* const rui_training_camera[3] = { "NORMAL", "FIXED", "FREE" };
+/* gmTraining_ItemTable order (gm_1884.c). */
+static const char* const rui_training_items[31] = {
+    "FOOD", "MAXIM TOMATO", "HEART CONTAINER", "RAY GUN", "FIRE FLOWER", "SUPER SCOPE", "STAR ROD",
+    "LIP'S STICK", "BEAM SWORD", "HOME-RUN BAT", "FAN", "HAMMER", "GREEN SHELL", "RED SHELL", "FLIPPER",
+    "FREEZIE", "MR. SATURN", "POKE BALL", "BOB-OMB", "MOTION-SENSOR BOMB", "SUPER MUSHROOM",
+    "POISON MUSHROOM", "STARMAN", "PARASOL", "WARP STAR", "METAL BOX", "BUNNY HOOD", "SCREW ATTACK",
+    "BARREL CANNON", "CLOAKING DEVICE", "NONE" };
+
+static int rui_clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
+{
+    static const int raw_rows[8] = { 0, 1, 2, 3, 4, 6, 7, 8 };
+    static const char* const labels[8] = { "SPEED", "ITEM", "CPUS", "CPU ACTION", "DAMAGE", "CAMERA", "RESET", "EXIT" };
+    const CssSubStruct* sub = &gm_80473814;
+    int i, cur = 0;
+    for (i = 0; i < 8; ++i) {
+        const int raw = raw_rows[i];
+        const int v = raw < 7 ? sub->menu_values[raw] : 0;
+        char* out = snap->training_values[i];
+        const unsigned int cap = sizeof snap->training_values[i];
+        rui_copy_ascii(snap->training_labels[i], sizeof snap->training_labels[i], labels[i]);
+        switch (raw) {
+        case 0: rui_copy_ascii(out, cap, rui_training_speed[rui_clampi(v, 0, 5)]); break;
+        case 1: rui_copy_ascii(out, cap, rui_training_items[rui_clampi(v, 0, 30)]); break;
+        case 2: out[0] = (char) ('1' + rui_clampi(v, 0, 2)); out[1] = '\0'; break;
+        case 3: rui_copy_ascii(out, cap, rui_training_cpu[rui_clampi(v, 0, 5)]); break;
+        case 4: {
+            const int d = rui_clampi(v, 0, 999);
+            int n = 0;
+            if (d >= 100) out[n++] = (char) ('0' + d / 100);
+            if (d >= 10) out[n++] = (char) ('0' + (d / 10) % 10);
+            out[n++] = (char) ('0' + d % 10);
+            out[n++] = '%';
+            out[n] = '\0';
+            break;
+        }
+        case 6: rui_copy_ascii(out, cap, rui_training_camera[rui_clampi(v, 0, 2)]); break;
+        default: out[0] = '\0'; snap->training_row_is_action |= (uint8_t) (1u << i); break;
+        }
+        if (raw == (int) sub->x00) cur = i;
+    }
+    snap->training_row_count = 8;
+    snap->training_cursor = (uint8_t) cur;
+    snap->training_open_frame = (uint8_t) rui_clampi(sub->anim_frames[22], 0, 255);
+}
+
+/* The off-screen lens: where the game drew its lupe this frame (ifmagnify.c sets the root joint's
+ * translation from the edge position, x * 0.09125 and y * the zoom's y scale, in 640x480 units about
+ * the centre). Published after the frame's render, so it is the picture on screen. */
+#define RUI_LENS_RADIUS 27.0f   /* the lens picture's radius in 640x480 units (lupe model) */
+
+static void rui_publish_lens(MuRuiHudPlayerExt* ext, int slot)
+{
+    const ifMagnifyPlayer* mp = &ifMagnify_804A1DE0.player[slot];
+    HSD_JObj* root;
+    float sy;
+    ext->lens_x = ext->lens_y = __builtin_nanf("");
+    ext->lens_r = 0.0f;
+    ext->lens_edge = MU_RUI_EDGE_NONE;
+    if (!mp->state.is_offscreen || mp->gobj == NULL || mp->gobj->hsd_obj == NULL) return;
+    root = (HSD_JObj*) mp->gobj->hsd_obj;
+    sy = mu_widescreen() ? 0.071f : 0.1f;
+    ext->lens_x = 320.0f + HSD_JObjGetTranslationX(root) / 0.09125f;
+    ext->lens_y = 240.0f - HSD_JObjGetTranslationY(root) / sy;
+    ext->lens_r = RUI_LENS_RADIUS;
+    ext->lens_edge = rui_map_magnify_edge((int) mp->state.edge);
+}
+
 void mu_rui_publish_frame(void)
 {
     MuRedesignedUiSnapshot snap;
@@ -700,6 +786,11 @@ void mu_rui_publish_frame(void)
     int major, minor, scene_kind, in_match;
     int slot;
 
+    /* Display only: never during a rollback resimulation (the render loop that calls this does not
+     * run then either; this keeps it true if that ever changes). */
+    if (mu_online_resim_active()) {
+        return;
+    }
     g_rui.frame_counter++;
     flags = rui_flags_raw();
     if (!(flags & MU_RUI_FLAG_ENABLED)) {
@@ -806,6 +897,9 @@ void mu_rui_publish_frame(void)
             snap.match_paused = 0;
             snap.match_pauser = -1;
             snap.match_pause_flags = 0;
+            if (scene_kind == GS_TRAINING && mu_rui_training_menu_owned()) {
+                rui_publish_training_menu(&snap);
+            }
         } else if (gm_GetDbPauseFlag(1) || g_rui.pause_active) {
             uint8_t pflags = 0;
             snap.match_paused = 1;
@@ -851,6 +945,8 @@ void mu_rui_publish_frame(void)
             float tx = 0.0f, ty = 0.0f;
             int vis = 0, has_screen = 0;
 
+            snap.hud_ext[slot].lens_x = snap.hud_ext[slot].lens_y = __builtin_nanf("");
+            snap.hud_ext[slot].hp = -1;
             hp->present = (uint8_t) (present ? 1 : 0);
             hp->is_cpu = (uint8_t) (slot_type == Gm_PKind_Cpu ? 1 : 0);
             hp->cpu_level = (uint8_t) (hp->is_cpu && present ? Player_GetCpuLevel(slot) : 0);
@@ -917,6 +1013,12 @@ void mu_rui_publish_frame(void)
                 }
             }
 
+            if (snap.match_is_stamina) {
+                snap.hud_ext[slot].hp = (int16_t) Player_GetRemainingHP(slot);
+                snap.hud_ext[slot].hp_max = (int16_t) Player_GetOtherStamina(slot);
+            }
+            rui_publish_lens(&snap.hud_ext[slot], slot);
+
             /* Off-screen magnifier edge indicator from Melee's live ifMagnify state. */
             if (ifMagnify_802FC998(slot)) {
                 uint8_t edge = rui_map_magnify_edge((int) ifMagnify_804A1DE0.player[slot].state.edge);
@@ -937,6 +1039,16 @@ void mu_rui_publish_frame(void)
                 }
             }
         }
+        /* Set score: a ranked (or practice) best-of set in the online major. Ports 0 and 1. */
+        if (snap.is_online && g_rui.css_online_mode == 0) {
+            const MuRankedSet* set = mu_ranked_set();
+            if (set != NULL && set->max_games > 1 && set->cur_game >= 1) {
+                snap.set_best_of = set->max_games;
+                snap.hud_ext[0].set_games_won = set->score[0];
+                snap.hud_ext[1].set_games_won = set->score[1];
+            }
+        }
+
         /* GAME banner: the winner is readable when exactly one port (or one team) still has stocks. */
         if (snap.match_banner == MU_RUI_BANNER_GAME && snap.match_is_stock) {
             int standing = 0, last_port = -1, team_mask = 0, team = -1;

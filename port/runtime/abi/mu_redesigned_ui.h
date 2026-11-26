@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
-#define MU_RUI_SNAPSHOT_VERSION 3u
+#define MU_RUI_SNAPSHOT_VERSION 4u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
 #define MU_RUI_FLAG_ENABLED  0x00000001u /* master switch */
@@ -435,9 +435,21 @@ typedef struct MuRuiHudPlayer {
     char name[28];            /* ASCII nametag or online nickname */
 } MuRuiHudPlayer;
 
+/* v4 per-player additions, published in a separate array so MuRuiHudPlayer keeps its v3 layout. */
+typedef struct MuRuiHudPlayerExt {
+    float lens_x;             /* 640x480 centre of the game's off-screen lens picture (NaN when none) */
+    float lens_y;
+    float lens_r;             /* lens picture radius in 640x480 units (0 when none) */
+    int16_t hp;               /* stamina: remaining HP (-1 when not stamina) */
+    int16_t hp_max;           /* stamina: starting HP (0 when not stamina) */
+    uint8_t set_games_won;    /* games this port has won in the current set */
+    uint8_t lens_edge;        /* enum MuRuiOffscreenEdge the lens sits on (0 when none) */
+    uint8_t pad_ext[2];
+} MuRuiHudPlayerExt;
+
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (3) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (4) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -559,6 +571,18 @@ typedef struct MuRedesignedUiSnapshot {
     int8_t match_winner_port;  /* 0..3 while the GAME banner is up and one port is left standing, else -1 */
     int8_t match_winner_team;  /* 0..2 in teams while the GAME banner is up and one team is left, else -1 */
     uint8_t match_pad_v3[2];
+
+    /* v4 (review round 1): appended only, so a v3 reader still finds every earlier field. */
+    MuRuiHudPlayerExt hud_ext[4];
+    uint8_t set_best_of;          /* 0 when the match is not part of a set (ranked best of 3: 3) */
+    uint8_t match_pause_has_cursor; /* 0: Melee's pause has no cursor (6.11); reserved */
+    uint8_t training_row_count;   /* rows of the vanilla Training pause menu while it is open (0..8) */
+    uint8_t training_cursor;      /* highlighted row, 0..training_row_count-1 */
+    uint8_t training_row_is_action; /* bit i: row i is an action (Reset, Exit) with no value */
+    uint8_t training_open_frame;  /* open/close animation frame of the vanilla menu (0..30) */
+    uint8_t match_pad_v4[2];
+    char training_labels[8][16];  /* ASCII upper case, e.g. "SPEED" */
+    char training_values[8][20];  /* ASCII upper case, e.g. "1/2"; empty for an action row */
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus
