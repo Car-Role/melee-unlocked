@@ -78,7 +78,9 @@ inline void upper_ascii(char* dst, size_t n, const char* src) {
 // A CPU reads "LV n".
 inline void plate_name(char* out, size_t n, int port, const MuRuiHudPlayer& hp, const std::string (&online)[4]) {
   if (hp.is_cpu) {
+    // A CPU with no level (Training's) is named by its character: "CPU | CPU" says nothing.
     if (hp.cpu_level >= 1 && hp.cpu_level <= 9) std::snprintf(out, n, "LV %d", (int)hp.cpu_level);
+    else if (hp.char_kind < 26) std::snprintf(out, n, "%s", theme::fighter_info(hp.char_kind).upper_name);
     else std::snprintf(out, n, "CPU");
     return;
   }
@@ -174,8 +176,8 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
   float art_r = half;
   if (tex && tex->Width > 0 && cov > 0.0f) art_r = std::min(half, cov * size / ((float)tex->Width / (float)k));
   const float disc = art_r + ring;
-  dl->AddCircleFilled(ImVec2(c.x + ring, c.y + ring), disc, tok::void_(tok::kHardShadow * alpha), 32);
-  dl->AddCircleFilled(c, disc, tok::void_(alpha), 32);
+  dl->AddCircleFilled(ImVec2(c.x + ring, c.y + ring), disc, tok::void_(tok::kHardShadow * alpha), 0);
+  dl->AddCircleFilled(c, disc, tok::void_(alpha), 0);
   if (tex && tex->Width > 0) {
     // The square inscribing the disc's inner circle, with its UVs cut to match: a full rounding of
     // that square is the circle the art is clipped to.
@@ -190,18 +192,53 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
 }
 
 // Half of a stock icon cut along the slant, for the split on a stock loss.
-inline void draw_stock_half(ImDrawList* dl, ImVec2 c, float size, float u, float alpha, bool upper, ImVec2 off) {
-  const float r = size * 0.5f + 3.0f * u;
-  // A half disc: the circle's points on one side of the slant line through the centre.
-  const int n = 24;
-  ImVec2 pts[n + 2];
-  const float base = std::atan2(1.0f, theme::kTanSlant);   // direction of the slant line (leaning right)
-  for (int i = 0; i <= n; ++i) {
-    const float a = base + (upper ? 0.0f : 3.14159265f) + 3.14159265f * (float)i / (float)n;
-    pts[i] = ImVec2(c.x + off.x + std::cos(a) * r, c.y + off.y - std::sin(a) * r);
+inline void draw_stock_half(ImDrawList* dl, assets::DiscAssetBank& bank, const MuRuiHudPlayer& hp, ImVec2 c, float size,
+                            float u, float alpha, bool upper, ImVec2 off) {
+  // The icon's own disc and art, cut along the slant line through its centre: the void disc half,
+  // then the art half mapped from the same icon square (no stand-in white blob).
+  const float ring = 3.0f * u * (size / (34.0f * u));
+  int k = 1;
+  float cov = 0.0f;
+  ImTextureData* tex = nullptr;
+  if (hp.char_kind != 0xFF) {
+    k = std::clamp((int)std::ceil(size / 24.0f - 0.01f), 1, 8);
+    tex = bank.stock_icon(hp.char_kind, hp.costume, k, &cov);
   }
-  pts[n + 1] = ImVec2(c.x + off.x, c.y + off.y);
-  dl->AddConvexPolyFilled(pts, n + 2, tok::paper(alpha));
+  const float half = size * 0.5f;
+  float art_r = half;
+  if (tex && tex->Width > 0 && cov > 0.0f) art_r = std::min(half, cov * size / ((float)tex->Width / (float)k));
+  const int n = 16;
+  const float base = std::atan2(1.0f, theme::kTanSlant);   // direction of the slant line (leaning right)
+  auto half_disc = [&](float r, ImVec2* pts) {
+    for (int i = 0; i <= n; ++i) {
+      const float a = base + (upper ? 0.0f : 3.14159265f) + 3.14159265f * (float)i / (float)n;
+      pts[i] = ImVec2(c.x + off.x + std::cos(a) * r, c.y + off.y - std::sin(a) * r);
+    }
+    pts[n + 1] = ImVec2(c.x + off.x, c.y + off.y);
+  };
+  ImVec2 pts[n + 2];
+  half_disc(art_r + ring, pts);
+  dl->AddConvexPolyFilled(pts, n + 2, tok::void_(alpha));
+  half_disc(art_r, pts);
+  if (!tex || tex->Width <= 0) {
+    dl->AddConvexPolyFilled(pts, n + 2, tok::paper(alpha));
+    return;
+  }
+  // A textured fan: UVs from each point's place in the (un-offset) icon square.
+  const ImU32 col = IM_COL32(255, 255, 255, (int)(255.0f * alpha));
+  dl->PushTexture(tex->GetTexRef());
+  dl->PrimReserve(n * 3, n + 2);
+  const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
+  for (int i = 0; i < n + 2; ++i) {
+    const ImVec2 q(pts[i].x - off.x, pts[i].y - off.y);
+    dl->PrimWriteVtx(pts[i], ImVec2(0.5f + (q.x - c.x) / size, 0.5f + (q.y - c.y) / size), col);
+  }
+  for (int i = 0; i < n; ++i) {
+    dl->PrimWriteIdx((ImDrawIdx)(first + n + 1));
+    dl->PrimWriteIdx((ImDrawIdx)(first + i));
+    dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
+  }
+  dl->PopTexture();
 }
 
 // The digits of a plate, laid out from the anchor: `dir` -1 grows left (right-aligned), +1 right.
@@ -479,8 +516,8 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
           const float d = 7.0f * pu * t;
           // Halves move apart along the normal of the slant line.
           const ImVec2 nrm(0.98481f, 0.17365f);
-          draw_stock_half(dl, c, icon, pu, a, true, ImVec2(-nrm.x * d, -nrm.y * d));
-          draw_stock_half(dl, c, icon, pu, a, false, ImVec2(nrm.x * d, nrm.y * d));
+          draw_stock_half(dl, bank, hp, c, icon, pu * ss, a, true, ImVec2(-nrm.x * d, -nrm.y * d));
+          draw_stock_half(dl, bank, hp, c, icon, pu * ss, a, false, ImVec2(nrm.x * d, nrm.y * d));
         } else if (ps.split_age < mo::kReducedFade) {
           draw_stock_icon(dl, bank, hp, c, icon, pu * ss, alpha * (1.0f - ps.split_age / mo::kReducedFade));
         }

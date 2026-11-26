@@ -428,7 +428,23 @@ def route_match(mode, variant):
     return s, env, args, frames
 
 
-ROUTES = {"boot": route_boot, "css": route_css, "sss": route_sss, "match": route_match}
+def route_training(mode, variant):
+    """Training mode, reached with MELEE_TEST_GOTO_MAJOR (0x1C) from the boot, through the vanilla
+    select screens (the Redesigned select is turned off for this route): P1 picks Fox, then the CPU's
+    Fox, START, the default stage, then START in the match opens the Training menu and the cursor
+    moves down three rows."""
+    s = Script()
+    env = {"MELEE_TEST_GOTO_MAJOR": "300:28", "MELEE_TEST_CSS_CHAR": str(EXT["fox"]),
+           "RUI_SETTING_redesigned_ui_select": "0"}
+    s.press("abs", 900, "A").press("abs", 1000, "START")   # P1 puts down the coin it holds; both doors hold Fox
+    s.press("abs", 1200, "START")          # the stage under the cursor
+    s.press("abs", 1900, "START")          # the Training menu
+    for k in range(3):
+        s.press("abs", 2000 + 20 * k, DOWN)
+    return s, env, [], 2300
+
+
+ROUTES = {"boot": route_boot, "css": route_css, "sss": route_sss, "match": route_match, "training": route_training}
 
 # anchor: 'abs' (boot frame) or a scene 'MM:mm' (first time it is entered), '+MM:mm' (first scene
 # change after that scene), 'env:NAME' (a frame recorded by the route relative to 02:00).
@@ -521,6 +537,9 @@ SHOTS += [
     ("burst_hud", "timer_60", "match", "low_time", "ev:t<=59", -2, "burst", "Timer crossing 60 s"),
     ("burst_hud", "timer_10", "match", "low_time", "ev:t<=9", -2, "burst", "Timer crossing 10 s with the per-second tick"),
     ("burst_pause", "close", "match", "pause+close", "ev:unpause", -2, "burst", "Pause close (100 ms)"),
+    ("pause", "training", "training", "menu", "ev:tp", 200, "still", "The Training pause menu, cursor on CPU ACTION"),
+    ("burst_pause", "training_cursor", "training", "menu", "ev:tp", 96, "burst", "The Training menu cursor moving down two rows (plate on spring-ui)"),
+    ("burst_pause", "training_open", "training", "menu", "ev:tp", -2, "burst", "Training menu open, then the cursor moving down"),
     ("burst_hud", "offscreen", "match", "cpu4_fod", "ev:off>=30", -2, "burst", "A fighter leaving the screen: one mark, the lens with our ring"),
     ("burst_pause", "open_reduced", "match", "pause+reduced", "ev:pause", -2, "burst", "Pause open with Motion: Reduced"),
     ("burst_pause", "open_off", "match", "pause+off", "ev:pause", -2, "burst", "Pause open with Motion: Off"),
@@ -644,10 +663,14 @@ def find_event(lines, spec):
             name, arg = spec.split(op, 1)
             break
     seen, prev = 0, None
+    # Before the first match frame nothing is up: READY on the match's first frame is an onset too.
+    rest = {"banner": 0, "paused": 0, "tp": 0, "t": 1 << 30, "off": 0, "dmg": [-1] * 4, "stk": [-1] * 4}
     for ln in lines:
         if ln["screen"] != 5:
             prev = None
             continue
+        if prev is None:
+            prev = rest
         hit = False
         if prev is not None:
             if name == "banner":
@@ -663,6 +686,8 @@ def find_event(lines, spec):
                 hit = any(a >= 1 and b == 0 for a, b in zip(prev["stk"], ln["stk"]))
             elif name == "pause":
                 hit = ln["paused"] == 1 and prev["paused"] == 0
+            elif name == "tp":
+                hit = ln["tp"] == 1 and prev["tp"] == 0
             elif name == "unpause":
                 hit = ln["paused"] == 0 and prev["paused"] == 1
             elif name == "t":
@@ -967,8 +992,6 @@ def main():
         futs = {}
         for m, route, variant in probes_needed:
             frames = ROUTES[route](m, variant)[3]
-            if route == "match" and variant == "low_time":
-                frames = 1800   # only the match start is needed
             futs[pool.submit(runner.run, "probe_%s_%s" % (route, variant), m, route, variant, frames)] = (m, route, variant)
         for fu in concurrent.futures.as_completed(futs):
             probes[futs[fu]] = fu.result()

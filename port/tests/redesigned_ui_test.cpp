@@ -768,6 +768,20 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     const int hud_vtx = vertex_bounds(budget, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
     std::printf("redesigned_ui_test: 1v1 HUD vertices %d\n", hud_vtx);
     expect(hud_vtx > 0 && hud_vtx < 3000, "1v1 HUD stays under 3k vertices");
+    // Four players with four stocks each, over-fighter chips and the timer: still under 3k.
+    MuRedesignedUiSnapshot budget4 = budget;
+    for (int i = 0; i < 4; ++i) {
+      budget4.hud_players[i] = hud_player(4, 40 * i + 7, nullptr);
+      budget4.hud_players[i].char_kind = (uint8_t)(i * 5);
+      budget4.hud_players[i].tag_visible = 1;
+      budget4.hud_players[i].tag_x = 120.0f + 130.0f * (float)i;
+      budget4.hud_players[i].tag_y = 200.0f;
+    }
+    reset_match_anim();
+    vertex_bounds(budget4, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    const int hud4_vtx = vertex_bounds(budget4, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    std::printf("redesigned_ui_test: 4-player HUD vertices %d\n", hud4_vtx);
+    expect(hud4_vtx > 0 && hud4_vtx < 3000, "4-player HUD stays under 3k vertices");
 
     // GO!: 1.7x on frame 0, 1x by frame 7, gone by frame 30; Motion Off draws it at rest at once.
     MuRedesignedUiSnapshot gos = make_v2_snap(MU_RUI_SCREEN_MATCH);

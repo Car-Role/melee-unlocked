@@ -107337,7 +107337,7 @@ index 8bbd8c0c5..d47747183 100644
  /* 187F48 */ void gm_Scene_IntroNormal_OnEnter(UNK_T);
  /* 188364 */ void gm_Scene_IntroNormal_OnLeave(UNK_T);
 diff --git a/src/melee/gm/gm_1884.c b/src/melee/gm/gm_1884.c
-index d2318284a..36ff8474a 100644
+index d2318284a..e4bc872cd 100644
 --- a/src/melee/gm/gm_1884.c
 +++ b/src/melee/gm/gm_1884.c
 @@ -4,8 +4,8 @@
@@ -107438,7 +107438,7 @@ index d2318284a..36ff8474a 100644
              }
  
              fn_80188550(sub->menu_values[2] + 1);
-@@ -834,8 +849,19 @@ void fn_801891F4(void)
+@@ -834,8 +849,25 @@ void fn_801891F4(void)
          sub->x01 = 0;
      }
  }
@@ -107452,7 +107452,13 @@ index d2318284a..36ff8474a 100644
 +static void mu_training_hud_draw(HSD_GObj* gobj, intptr_t code)
 +{
 +    extern unsigned int mu_display_options(void);
++    extern int mu_rui_training_menu_owned(void);
 +    if ((mu_display_options() & MU_DISPLAY_NO_TRAINING_HUD) && gm_80473814.anim_frames[22] >= 30) {
++        return;
++    }
++    /* While the Redesigned pause draws the open menu, none of the game's Training layer shows
++     * through its blade. */
++    if (mu_rui_training_menu_owned() && gm_GetDbPauseFlag(2)) {
 +        return;
 +    }
 +    HSD_GObj_JObjCallback(gobj, code);
@@ -107460,7 +107466,7 @@ index d2318284a..36ff8474a 100644
  #endif
  
  void fn_80189B88(void)
-@@ -853,12 +879,16 @@ void fn_80189B88(void)
+@@ -853,12 +885,16 @@ void fn_80189B88(void)
      HSD_GObj_SetupProc(GObj_Create(0xE, 2, 0), (HSD_GObjEvent) fn_801891F4,
                         0x15);
      gobj = GObj_Create(0xE, 0xF, 0);
@@ -107479,7 +107485,7 @@ index d2318284a..36ff8474a 100644
      HSD_JObjReqAnimAll(jobj, 0.0f);
      HSD_JObjAnimAll(jobj);
      for (i = 0; i < 0x27; i++) {
-@@ -918,7 +948,7 @@ HSD_Text* fn_8018A000(void)
+@@ -918,7 +954,7 @@ HSD_Text* fn_8018A000(void)
      state = &lbl_80473700;
      memzero(state->result_cache, sizeof(state->result_cache));
      lbl_804D6628 = lbArchive_80016DBC("GmTrain", &lbl_804D662C,

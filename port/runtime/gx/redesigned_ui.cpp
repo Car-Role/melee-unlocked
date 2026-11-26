@@ -525,8 +525,9 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     int off_mask = 0;   // ports whose off-screen mark is up
     for (int i = 0; i < 4; ++i)
       if (h[i].present && (h[i].offscreen_edge != 0 || snap.hud_ext[i].lens_r > 0.0f)) off_mask |= 1 << i;
-    std::fprintf(stderr,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.2f vtx=%d\n",
+    char line[320];
+    std::snprintf(line, sizeof line,
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -535,6 +536,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
                  h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
                  dl->VtxBuffer.Size - vtx0);
+    std::fputs(line, stderr);
     std::fflush(stderr);
   }
 }
