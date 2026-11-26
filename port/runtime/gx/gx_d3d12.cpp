@@ -5418,7 +5418,8 @@ void D3D12Backend::capture_backbuffer() {
   fg_presenter_wait();
   // Read back the last presented back buffer into a PPM (development aid).
   if (backbuffer_format_ != DXGI_FORMAT_R8G8B8A8_UNORM) { host::log("capture: skipped (HDR10 output is on)"); return; }
-  UINT bb = (swapchain_->GetCurrentBackBufferIndex() + 2) % 3;
+  UINT bb = !slot_shown_[slot_] ? swapchain_->GetCurrentBackBufferIndex()
+                                : (swapchain_->GetCurrentBackBufferIndex() + 2) % 3;
   ID3D12Resource* src = backbuffers_[bb].Get();
   D3D12_RESOURCE_DESC desc = src->GetDesc();
   UINT pitch = (UINT)((desc.Width * 4 + 255) & ~255ull);

@@ -3417,7 +3417,7 @@ class VulkanBackend final : public Backend {
     }, this);
     ImGui_ImplVulkan_InitInfo info{};
     info.ApiVersion = VK_API_VERSION_1_3; info.Instance = instance_; info.PhysicalDevice = physical_; info.Device = device_;
-    info.QueueFamily = queue_family_; info.Queue = queue_; info.DescriptorPoolSize = 64;
+    info.QueueFamily = queue_family_; info.Queue = queue_; info.DescriptorPoolSize = 1024;
     // Buffers for three overlay draws per swap image: the panel each frame, and the Coming soon
     // stickers drawn into a shader preset's picture as well, with frames in flight.
     info.MinImageCount = 2; info.ImageCount = (uint32_t)std::max<size_t>(swap_images_.size(), 2) * 4;   // and the Arena card under the hands

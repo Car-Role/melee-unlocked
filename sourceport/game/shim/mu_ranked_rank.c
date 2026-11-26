@@ -322,3 +322,46 @@ void mu_ranked_rank_frame(void)
     }
     score_line(score);
 }
+
+int mu_ranked_rank_animating(void)
+{
+    return active() && panel.anim != 0;
+}
+
+static void rui_append_sjis(char* dst, unsigned int cap, unsigned int* pos, const char* src)
+{
+    const unsigned char* s = (const unsigned char*) src;
+    if (s == NULL) return;
+    while (*s && *pos + 1 < cap) {
+        unsigned c = *s++;
+        if (c == 0x81) {
+            if (*s == 0x7B) { c = '+'; ++s; }
+            else if (*s == 0x7C) { c = '-'; ++s; }
+            else if (*s == 0x48) { c = '?'; ++s; }
+            else if (*s == 0x40) { c = ' '; ++s; }
+        }
+        if (c >= 0x20 && c < 0x7F) {
+            dst[(*pos)++] = (char) c;
+        }
+    }
+    dst[*pos] = '\0';
+}
+
+void mu_ranked_rank_summary(char* out, unsigned int cap)
+{
+    unsigned int pos = 0;
+    if (out == NULL || cap == 0) return;
+    out[0] = '\0';
+    if (!active() || panel.lines[RANK_NAME][0] == '\0') return;
+    rui_append_sjis(out, cap, &pos, panel.lines[RANK_NAME]);
+    if (panel.lines[RATING][0] != '\0' && pos + 3 < cap) {
+        out[pos++] = ' ';
+        out[pos++] = ' ';
+        rui_append_sjis(out, cap, &pos, panel.lines[RATING]);
+    }
+    if (panel.lines[CHANGE][0] != '\0' && pos + 3 < cap) {
+        out[pos++] = ' ';
+        rui_append_sjis(out, cap, &pos, panel.lines[CHANGE]);
+    }
+    out[pos] = '\0';
+}

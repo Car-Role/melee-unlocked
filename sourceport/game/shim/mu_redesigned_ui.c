@@ -16,16 +16,22 @@
 #include <melee/gm/gmvs.h>
 #include <melee/gm/types.h>
 #include <melee/if/ifall.h>
+#include <melee/if/ifmagnify.h>
 #include <melee/if/ifstatus.h>
 #include <melee/if/iftime.h>
 #include <melee/if/types.h>
 #include <melee/mn/mnmain.h>
+#include <melee/mn/mnname.h>
 #include <melee/mn/types.h>
 #include <melee/pl/player.h>
 #include <melee/ft/types.h>
 #include <melee/ft/forward.h>
+#include <sysdolphin/baselib/controller.h>
 #include <sysdolphin/baselib/gobj.h>
 #include <sysdolphin/baselib/gobjplink.h>
+#if MU_SQUAD
+#include <mu_squad.h>
+#endif
 
 typedef u8 uint8_t;
 typedef s8 int8_t;
@@ -38,6 +44,7 @@ typedef s32 int32_t;
 
 unsigned int mu_rui_flags_abi(void);
 void mu_rui_snapshot_abi(const void* snapshot);
+unsigned int mu_hud_scales_abi(void);
 
 extern struct GameSceneInfo* gm_804D6720;
 extern MenuFlow mn_804A04F0;
@@ -45,6 +52,7 @@ extern Element_803F9628 ifStatus_803F9628[8];
 
 int mu_nametag_position(int slot, float* x, float* y);
 int mu_fighter_screen_position(int slot, float* x, float* y);
+const char* mu_pro_tag_text(int slot);
 
 /* Display-only scratch state, excluded from rollback snapshots. */
 typedef struct MuRuiSavedBounds {
@@ -77,9 +85,14 @@ typedef struct MuRuiState {
     uint8_t css_time_minutes;
     uint8_t css_door_count;
     uint8_t css_is_mex;
+    uint8_t css_fallback;
     uint8_t css_is_online;
     uint8_t css_online_mode;
     uint8_t css_ready_timer;
+    uint8_t css_mode_kind;
+    uint8_t css_hover_header;
+    uint8_t css_1p_difficulty;
+    uint8_t css_1p_stocks;
     uint32_t css_unlocked_mask;
     MuRuiCssPort css_ports[4];
     int css_bounds_saved;
@@ -93,7 +106,10 @@ typedef struct MuRuiState {
     uint8_t sss_hovered_index;
     uint8_t sss_hovered_stkind;
     uint8_t sss_frozen_stadium;
+    uint8_t sss_strike_enabled;
+    uint8_t sss_frozen_toggle_enabled;
     uint8_t sss_is_online;
+    uint8_t sss_hover_valid;
     uint32_t sss_unlocked_mask;
     uint32_t sss_struck_mask;
     float sss_cursor_x;
@@ -110,6 +126,21 @@ typedef struct MuRuiState {
 static MuRuiState g_rui;
 
 MU_EXCLUSIONS(redesigned_ui, { &g_rui, sizeof(g_rui) })
+
+static void rui_copy_ascii(char* out, unsigned int cap, const char* src)
+{
+    unsigned int n = 0;
+    if (out == NULL || cap == 0) return;
+    if (src == NULL) {
+        out[0] = '\0';
+        return;
+    }
+    while (src[n] != '\0' && n + 1 < cap) {
+        out[n] = src[n];
+        n++;
+    }
+    out[n] = '\0';
+}
 
 static uint32_t rui_flags_raw(void)
 {
@@ -137,6 +168,27 @@ static int rui_is_supported_menu(int kind)
         return 1;
     default:
         return 0;
+    }
+}
+
+static const char* rui_menu_breadcrumb(int kind, int online_page, int has_online_pages)
+{
+    switch (kind) {
+    case MENU_KIND_MAIN:     return "";
+    case MENU_KIND_1P:       return "MAIN MENU / 1-P MODE";
+    case MENU_KIND_REG:      return "1-P MODE / REGULAR MATCH";
+    case MENU_KIND_STADIUM:  return "1-P MODE / STADIUM";
+    case MENU_KIND_8:
+        if (has_online_pages) {
+            return online_page ? "ONLINE PLAY / SLIPPI" : "ONLINE PLAY / YOUGAME";
+        }
+        return "1-P MODE / ONLINE PLAY";
+    case MENU_KIND_VS:       return "MAIN MENU / VS. MODE";
+    case MENU_KIND_SPECIAL:  return "VS. MODE / SPECIAL MELEE";
+    case MENU_KIND_TOY:      return "MAIN MENU / TROPHIES";
+    case MENU_KIND_SETTINGS: return "MAIN MENU / OPTIONS";
+    case MENU_KIND_DATA:     return "MAIN MENU / DATA";
+    default:                 return "";
     }
 }
 
@@ -173,9 +225,19 @@ int mu_rui_css_active(void)
     if ((f & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_CSS)) != (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_CSS)) {
         return 0;
     }
-    if (g_rui.css_is_mex) {
+    if (g_rui.css_is_mex || g_rui.css_fallback) {
         return 0;
     }
+    /* Specialized custom-GX overlays (Friends Arena Panel FIFO 0xF8, Ranked post-set reveal
+     * animation, Squad Strike 4-slot picker) always stay on vanilla GX so they are never hidden. */
+    if (mu_lobby_css() || mu_ranked_rank_animating()) {
+        return 0;
+    }
+#if MU_SQUAD
+    if (gmSquad_OnlineChosen() || gmSquad_LobbyChosen() || gmSquad_Any()) {
+        return 0;
+    }
+#endif
     return 1;
 }
 
@@ -214,7 +276,9 @@ void mu_rui_note_menu(int menu_kind, int prev_menu, int selection, int item_coun
 
 void mu_rui_note_css_header(int ready_to_fight, int ready_timer, int is_teams, int match_type,
                             int mode, int stocks, int time_minutes, int door_count,
-                            int is_mex, int is_online, int online_mode, unsigned int unlocked_mask)
+                            int is_mex, int css_fallback, int is_online, int online_mode,
+                            int mode_kind, int hover_header, int p1_difficulty, int p1_stocks,
+                            unsigned int unlocked_mask)
 {
     g_rui.css_frame = g_rui.frame_counter + 1;
     g_rui.css_ready_to_fight = (uint8_t) (ready_to_fight ? 1 : 0);
@@ -226,8 +290,13 @@ void mu_rui_note_css_header(int ready_to_fight, int ready_timer, int is_teams, i
     g_rui.css_time_minutes = (uint8_t) time_minutes;
     g_rui.css_door_count = (uint8_t) door_count;
     g_rui.css_is_mex = (uint8_t) (is_mex ? 1 : 0);
+    g_rui.css_fallback = (uint8_t) (css_fallback ? 1 : 0);
     g_rui.css_is_online = (uint8_t) (is_online ? 1 : 0);
     g_rui.css_online_mode = (uint8_t) online_mode;
+    g_rui.css_mode_kind = (uint8_t) mode_kind;
+    g_rui.css_hover_header = (uint8_t) hover_header;
+    g_rui.css_1p_difficulty = (uint8_t) p1_difficulty;
+    g_rui.css_1p_stocks = (uint8_t) p1_stocks;
     g_rui.css_unlocked_mask = (uint32_t) unlocked_mask;
 }
 
@@ -240,22 +309,59 @@ static void rui_decode_sjis_name(char* out, unsigned int cap, const char* src)
     if (s == NULL) return;
     while (*s && n + 1 < cap) {
         unsigned c = *s++;
-        if (c == 0x82 && *s >= 0x4F && *s <= 0x58) c = '0' + (*s++ - 0x4F);
-        else if (c == 0x82 && *s >= 0x60 && *s <= 0x79) c = 'A' + (*s++ - 0x60);
-        else if (c == 0x82 && *s >= 0x81 && *s <= 0x9A) c = 'a' + (*s++ - 0x81);
-        else if (c == 0x81) {
+        if (c == 0x82 && *s >= 0x4F && *s <= 0x58) {
+            c = '0' + (*s++ - 0x4F);
+        } else if (c == 0x82 && *s >= 0x60 && *s <= 0x79) {
+            c = 'A' + (*s++ - 0x60);
+        } else if (c == 0x82 && *s >= 0x81 && *s <= 0x9A) {
+            c = 'a' + (*s++ - 0x81);
+        } else if (c == 0x81) {
             unsigned ascii = 0;
             switch (*s) {
             case 0x40: ascii = ' '; break;
             case 0x43: ascii = ','; break;
             case 0x44: ascii = '.'; break;
+            case 0x46: ascii = ':'; break;
+            case 0x47: ascii = ';'; break;
             case 0x48: ascii = '?'; break;
             case 0x49: ascii = '!'; break;
+            case 0x51: ascii = '_'; break;
+            case 0x5B: ascii = '-'; break;
+            case 0x5E: ascii = '/'; break;
+            case 0x60: ascii = '~'; break;
+            case 0x62: ascii = '|'; break;
+            case 0x66: ascii = '\''; break;
+            case 0x68: ascii = '"'; break;
+            case 0x69: ascii = '('; break;
+            case 0x6A: ascii = ')'; break;
+            case 0x6D: ascii = '['; break;
+            case 0x6E: ascii = ']'; break;
+            case 0x6F: ascii = '{'; break;
+            case 0x70: ascii = '}'; break;
+            case 0x7B: ascii = '+'; break;
             case 0x7C: ascii = '-'; break;
+            case 0x7D: ascii = '-'; break;
+            case 0x81: ascii = '='; break;
+            case 0x83: ascii = '<'; break;
+            case 0x84: ascii = '>'; break;
+            case 0x90: ascii = '$'; break;
+            case 0x93: ascii = '%'; break;
+            case 0x94: ascii = '#'; break;
             case 0x95: ascii = '&'; break;
+            case 0x96: ascii = '*'; break;
+            case 0x97: ascii = '@'; break;
             default: break;
             }
-            if (ascii) { c = ascii; ++s; }
+            if (ascii) {
+                c = ascii;
+                ++s;
+            } else {
+                if (*s) ++s;
+                continue;
+            }
+        } else if ((c >= 0x81 && c <= 0x9F) || (c >= 0xE0 && c <= 0xEF)) {
+            if (*s) ++s;
+            continue;
         }
         if (c >= 0x20 && c < 0x7F) {
             out[n++] = (char) c;
@@ -265,7 +371,8 @@ static void rui_decode_sjis_name(char* out, unsigned int cap, const char* src)
 }
 
 void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int costume,
-                          int team, int cpu_level, int locked, int holding_puck,
+                          int costume_count, int team, int cpu_level, int cpu_slider_open,
+                          int handicap_active, int handicap_level, int locked, int holding_puck,
                           float hand_x, float hand_y, float puck_x, float puck_y,
                           const char* nametag)
 {
@@ -276,8 +383,12 @@ void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int c
     p->sel_icon = (uint8_t) (sel_icon < 0 ? 0xFF : sel_icon);
     p->char_kind = (uint8_t) (char_kind < 0 ? 0xFF : char_kind);
     p->costume = (uint8_t) costume;
+    p->costume_count = (uint8_t) (costume_count > 0 ? costume_count : 0);
     p->team = (uint8_t) team;
     p->cpu_level = (uint8_t) cpu_level;
+    p->cpu_slider_open = (uint8_t) (cpu_slider_open ? 1 : 0);
+    p->handicap_active = (uint8_t) (handicap_active ? 1 : 0);
+    p->handicap_level = (uint8_t) handicap_level;
     p->locked = (uint8_t) (locked ? 1 : 0);
     p->holding_puck = (uint8_t) (holding_puck ? 1 : 0);
     p->hand_x = hand_x;
@@ -287,9 +398,108 @@ void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int c
     rui_decode_sjis_name(p->nametag, sizeof(p->nametag), nametag);
 }
 
+void mu_rui_note_css_tag_dropdown(int port, int open, int sel, int count, int scroll,
+                                  const char* const entries[8])
+{
+    MuRuiCssPort* p;
+    int i;
+    if (port < 0 || port >= 4) return;
+    p = &g_rui.css_ports[port];
+    p->tag_dropdown_open = (uint8_t) (open ? 1 : 0);
+    p->tag_dropdown_sel = (uint8_t) (sel < 0 ? 0 : (sel > 7 ? 7 : sel));
+    p->tag_dropdown_count = (uint8_t) (count < 0 ? 0 : (count > 8 ? 8 : count));
+    p->tag_dropdown_scroll = (uint8_t) (scroll < 0 ? 0 : (scroll > 255 ? 255 : scroll));
+    for (i = 0; i < 8; ++i) {
+        if (open && i < p->tag_dropdown_count && entries != NULL && entries[i] != NULL) {
+            rui_decode_sjis_name(p->tag_dropdown_entries[i], sizeof(p->tag_dropdown_entries[i]), entries[i]);
+        } else {
+            p->tag_dropdown_entries[i][0] = '\0';
+        }
+    }
+}
+
+/* ---- CSS Coordinate Helpers (shared 1:1 with port/runtime/abi/mu_redesigned_ui.h) ---- */
+
+int mu_rui_css_in_roster(float hand_y)
+{
+    return mu_rui_css_in_roster_zone(hand_y + MU_RUI_CSS_HAND_TO_TIP_Y);
+}
+
+int mu_rui_css_header_hit(float hand_x, float hand_y)
+{
+    return mu_rui_css_hit_header(hand_x + MU_RUI_CSS_HAND_TO_TIP_X,
+                                 hand_y + MU_RUI_CSS_HAND_TO_TIP_Y);
+}
+
+int mu_rui_css_header_rules_half(float hand_x, float hand_y)
+{
+    const float tip_wx = hand_x + MU_RUI_CSS_HAND_TO_TIP_X;
+    const float tip_wy = hand_y + MU_RUI_CSS_HAND_TO_TIP_Y;
+    const float nx = mu_rui_css_world_to_nx(tip_wx);
+    const float mid = 0.5f * (MU_RUI_CSS_HDR_RULES_NX0 + MU_RUI_CSS_HDR_RULES_NX1);
+    if (mu_rui_css_hit_header(tip_wx, tip_wy) != MU_RUI_CSS_HDR_RULES) return 0;
+    return nx < mid ? 1 : 2;
+}
+
+int mu_rui_css_door_hit(float hand_x, float hand_y, int door, int door_count)
+{
+    const float nx = mu_rui_css_world_to_nx(hand_x + MU_RUI_CSS_HAND_TO_TIP_X);
+    const float ny = mu_rui_css_world_to_ny(hand_y + MU_RUI_CSS_HAND_TO_TIP_Y);
+    float x0 = 0.0f, tog_x1 = 0.0f, tag_x1 = 0.0f, x1 = 0.0f;
+    if (ny < MU_RUI_CSS_NAMEPLATE_NY0 || ny > MU_RUI_CSS_NAMEPLATE_NY1) return 0;
+    mu_rui_css_door_subzones(door, door_count, &x0, &tog_x1, &tag_x1, &x1);
+    if (nx < x0 || nx > x1) return 0;
+    if (nx < tog_x1) return 1;
+    if (nx < tag_x1) return 2;
+    return 3;
+}
+
+int mu_rui_css_slider_level(float hand_x, int door, int door_count)
+{
+    float x0 = 0.0f, tog_x1 = 0.0f, tag_x1 = 0.0f, x1 = 0.0f;
+    float nx = mu_rui_css_world_to_nx(hand_x + MU_RUI_CSS_HAND_TO_TIP_X);
+    float span, t;
+    int lvl;
+    mu_rui_css_door_subzones(door, door_count, &x0, &tog_x1, &tag_x1, &x1);
+    span = tag_x1 - tog_x1;
+    if (span <= 0.0001f) return 1;
+    t = (nx - tog_x1) / span;
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    lvl = 1 + (int) (t * 8.0f + 0.5f);
+    if (lvl < 1) lvl = 1;
+    if (lvl > 9) lvl = 9;
+    return lvl;
+}
+
+float mu_rui_css_slider_clamp_x(float hand_x, int door, int door_count)
+{
+    float x0 = 0.0f, tog_x1 = 0.0f, tag_x1 = 0.0f, x1 = 0.0f;
+    float min_hx, max_hx;
+    mu_rui_css_door_subzones(door, door_count, &x0, &tog_x1, &tag_x1, &x1);
+    min_hx = mu_rui_css_nx_to_world(tog_x1) - MU_RUI_CSS_HAND_TO_TIP_X;
+    max_hx = mu_rui_css_nx_to_world(tag_x1) - MU_RUI_CSS_HAND_TO_TIP_X;
+    if (hand_x < min_hx) return min_hx;
+    if (hand_x > max_hx) return max_hx;
+    return hand_x;
+}
+
+float mu_rui_css_door_center_hand_x(int door, int door_count)
+{
+    float x0 = 0.0f, x1 = 0.0f;
+    mu_rui_css_door_nx(door, door_count, &x0, &x1);
+    return mu_rui_css_nx_to_world(0.5f * (x0 + x1)) - MU_RUI_CSS_HAND_TO_TIP_X;
+}
+
+float mu_rui_css_nameplate_hand_y(void)
+{
+    const float mid_ny = 0.5f * (MU_RUI_CSS_NAMEPLATE_NY0 + MU_RUI_CSS_NAMEPLATE_NY1);
+    return mu_rui_css_ny_to_world(mid_ny) - MU_RUI_CSS_HAND_TO_TIP_Y;
+}
+
 /* Syncs Melee's 26-entry CSSIcon hit boxes between vanilla 3x9 and Redesigned 2x13 so analog
- * stick selection lands directly on each visual portrait tile without breaking vanilla CSS when
- * the player switches the option off. Local menu UI only — never runs inside a match. */
+ * stick selection lands directly on each visual portrait tile (including Slot 25 Random) without
+ * breaking vanilla CSS when the player switches the option off. Local menu UI only. */
 void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex)
 {
     CSSIcon* icons = (CSSIcon*) icons_void;
@@ -334,7 +544,8 @@ void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex)
 }
 
 void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, int hovered_stkind,
-                     int frozen_stadium, int is_online, unsigned int unlocked_mask,
+                     int frozen_stadium, int strike_enabled, int frozen_toggle_enabled,
+                     int is_online, int hover_valid, unsigned int unlocked_mask,
                      unsigned int struck_mask, float cursor_x, float cursor_y)
 {
     g_rui.sss_frame = g_rui.frame_counter + 1;
@@ -344,7 +555,10 @@ void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, 
     g_rui.sss_hovered_index = (uint8_t) hovered_index;
     g_rui.sss_hovered_stkind = (uint8_t) hovered_stkind;
     g_rui.sss_frozen_stadium = (uint8_t) (frozen_stadium ? 1 : 0);
+    g_rui.sss_strike_enabled = (uint8_t) (strike_enabled ? 1 : 0);
+    g_rui.sss_frozen_toggle_enabled = (uint8_t) (frozen_toggle_enabled ? 1 : 0);
     g_rui.sss_is_online = (uint8_t) (is_online ? 1 : 0);
+    g_rui.sss_hover_valid = (uint8_t) (hover_valid ? 1 : 0);
     g_rui.sss_unlocked_mask = (uint32_t) unlocked_mask;
     g_rui.sss_struck_mask = (uint32_t) struck_mask;
     g_rui.sss_cursor_x = cursor_x;
@@ -352,40 +566,44 @@ void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, 
 }
 
 /* Maps Melee's SSS cursor coordinates (-27..+27, -19..+19) directly onto the Redesigned SSS
- * horizontal stage strips (top primary row: Random + 5 Neutral + 1 Counterpick; bottom compact
- * 2-row grid: remaining 23 stages). Returns 1 and writes *out_icon (0..29) on hit. */
+ * lower-third normalized rectangles (1:1 with menus.inl). Returns 1 and writes *out_icon (0..29)
+ * on hit; returns 0 on empty space so mnstagesel.c clears sss_hover_valid cleanly. */
 int mu_rui_sss_hit_test(float cx, float cy, unsigned int unlocked_mask, int* out_icon)
 {
+    float nx, ny, x0, y0, x1, y1;
+    int slot;
+
     if (!mu_rui_sss_active() || out_icon == NULL) return 0;
 
-    /* Primary competitive strip: x in [-25, +25], y in [-2, +7] (7 wide cards) */
-    if (cx >= -25.5f && cx <= 25.5f && cy >= -2.5f && cy <= 7.5f) {
-        int slot = (int) ((cx + 25.5f) * (float) MU_RUI_SSS_PRIMARY_COUNT / 51.0f);
-        if (slot < 0) slot = 0;
-        if (slot >= MU_RUI_SSS_PRIMARY_COUNT) slot = MU_RUI_SSS_PRIMARY_COUNT - 1;
-        {
-            int icon = (int) mu_rui_sss_primary_icon(slot);
-            if (icon == 29 || ((unlocked_mask >> icon) & 1u)) {
-                *out_icon = icon;
-                return 1;
+    nx = mu_rui_sss_world_to_nx(cx);
+    ny = mu_rui_sss_world_to_ny(cy);
+
+    /* Primary competitive strip: 7 cards (RANDOM | 5 NEUTRAL | COUNTERPICK) */
+    if (ny >= MU_RUI_SSS_PRI_NY0 && ny <= MU_RUI_SSS_PRI_NY1) {
+        for (slot = 0; slot < MU_RUI_SSS_PRIMARY_COUNT; ++slot) {
+            mu_rui_sss_primary_rect_norm(slot, &x0, &y0, &x1, &y1);
+            if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                int icon = (int) mu_rui_sss_primary_icon(slot);
+                if (icon == 29 || ((unlocked_mask >> icon) & 1u)) {
+                    *out_icon = icon;
+                    return 1;
+                }
+                return 0;
             }
         }
     }
 
-    /* Secondary all-stages strip below: 2 rows of 12 + 11 cards in x [-25.5, +25.5], y [-16.5, -4.5] */
-    if (cx >= -25.5f && cx <= 25.5f && cy >= -16.5f && cy <= -4.5f) {
-        int row = cy > -10.5f ? 0 : 1;
-        int cols = row == 0 ? 12 : 11;
-        int col = (int) ((cx + 25.5f) * (float) cols / 51.0f);
-        int idx;
-        if (col < 0) col = 0;
-        if (col >= cols) col = cols - 1;
-        idx = row * 12 + col;
-        if (idx >= 0 && idx < MU_RUI_SSS_EXTRA_COUNT) {
-            int icon = (int) mu_rui_sss_extra_icon(idx);
-            if ((unlocked_mask >> icon) & 1u) {
-                *out_icon = icon;
-                return 1;
+    /* Secondary strip: 23 extra stages (12 + 11 centered) */
+    if (ny >= MU_RUI_SSS_SEC_NY0 && ny <= MU_RUI_SSS_SEC_NY1) {
+        for (slot = 0; slot < MU_RUI_SSS_EXTRA_COUNT; ++slot) {
+            mu_rui_sss_extra_rect_norm(slot, &x0, &y0, &x1, &y1);
+            if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) {
+                int icon = (int) mu_rui_sss_extra_icon(slot);
+                if ((unlocked_mask >> icon) & 1u) {
+                    *out_icon = icon;
+                    return 1;
+                }
+                return 0;
             }
         }
     }
@@ -462,6 +680,18 @@ static int rui_active_banner_elem(void)
     return -1;
 }
 
+static uint8_t rui_map_magnify_edge(int mag_edge)
+{
+    /* ifmagnify.c: 1=Top, 2=Left, 3=Bottom, 4=Right -> MuRuiOffscreenEdge */
+    switch (mag_edge) {
+    case 1: return MU_RUI_EDGE_TOP;
+    case 2: return MU_RUI_EDGE_LEFT;
+    case 3: return MU_RUI_EDGE_BOTTOM;
+    case 4: return MU_RUI_EDGE_RIGHT;
+    default: return MU_RUI_EDGE_NONE;
+    }
+}
+
 void mu_rui_publish_frame(void)
 {
     MuRedesignedUiSnapshot snap;
@@ -477,6 +707,7 @@ void mu_rui_publish_frame(void)
 
     __builtin_memset(&snap, 0, sizeof(snap));
     snap.valid = 1;
+    snap.snapshot_version = MU_RUI_SNAPSHOT_VERSION;
     snap.frame_counter = g_rui.frame_counter;
     snap.active_flags = flags;
     major = gm_GetCurrentGameMode();
@@ -484,9 +715,17 @@ void mu_rui_publish_frame(void)
     scene_kind = gm_804D6720 != NULL ? (int) gm_804D6720->scene_kind : -1;
     snap.scene_major = (uint8_t) major;
     snap.scene_minor = (uint8_t) minor;
-    snap.is_online = (uint8_t) (major == GM_HANYU_CSS ? 1 : 0);
-    snap.is_training = (uint8_t) (major == GM_TRAINING ? 1 : 0);
+    snap.is_online = (uint8_t) ((major == GM_HANYU_CSS || mu_online_active()) ? 1 : 0);
+    snap.is_training = (uint8_t) ((major == GM_TRAINING || scene_kind == GS_TRAINING) ? 1 : 0);
+    snap.is_replay = (uint8_t) (mu_replay_on() ? 1 : 0);
     snap.match_pauser = -1;
+
+    /* Reset stale per-screen frames only once the scene genuinely leaves that screen (P2-4: avoids
+     * single-frame black drops when OnFrame order varies around scene transitions). */
+    if (scene_kind != GS_CSS) g_rui.css_frame = 0;
+    if (scene_kind != GS_SSS) g_rui.sss_frame = 0;
+    if (major != GM_TITLE) g_rui.title_frame = 0;
+    if (major != GM_MENU) g_rui.menu_frame = 0;
 
     in_match = (scene_kind == GS_VS || scene_kind == GS_SUDDEN_DEATH ||
                 scene_kind == GS_TRAINING || scene_kind == GS_CAMERA_VS);
@@ -495,9 +734,27 @@ void mu_rui_publish_frame(void)
         VsSceneController* vs = gmVs_GetSceneController();
         StartMeleeRules* rules = gm_GetStartMeleeRules();
         int live_banner = rui_active_banner_elem();
+        unsigned int packed_scales = mu_hud_scales_abi();
+        unsigned int disp_opts = mu_display_options();
+        unsigned int game_opts = mu_game_options();
+        unsigned int stock_pct = packed_scales & 0xFFu;
+        unsigned int dmg_pct = (packed_scales >> 8) & 0xFFu;
+        uint32_t hud_prefs = 0;
+
+        if ((packed_scales >> 16) & 1u) hud_prefs |= MU_RUI_HUD_PREF_HIDE_PERCENTS;
+        if (disp_opts & MU_DISPLAY_NO_HUD_EMBLEMS) hud_prefs |= MU_RUI_HUD_PREF_HIDE_EMBLEMS;
+        if (disp_opts & MU_DISPLAY_NO_GO_TEXT) hud_prefs |= MU_RUI_HUD_PREF_NO_GO_TEXT;
+        if (disp_opts & MU_DISPLAY_HUD_FADE) hud_prefs |= MU_RUI_HUD_PREF_HUD_FADE;
+        if (disp_opts & MU_DISPLAY_NANA_PERCENT) hud_prefs |= MU_RUI_HUD_PREF_NANA_PERCENT;
+        if (game_opts & MU_OPTION_PAL_STOCK_ICONS) hud_prefs |= MU_RUI_HUD_PREF_PAL_STOCK_ICONS;
+        if (disp_opts & MU_DISPLAY_PLAYER_TAGS) hud_prefs |= MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
 
         snap.screen = MU_RUI_SCREEN_MATCH;
         snap.match_active = 1;
+        snap.match_is_training = (uint8_t) ((scene_kind == GS_TRAINING || major == GM_TRAINING) ? 1 : 0);
+        snap.hud_pref_flags = hud_prefs;
+        snap.hud_stock_scale = stock_pct > 0 ? ((float) stock_pct * 0.01f) : 1.0f;
+        snap.hud_damage_scale = dmg_pct > 0 ? ((float) dmg_pct * 0.01f) : 1.0f;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_hud_active() ? 1 : 0);
 
         if (live_banner >= 0) {
@@ -538,12 +795,37 @@ void mu_rui_publish_frame(void)
         snap.timer_seconds = gm_8016AEEC();
         snap.timer_centiseconds = gm_8016AF0C();
 
-        /* Pause state: verify against Melee's real DB pause flags so unpause always clears it. */
-        if (gm_GetDbPauseFlag(1) || gm_GetDbPauseFlag(2)) {
+        /* P0-4 & P1-8: Strictly separate Training Pause Menu (DbPauseFlag(2)) from VS/1P/Online
+         * Pause (DbPauseFlag(1) or online client pause), and publish exact pause flags & Z state. */
+        if (gm_GetDbPauseFlag(2)) {
+            snap.match_is_training_pause = 1;
+            snap.match_paused = 0;
+            snap.match_pauser = -1;
+            snap.match_pause_flags = 0;
+        } else if (gm_GetDbPauseFlag(1) || g_rui.pause_active) {
+            uint8_t pflags = 0;
             snap.match_paused = 1;
             snap.match_pauser = g_rui.pause_active ? g_rui.pause_slot
                                                    : (vs != NULL ? vs->state.pauser : (int8_t) 0);
-            snap.match_pause_flags = g_rui.pause_flags ? g_rui.pause_flags : 5u;
+            if (g_rui.pause_active) {
+                pflags = g_rui.pause_flags;
+            } else if (vs != NULL) {
+                if (vs->start.x3_5) pflags |= 1u;
+                if (vs->start.x3_3) pflags |= 2u;
+                if (vs->start.x3_1) pflags |= 4u;
+            }
+            snap.match_pause_z_is_retry = (uint8_t) ((vs != NULL && vs->start.x3_2) ? 1 : 0);
+            /* Vanilla Melee only sets bit 2 (x3_3) for 1P/Event/HRC/Multi-Man Z-Retry; in VS/1P
+             * pause (outside VS Camera Mode where Z takes a photo), holding Z hides our Redesigned
+             * Pause + Match HUD cleanly, so advertise bit 2 whenever Z-hide is supported. */
+            if (!snap.match_pause_z_is_retry && scene_kind != GS_CAMERA_VS &&
+                snap.match_pauser >= 0 && snap.match_pauser < 4) {
+                pflags |= 2u;
+                if ((HSD_PadMasterStatus[(u8) snap.match_pauser].button & HSD_PAD_Z) != 0) {
+                    snap.match_pause_hud_hidden = 1;
+                }
+            }
+            snap.match_pause_flags = pflags;
             snap.match_pause_cursor = g_rui.pause_cursor;
         } else {
             g_rui.pause_active = 0;
@@ -556,7 +838,7 @@ void mu_rui_publish_frame(void)
             int slot_type = Player_GetPlayerSlotType(slot);
             int present = (slot_type != Gm_PKind_NA);
             float tx = 0.0f, ty = 0.0f;
-            int vis = 0;
+            int vis = 0, has_screen = 0;
 
             hp->present = (uint8_t) (present ? 1 : 0);
             hp->is_cpu = (uint8_t) (slot_type == Gm_PKind_Cpu ? 1 : 0);
@@ -572,9 +854,34 @@ void mu_rui_publish_frame(void)
             hp->damage = (int16_t) ifStatus_HudInfo.players[slot].damage_percent;
             hp->nana_damage = (int16_t) rui_nana_damage(slot);
 
+            /* Player name: online nickname -> pro AI name -> Melee nametag (all Shift-JIS safe). */
+            {
+                char raw_online[32];
+                mu_slippi_rui_player_name(slot, raw_online, sizeof(raw_online));
+                if (raw_online[0] != '\0') {
+                    rui_decode_sjis_name(hp->name, sizeof(hp->name), raw_online);
+                }
+            }
+            if (hp->name[0] == '\0') {
+                const char* pro = mu_pro_tag_text(slot);
+                if (pro != NULL && pro[0] != '\0') {
+                    rui_decode_sjis_name(hp->name, sizeof(hp->name), pro);
+                } else if (slot_type == Gm_PKind_Human) {
+                    u8 tid = Player_GetNametagSlotID(slot);
+                    if (tid < 0x78) {
+                        rui_decode_sjis_name(hp->name, sizeof(hp->name), GetNameText(tid));
+                    }
+                }
+            }
+
             vis = mu_nametag_position(slot, &tx, &ty);
-            if (!vis && !mu_fighter_screen_position(slot, &tx, &ty)) {
-                tx = ty = __builtin_nanf("");
+            if (vis) {
+                has_screen = 1;
+            } else {
+                has_screen = mu_fighter_screen_position(slot, &tx, &ty);
+                if (!has_screen) {
+                    tx = ty = __builtin_nanf("");
+                }
             }
             hp->tag_x = tx;
             hp->tag_y = ty;
@@ -588,13 +895,37 @@ void mu_rui_publish_frame(void)
                     hp->damage_exact = fp->dmg.x1830_percent;
                     hp->hitstun = (uint8_t) ((fp->dmg.x195c_hitlag_frames > 0.0f ||
                                               rui_combo_stun_action(fp->motion_id)) ? 1 : 0);
+                    hp->is_ko_respawning = (uint8_t) (
+                        (fp->x221F_b1 || fp->is_sleeping || fp->motion_id <= 11 ||
+                         ifStatus_HudInfo.players[slot].flags.hide_all_digits) ? 1 : 0);
                 } else {
                     hp->alive = 0;
                     hp->damage_exact = (float) hp->damage;
+                    hp->is_ko_respawning = 1;
+                }
+            }
+
+            /* Off-screen magnifier edge indicator from Melee's live ifMagnify state. */
+            if (ifMagnify_802FC998(slot)) {
+                uint8_t edge = rui_map_magnify_edge((int) ifMagnify_804A1DE0.player[slot].state.edge);
+                if (edge != MU_RUI_EDGE_NONE) {
+                    float ox = has_screen ? tx : 320.0f;
+                    float oy = has_screen ? ty : 240.0f;
+                    if (ox < 24.0f) ox = 24.0f;
+                    if (ox > 616.0f) ox = 616.0f;
+                    if (oy < 24.0f) oy = 24.0f;
+                    if (oy > 456.0f) oy = 456.0f;
+                    if (edge == MU_RUI_EDGE_LEFT) ox = 24.0f;
+                    else if (edge == MU_RUI_EDGE_RIGHT) ox = 616.0f;
+                    else if (edge == MU_RUI_EDGE_TOP) oy = 24.0f;
+                    else if (edge == MU_RUI_EDGE_BOTTOM) oy = 456.0f;
+                    hp->offscreen_edge = edge;
+                    hp->offscreen_x = ox;
+                    hp->offscreen_y = oy;
                 }
             }
         }
-    } else if (g_rui.css_frame == g_rui.frame_counter) {
+    } else if ((scene_kind == GS_CSS && g_rui.css_frame != 0) || g_rui.css_frame == g_rui.frame_counter) {
         snap.screen = MU_RUI_SCREEN_CSS;
         snap.css_active = 1;
         snap.css_ready_to_fight = g_rui.css_ready_to_fight;
@@ -606,12 +937,33 @@ void mu_rui_publish_frame(void)
         snap.css_time_minutes = g_rui.css_time_minutes;
         snap.css_door_count = g_rui.css_door_count;
         snap.css_is_mex = g_rui.css_is_mex;
+        snap.css_mode_kind = g_rui.css_mode_kind;
+        snap.css_hover_header = g_rui.css_hover_header;
+        snap.css_1p_difficulty = g_rui.css_1p_difficulty;
+        snap.css_1p_stocks = g_rui.css_1p_stocks;
+        snap.css_is_online = g_rui.css_is_online;
         snap.is_online = g_rui.css_is_online;
         snap.online_mode = g_rui.css_online_mode;
         snap.css_unlocked_mask = g_rui.css_unlocked_mask;
         __builtin_memcpy(snap.css_ports, g_rui.css_ports, sizeof(snap.css_ports));
+
+        if (snap.css_is_online) {
+            MuRuiOnlineCssInfo oci;
+            char raw_chat[64];
+            mu_slippi_rui_css_info(&oci);
+            snap.css_online_searching = (uint8_t) (oci.searching ? 1 : 0);
+            snap.css_online_can_warmup = (uint8_t) (oci.can_warmup ? 1 : 0);
+            rui_copy_ascii(snap.css_online_mode, sizeof(snap.css_online_mode), oci.mode);
+            rui_decode_sjis_name(snap.css_online_status, sizeof(snap.css_online_status), oci.status);
+            rui_decode_sjis_name(snap.css_online_opp_tag, sizeof(snap.css_online_opp_tag), oci.opp_tag);
+            rui_decode_sjis_name(snap.css_online_local_tag, sizeof(snap.css_online_local_tag), oci.local_tag);
+            mu_ranked_rank_summary(snap.css_online_rank, sizeof(snap.css_online_rank));
+            mu_slippi_chat_latest(raw_chat, sizeof(raw_chat));
+            rui_decode_sjis_name(snap.css_online_chat, sizeof(snap.css_online_chat), raw_chat);
+        }
+
         snap.vanilla_suppressed = (uint8_t) (mu_rui_css_active() ? 1 : 0);
-    } else if (g_rui.sss_frame == g_rui.frame_counter) {
+    } else if ((scene_kind == GS_SSS && g_rui.sss_frame != 0) || g_rui.sss_frame == g_rui.frame_counter) {
         snap.screen = MU_RUI_SCREEN_SSS;
         snap.sss_active = 1;
         snap.sss_is_mex = g_rui.sss_is_mex;
@@ -620,18 +972,24 @@ void mu_rui_publish_frame(void)
         snap.sss_hovered_index = g_rui.sss_hovered_index;
         snap.sss_hovered_stkind = g_rui.sss_hovered_stkind;
         snap.sss_frozen_stadium = g_rui.sss_frozen_stadium;
+        snap.sss_strike_enabled = g_rui.sss_strike_enabled;
+        snap.sss_frozen_toggle_enabled = g_rui.sss_frozen_toggle_enabled;
+        snap.sss_is_online = g_rui.sss_is_online;
+        snap.sss_hover_valid = g_rui.sss_hover_valid;
         snap.is_online = g_rui.sss_is_online;
         snap.sss_unlocked_mask = g_rui.sss_unlocked_mask;
         snap.sss_struck_mask = g_rui.sss_struck_mask;
         snap.sss_cursor_x = g_rui.sss_cursor_x;
         snap.sss_cursor_y = g_rui.sss_cursor_y;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_sss_active() ? 1 : 0);
-    } else if (major == GM_TITLE || g_rui.title_frame == g_rui.frame_counter) {
+    } else if (major == GM_TITLE || g_rui.title_frame != 0) {
         snap.screen = MU_RUI_SCREEN_TITLE;
-        snap.title_ready = g_rui.title_ready;
-        snap.title_intro_active = g_rui.title_intro_active;
+        snap.title_ready = g_rui.title_frame != 0 ? g_rui.title_ready : 1;
+        snap.title_intro_active = g_rui.title_frame != 0 ? g_rui.title_intro_active : 0;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_title_active() ? 1 : 0);
-    } else if (major == GM_MENU || g_rui.menu_frame == g_rui.frame_counter) {
+    } else if (major == GM_MENU || g_rui.menu_frame != 0) {
+        MuRuiOnlineMenuInfo omi;
+        int has_online;
         snap.screen = MU_RUI_SCREEN_MAIN_MENU;
         snap.menu_kind = (uint8_t) mn_804A04F0.cur_menu;
         snap.menu_prev = (uint8_t) mn_804A04F0.prev_menu;
@@ -642,6 +1000,29 @@ void mu_rui_publish_frame(void)
         snap.menu_online_page = g_rui.menu_online_page;
         snap.menu_online_sub = g_rui.menu_online_sub;
         snap.menu_supported = (uint8_t) rui_is_supported_menu((int) snap.menu_kind);
+        rui_copy_ascii(snap.menu_breadcrumb, sizeof(snap.menu_breadcrumb),
+                       rui_menu_breadcrumb((int) snap.menu_kind, (int) snap.menu_online_page,
+                                           (int) snap.menu_online_sub));
+
+        has_online = mu_slippi_rui_menu_info(&omi);
+        if (has_online) {
+            rui_decode_sjis_name(snap.menu_online_tag, sizeof(snap.menu_online_tag), omi.online_tag);
+            snap.menu_online_connected = (uint8_t) (omi.connected ? 1 : 0);
+            if (snap.menu_kind == MENU_KIND_8 && omi.row_count > 0) {
+                int r;
+                snap.menu_row_count = (uint8_t) (omi.row_count > 8 ? 8 : omi.row_count);
+                snap.menu_row_disabled_mask = (uint8_t) (omi.disabled_mask & 0xFFu);
+                snap.menu_row_coming_soon_mask = (uint8_t) (omi.coming_soon_mask & 0xFFu);
+                for (r = 0; r < (int) snap.menu_row_count; ++r) {
+                    snap.menu_row_has_slider[r] = omi.has_slider[r];
+                    rui_copy_ascii(snap.menu_row_labels[r], sizeof(snap.menu_row_labels[r]), omi.labels[r]);
+                    rui_copy_ascii(snap.menu_row_descs[r], sizeof(snap.menu_row_descs[r]), omi.descs[r]);
+                    rui_copy_ascii(snap.menu_row_slider_text[r], sizeof(snap.menu_row_slider_text[r]), omi.slider_text[r]);
+                }
+                rui_copy_ascii(snap.menu_notice, sizeof(snap.menu_notice), omi.notice);
+            }
+        }
+
         snap.vanilla_suppressed = (uint8_t) (mu_rui_menus_active() ? 1 : 0);
     }
 

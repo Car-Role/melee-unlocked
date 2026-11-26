@@ -1,17 +1,25 @@
 // Runtime Melee disc asset decoder for the optional Redesigned UI refresh.
 // Decodes full fighter CSPs (136x188) and square CSS head icons (64x56) from MnSlChr.usd,
-// costume-matched stock icons (24x24) from IfAll.usd, and full-color stage thumbnails (64x56)
-// from MnSlMap.usd directly from the player's own Melee NTSC 1.02 ISO via HAL's HSD_Archive,
-// JObj, TexAnim, and FObj keyframe tables — zero copyrighted Nintendo data is stored in git.
-// When no disc is loaded (e.g. headless tests), clean procedural vector fallbacks render instead.
+// costume-matched stock icons (24x24) and Sheik's HUD face from IfAll.usd, and full-color
+// stage thumbnails (64x56) from MnSlMap.usd directly from the player's own disc/VFS via
+// HAL's HSD_Archive, JObj, TexAnim, and FObj keyframe tables — zero copyrighted Nintendo
+// data is stored in git.
+// Uses gx::keep_user_texture() / ImGui::RegisterUserTexture() for leak-free GPU upload
+// across D3D12, D3D11, Vulkan, OpenGL3, and HDR context rebuilds.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 namespace gx::redesigned::assets {
 
 struct CachedTex {
   std::unique_ptr<ImTextureData> tex;
+  ImGuiContext* registered_in = nullptr;
   int w = 0, h = 0;
   bool attempted = false;
+};
+
+struct RetiredTex {
+  std::unique_ptr<ImTextureData> tex;
+  ImGuiContext* context = nullptr;
 };
 
 struct DatView {
@@ -39,7 +47,8 @@ struct DecodedImage {
   std::vector<uint8_t> rgba;
 };
 
-// Reads a single file from a GameCube ISO/GCM by FST filename (case-insensitive).
+// Reads a single file from a raw GameCube ISO/GCM by FST filename (case-insensitive).
+// Used as fallback when no host VFS/RVZ/mod disc-reader callback is registered.
 inline std::vector<uint8_t> read_disc_file_from_iso(const std::string& iso_path, const char* wanted) {
   if (iso_path.empty() || !wanted) return {};
   std::ifstream f(std::filesystem::u8path(iso_path), std::ios::binary);
@@ -330,15 +339,92 @@ inline bool decode_from_texanim(const DatView& d, const TexAnimTable& tbl, int f
   return decode_hsd_image(d, img_off, tlut_off, out);
 }
 
-inline std::unique_ptr<ImTextureData> upload_rgba_texture(const DecodedImage& img) {
-  if (img.w <= 0 || img.h <= 0 || img.rgba.size() != (size_t)img.w * img.h * 4) return nullptr;
+// Synthesizes a sharp 64x64 costume-matched Sheik HUD portrait directly from Sheik's decoded
+// 24x24 IfAll.usd face icon (since retail MnSlChr.usd only holds Zelda's icon/CSP).
+inline DecodedImage compose_sheik_portrait(const DecodedImage& sheik_face, int costume) {
+  DecodedImage out;
+  out.w = 64;
+  out.h = 64;
+  out.rgba.resize(64u * 64u * 4u, 0);
+
+  // Subtle costume-tuned deep Sheikah indigo backdrop
+  static const uint8_t kTint[5][3] = {
+    { 54,  86, 168 }, // Default indigo
+    {158,  52,  66 }, // Red
+    { 48, 108, 186 }, // Blue
+    { 46, 134,  92 }, // Green
+    {142, 152, 174 }, // White
+  };
+  const int c = std::clamp(costume, 0, 4);
+  const float tr = (float)kTint[c][0], tg = (float)kTint[c][1], tb = (float)kTint[c][2];
+
+  for (int y = 0; y < 64; ++y) {
+    const float ny = ((float)y + 0.5f) / 64.0f;
+    for (int x = 0; x < 64; ++x) {
+      const float nx = ((float)x + 0.5f) / 64.0f;
+      const float dx = nx - 0.5f, dy = ny - 0.44f;
+      const float dist = std::sqrt(dx * dx + dy * dy);
+      const float glow = std::clamp(1.0f - dist * 1.45f, 0.0f, 1.0f);
+      const float bg_r = 14.0f + tr * (0.28f + 0.58f * glow) * (1.05f - 0.35f * ny);
+      const float bg_g = 18.0f + tg * (0.28f + 0.58f * glow) * (1.05f - 0.35f * ny);
+      const float bg_b = 30.0f + tb * (0.30f + 0.58f * glow) * (1.05f - 0.35f * ny);
+      uint8_t* dst = &out.rgba[((size_t)y * 64u + (size_t)x) * 4u];
+      dst[0] = (uint8_t)std::clamp(bg_r, 0.0f, 255.0f);
+      dst[1] = (uint8_t)std::clamp(bg_g, 0.0f, 255.0f);
+      dst[2] = (uint8_t)std::clamp(bg_b, 0.0f, 255.0f);
+      dst[3] = 255;
+    }
+  }
+
+  // Bilinearly composite Sheik's 24x24 face centered at 48x48 with crisp alpha
+  if (sheik_face.w > 0 && sheik_face.h > 0 &&
+      sheik_face.rgba.size() == (size_t)sheik_face.w * sheik_face.h * 4u) {
+    const float ox = 8.0f, oy = 8.0f, dw = 48.0f, dh = 48.0f;
+    for (int y = 0; y < 64; ++y) {
+      const float v = ((float)y + 0.5f - oy) / dh;
+      if (v < 0.0f || v >= 1.0f) continue;
+      for (int x = 0; x < 64; ++x) {
+        const float u = ((float)x + 0.5f - ox) / dw;
+        if (u < 0.0f || u >= 1.0f) continue;
+        const float fx = u * (float)(sheik_face.w - 1);
+        const float fy = v * (float)(sheik_face.h - 1);
+        const int x0 = (int)fx, y0 = (int)fy;
+        const int x1 = std::min(x0 + 1, sheik_face.w - 1);
+        const int y1 = std::min(y0 + 1, sheik_face.h - 1);
+        const float tx = fx - (float)x0, ty = fy - (float)y0;
+        auto sample = [&](int ch) -> float {
+          const float s00 = (float)sheik_face.rgba[((size_t)y0 * sheik_face.w + x0) * 4u + ch];
+          const float s10 = (float)sheik_face.rgba[((size_t)y0 * sheik_face.w + x1) * 4u + ch];
+          const float s01 = (float)sheik_face.rgba[((size_t)y1 * sheik_face.w + x0) * 4u + ch];
+          const float s11 = (float)sheik_face.rgba[((size_t)y1 * sheik_face.w + x1) * 4u + ch];
+          const float top = s00 + (s10 - s00) * tx;
+          const float bot = s01 + (s11 - s01) * tx;
+          return top + (bot - top) * ty;
+        };
+        const float sa = sample(3) / 255.0f;
+        if (sa <= 0.01f) continue;
+        uint8_t* dst = &out.rgba[((size_t)y * 64u + (size_t)x) * 4u];
+        dst[0] = (uint8_t)std::clamp(sample(0) * sa + (float)dst[0] * (1.0f - sa), 0.0f, 255.0f);
+        dst[1] = (uint8_t)std::clamp(sample(1) * sa + (float)dst[1] * (1.0f - sa), 0.0f, 255.0f);
+        dst[2] = (uint8_t)std::clamp(sample(2) * sa + (float)dst[2] * (1.0f - sa), 0.0f, 255.0f);
+        dst[3] = 255;
+      }
+    }
+  }
+  return out;
+}
+
+// Registers a newly decoded RGBA32 texture via gx::keep_user_texture() / ImGui::RegisterUserTexture()
+// so D3D12, D3D11, Vulkan, and OpenGL3 all upload it cleanly and survive HDR context rebuilds (P0-3).
+inline std::unique_ptr<ImTextureData> upload_rgba_texture(const DecodedImage& img,
+                                                          ImGuiContext*& registered_in) {
+  if (img.w <= 0 || img.h <= 0 || img.rgba.size() != (size_t)img.w * img.h * 4u) return nullptr;
   auto tex = std::make_unique<ImTextureData>();
   tex->Create(ImTextureFormat_RGBA32, img.w, img.h);
   std::memcpy(tex->GetPixels(), img.rgba.data(), img.rgba.size());
+  tex->UseColors = true;
   tex->SetStatus(ImTextureStatus_WantCreate);
-  if (ImGui::GetCurrentContext()) {
-    ImGui::GetPlatformIO().Textures.push_back(tex.get());
-  }
+  gx::keep_user_texture(tex.get(), registered_in);
   return tex;
 }
 
@@ -346,20 +432,59 @@ class DiscAssetBank {
  public:
   void set_iso(const std::string& iso) {
     if (iso == iso_path_) return;
-    clear();
+    clear(false);
     iso_path_ = iso;
   }
 
-  void clear() {
-    auto release_map = [](auto& m) {
+  void set_disc_reader(gx::redesigned_ui::DiscFileReader reader, uint64_t generation) {
+    if (generation == reader_generation_) return;
+    clear(false);
+    disc_reader_ = std::move(reader);
+    reader_generation_ = generation;
+  }
+
+  // Advances deferred GPU destruction for retired textures so D3D12/D3D11/Vulkan/GL3
+  // release SRVs/descriptors after in-flight frames complete without ever leaking.
+  void pump_retired() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (size_t i = retired_.size(); i > 0; --i) {
+      auto& r = retired_[i - 1];
+      if (!r.tex) {
+        retired_.erase(retired_.begin() + (ptrdiff_t)(i - 1));
+        continue;
+      }
+      if (!now || r.context != now || !now->UserTextures.contains(r.tex.get())) {
+        // Context already tore down or texture was unregistered externally.
+        retired_.erase(retired_.begin() + (ptrdiff_t)(i - 1));
+        continue;
+      }
+      if (r.tex->Status == ImTextureStatus_Destroyed) {
+        ImGui::UnregisterUserTexture(r.tex.get());
+        retired_.erase(retired_.begin() + (ptrdiff_t)(i - 1));
+        continue;
+      }
+      if (r.tex->Status != ImTextureStatus_WantDestroy) {
+        r.tex->SetStatus(ImTextureStatus_WantDestroy);
+      }
+      r.tex->UnusedFrames++;
+    }
+  }
+
+  void clear(bool immediate_context_teardown = true) {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    auto release_map = [&](auto& m) {
       for (auto& kv : m) {
-        if (kv.second.tex) {
-          kv.second.tex->SetStatus(ImTextureStatus_WantDestroy);
-          if (ImGui::GetCurrentContext()) {
-            auto& list = ImGui::GetPlatformIO().Textures;
-            for (int i = list.Size - 1; i >= 0; --i) {
-              if (list[i] == kv.second.tex.get()) { list.erase(list.Data + i); break; }
-            }
+        if (!kv.second.tex) continue;
+        ImTextureData* raw = kv.second.tex.get();
+        if (immediate_context_teardown || !now) {
+          if (now && now->UserTextures.contains(raw)) {
+            ImGui::UnregisterUserTexture(raw);
+          }
+        } else {
+          if (now->UserTextures.contains(raw)) {
+            raw->SetStatus(ImTextureStatus_WantDestroy);
+            raw->UnusedFrames = 0;
+            retired_.push_back({std::move(kv.second.tex), now});
           }
         }
       }
@@ -367,8 +492,19 @@ class DiscAssetBank {
     };
     release_map(stock_textures_);
     release_map(css_icon_textures_);
+    release_map(sheik_portrait_textures_);
     release_map(csp_textures_);
     release_map(stage_textures_);
+    if (immediate_context_teardown || !now) {
+      if (now) {
+        for (auto& r : retired_) {
+          if (r.tex && now->UserTextures.contains(r.tex.get())) {
+            ImGui::UnregisterUserTexture(r.tex.get());
+          }
+        }
+      }
+      retired_.clear();
+    }
     ifall_bytes_.clear();
     mnslchr_bytes_.clear();
     mnslmap_bytes_.clear();
@@ -384,11 +520,14 @@ class DiscAssetBank {
 
   // Returns an ImTextureData* for a fighter's costume-matched 24x24 stock icon (IfAll.usd).
   ImTextureData* stock_icon(int ckind, int costume) {
-    if (iso_path_.empty() || ckind < 0 || ckind >= 26) return nullptr;
+    if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
     const int c = std::clamp(costume, 0, 5);
     const int key = ckind * 8 + c;
     auto& entry = stock_textures_[key];
-    if (entry.attempted) return entry.tex.get();
+    if (entry.attempted) {
+      if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      return entry.tex.get();
+    }
     entry.attempted = true;
     ensure_ifall();
     if (!stock_table_.valid()) return nullptr;
@@ -403,15 +542,50 @@ class DiscAssetBank {
     }
     entry.w = img.w;
     entry.h = img.h;
-    entry.tex = upload_rgba_texture(img);
+    entry.tex = upload_rgba_texture(img, entry.registered_in);
     return entry.tex.get();
+  }
+
+  // Dedicated costume-matched 64x64 HUD portrait for Sheik (ckind == 19) using Sheik's real
+  // IfAll.usd face icon instead of Zelda's CSS head icon (fixes P2-2).
+  ImTextureData* sheik_hud_portrait(int costume) {
+    if (!has_source()) return nullptr;
+    const int c = std::clamp(costume, 0, 4);
+    auto& entry = sheik_portrait_textures_[c];
+    if (entry.attempted) {
+      if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      return entry.tex.get();
+    }
+    entry.attempted = true;
+    ensure_ifall();
+    if (!stock_table_.valid()) return nullptr;
+    DecodedImage face;
+    if (!decode_from_texanim(ifall_view_, stock_table_, 0x19 + c * 30, &face)) {
+      if (c == 0 || !decode_from_texanim(ifall_view_, stock_table_, 0x19, &face)) return nullptr;
+    }
+    const DecodedImage composed = compose_sheik_portrait(face, c);
+    entry.w = composed.w;
+    entry.h = composed.h;
+    entry.tex = upload_rgba_texture(composed, entry.registered_in);
+    return entry.tex.get();
+  }
+
+  // Returns an ImTextureData* for a fighter's square Match HUD portrait (Sheik uses her real
+  // costume-matched Sheik portrait; all other fighters use their 64x56 CSS head icon).
+  ImTextureData* hud_portrait(int ckind, int costume) {
+    if (ckind == 19) return sheik_hud_portrait(costume);
+    return css_icon(ckind);
   }
 
   // Returns an ImTextureData* for a fighter's 64x56 CSS square head icon (MnSlChr.usd menu.joint).
   ImTextureData* css_icon(int ckind) {
-    if (iso_path_.empty() || ckind < 0 || ckind >= 26) return nullptr;
+    if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
+    if (ckind == 19) return sheik_hud_portrait(0);
     auto& entry = css_icon_textures_[ckind];
-    if (entry.attempted) return entry.tex.get();
+    if (entry.attempted) {
+      if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      return entry.tex.get();
+    }
     entry.attempted = true;
     ensure_mnslchr();
     // Exact CSSIconJointId table from mn/types.h (DFS index in MnSelectChrDataTable.models.menu.joint)
@@ -426,17 +600,20 @@ class DiscAssetBank {
     if (!decode_hsd_image(mnslchr_view_, it->second.first, it->second.second, &img)) return nullptr;
     entry.w = img.w;
     entry.h = img.h;
-    entry.tex = upload_rgba_texture(img);
+    entry.tex = upload_rgba_texture(img, entry.registered_in);
     return entry.tex.get();
   }
 
   // Returns an ImTextureData* for a fighter's full 136x188 Character Select Portrait (MnSlChr.usd).
   ImTextureData* csp_portrait(int ckind, int costume) {
-    if (iso_path_.empty() || ckind < 0 || ckind >= 26) return nullptr;
+    if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
     const int c = std::clamp(costume, 0, 5);
     const int key = ckind * 8 + c;
     auto& entry = csp_textures_[key];
-    if (entry.attempted) return entry.tex.get();
+    if (entry.attempted) {
+      if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      return entry.tex.get();
+    }
     entry.attempted = true;
     ensure_mnslchr();
     if (!csp_table_.valid()) return nullptr;
@@ -450,15 +627,18 @@ class DiscAssetBank {
     }
     entry.w = img.w;
     entry.h = img.h;
-    entry.tex = upload_rgba_texture(img);
+    entry.tex = upload_rgba_texture(img, entry.registered_in);
     return entry.tex.get();
   }
 
   // Returns an ImTextureData* for a full-color 64x56 stage thumbnail (MnSlMap.usd).
   ImTextureData* stage_preview(int stage_icon_idx) {
-    if (iso_path_.empty() || stage_icon_idx < 0 || stage_icon_idx >= 29) return nullptr;
+    if (!has_source() || stage_icon_idx < 0 || stage_icon_idx >= 29) return nullptr;
     auto& entry = stage_textures_[stage_icon_idx];
-    if (entry.attempted) return entry.tex.get();
+    if (entry.attempted) {
+      if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
+      return entry.tex.get();
+    }
     entry.attempted = true;
     ensure_mnslmap();
     // Exact x9 values from mnStageSel_803F06D0[0..28] in mnstagesel.c
@@ -488,15 +668,25 @@ class DiscAssetBank {
     if (!decode_from_texanim(mnslmap_view_, *tbl, frame, &img)) return nullptr;
     entry.w = img.w;
     entry.h = img.h;
-    entry.tex = upload_rgba_texture(img);
+    entry.tex = upload_rgba_texture(img, entry.registered_in);
     return entry.tex.get();
   }
 
  private:
+  bool has_source() const { return (bool)disc_reader_ || !iso_path_.empty(); }
+
+  std::vector<uint8_t> read_disc_file(const char* name) const {
+    if (disc_reader_) {
+      auto bytes = disc_reader_(name);
+      if (!bytes.empty()) return bytes;
+    }
+    return read_disc_file_from_iso(iso_path_, name);
+  }
+
   void ensure_ifall() {
     if (ifall_loaded_) return;
     ifall_loaded_ = true;
-    ifall_bytes_ = read_disc_file_from_iso(iso_path_, "IfAll.usd");
+    ifall_bytes_ = read_disc_file("IfAll.usd");
     uint32_t root = 0;
     if (!find_dat_root(ifall_bytes_, "Stc_scemdls", &ifall_view_, &root)) return;
     const uint32_t md = ifall_view_.u32(root);
@@ -543,7 +733,7 @@ class DiscAssetBank {
   void ensure_mnslchr() {
     if (mnslchr_loaded_) return;
     mnslchr_loaded_ = true;
-    mnslchr_bytes_ = read_disc_file_from_iso(iso_path_, "MnSlChr.usd");
+    mnslchr_bytes_ = read_disc_file("MnSlChr.usd");
     uint32_t root = 0;
     if (!find_dat_root(mnslchr_bytes_, "MnSelectChrDataTable", &mnslchr_view_, &root)) return;
 
@@ -563,7 +753,6 @@ class DiscAssetBank {
       collect_texanims(mnslchr_view_, mnslchr_view_.u32(root + off + 8), 0, tables, seen);
       for (auto& t : tables) {
         if (t.n_images >= 100 && t.n_tluts >= 100) {
-          // Verify first image is a 136x188 CSP (not 24x24 stock icons)
           const uint32_t img0 = mnslchr_view_.u32(t.imagetbl_off);
           if (img0 && mnslchr_view_.ok(img0, 0x18) && mnslchr_view_.u16(img0 + 4) >= 100) {
             csp_table_ = std::move(t);
@@ -577,7 +766,7 @@ class DiscAssetBank {
   void ensure_mnslmap() {
     if (mnslmap_loaded_) return;
     mnslmap_loaded_ = true;
-    mnslmap_bytes_ = read_disc_file_from_iso(iso_path_, "MnSlMap.usd");
+    mnslmap_bytes_ = read_disc_file("MnSlMap.usd");
     uint32_t root = 0;
     if (!find_dat_root(mnslmap_bytes_, "MnSelectStageDataTable", &mnslmap_view_, &root)) return;
 
@@ -629,13 +818,17 @@ class DiscAssetBank {
   }
 
   std::string iso_path_;
+  gx::redesigned_ui::DiscFileReader disc_reader_;
+  uint64_t reader_generation_ = 0;
   bool ifall_loaded_ = false, mnslchr_loaded_ = false, mnslmap_loaded_ = false;
   std::vector<uint8_t> ifall_bytes_, mnslchr_bytes_, mnslmap_bytes_;
   DatView ifall_view_, mnslchr_view_, mnslmap_view_;
   TexAnimTable stock_table_, csp_table_;
   std::unordered_map<int, std::pair<uint32_t, uint32_t>> css_joint_imgs_;
   TexAnimTable stage_stacked_odd_, stage_stacked_even_, stage_large_, stage_special_;
-  std::unordered_map<int, CachedTex> stock_textures_, css_icon_textures_, csp_textures_, stage_textures_;
+  std::unordered_map<int, CachedTex> stock_textures_, css_icon_textures_, sheik_portrait_textures_;
+  std::unordered_map<int, CachedTex> csp_textures_, stage_textures_;
+  std::vector<RetiredTex> retired_;
 };
 
 // Draws a sub-region [src_u0..src_u1, src_v0..src_v1] of a texture into [a, b] with cover crop.
@@ -684,7 +877,30 @@ inline void draw_image_contain(ImDrawList* dl, ImTextureData* tex, ImVec2 a, ImV
                ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), tint);
 }
 
-// Crisp fighter portrait card (real ISO texture or procedural vector emblem fallback).
+// Draws a borderless floating hero fighter CSP with smooth zero-banding atmospheric aura (design_spec.md 4.3).
+inline void draw_hero_fighter_floating(ImDrawList* dl, ImFont* font, ImVec2 a, ImVec2 b,
+                                       int ckind, int costume, ImTextureData* tex,
+                                       ImU32 aura_col, float alpha = 1.0f, bool locked = false) {
+  const float w = b.x - a.x, h = b.y - a.y;
+  const ImVec2 c((a.x + b.x) * 0.5f, a.y + h * 0.48f);
+  const float aura_a = (locked ? 0.30f : 0.18f) * alpha;
+  theme::draw_radial_glow(dl, c, w * 0.72f, h * 0.58f, aura_col, aura_a, 44, 10);
+  if (tex) {
+    draw_image_contain(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))), 0.22f);
+    return;
+  }
+  // Clean borderless procedural emblem fallback when no disc is mounted
+  const auto& fi = theme::fighter_info(ckind);
+  (void)costume;
+  const float rad = std::min(w, h) * 0.32f;
+  dl->AddCircle(c, rad, theme::rgba(fi.r, fi.g, fi.b, 0.32f * alpha), 48, 2.0f);
+  const float fsz = std::clamp(rad * 0.90f, 28.0f, 96.0f);
+  const ImVec2 ts = theme::pick_font(font)->CalcTextSizeA(fsz, FLT_MAX, 0.0f, fi.abbr);
+  theme::draw_text_tracked(dl, font, fsz, ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f),
+                           theme::rgba(246, 249, 253, 0.28f * alpha), fi.abbr, 2.0f, false);
+}
+
+// Crisp fighter portrait card (real disc texture or procedural vector emblem fallback).
 inline void draw_fighter_portrait_card(ImDrawList* dl, ImFont* font, ImVec2 a, ImVec2 b,
                                        int ckind, int costume, ImTextureData* tex,
                                        float alpha = 1.0f, bool hero_mode = false) {
@@ -696,15 +912,19 @@ inline void draw_fighter_portrait_card(ImDrawList* dl, ImFont* font, ImVec2 a, I
 
   if (tex) {
     if (hero_mode) {
-      // Subtle character-tinted atmospheric glow behind transparent 136x188 CSP cutout
-      const ImU32 top_col = theme::rgba(r / 2 + 10, g / 2 + 12, bl / 2 + 18, 0.36f * alpha);
+      const ImU32 top_col = theme::rgba(r / 2 + 10, g / 2 + 12, bl / 2 + 18, 0.32f * alpha);
       const ImU32 bot_col = theme::rgba(8, 12, 20, 0.0f);
       dl->AddRectFilledMultiColor(a, b, top_col, top_col, bot_col, bot_col);
       draw_image_contain(dl, tex, ImVec2(a.x + 6.0f, a.y + 4.0f), ImVec2(b.x - 6.0f, b.y - 2.0f),
-                         IM_COL32(255, 255, 255, (int)(255 * alpha)), 0.30f);
+                         IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))), 0.30f);
+    } else if (tex->Width == 64 && tex->Height == 56) {
+      // Compact 64x56 CSS head icon: trim top edge and bottom baked retro name bar (v >= 0.66)
+      // so zero stray text letters (e.g. IGGLY / CE / r. GAM) appear on CSS tiles or HUD portraits.
+      draw_image_cover_sub(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))),
+                           0.03f, 0.65f, 0.35f);
     } else {
-      // Compact 64x56 CSS head icon: trim bottom baked retro name bar (v > 0.74) for clean portrait crop
-      draw_image_cover_sub(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255 * alpha)), 0.02f, 0.74f, 0.35f);
+      // Square portrait (e.g. Sheik 64x64 HUD portrait): full-bleed cover crop
+      draw_image_cover(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))), 0.5f);
     }
     return;
   }
@@ -718,8 +938,8 @@ inline void draw_fighter_portrait_card(ImDrawList* dl, ImFont* font, ImVec2 a, I
   const ImVec2 c((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
   if (hero_mode) {
     const float rad = std::min(w, h) * 0.36f;
-    dl->AddCircleFilled(ImVec2(c.x, c.y - h * 0.06f), rad * 1.15f,
-                        theme::rgba(r, g, bl, 0.14f * alpha), 48);
+    theme::draw_radial_glow(dl, ImVec2(c.x, c.y - h * 0.06f), rad * 1.45f, rad * 1.45f,
+                            theme::rgba(r, g, bl, 1.0f), 0.22f * alpha, 40, 8);
     dl->AddCircle(ImVec2(c.x, c.y - h * 0.06f), rad,
                   theme::rgba(r, g, bl, 0.34f * alpha), 48, 2.0f);
     dl->AddLine(ImVec2(c.x - rad * 1.1f, c.y - h * 0.06f + rad * 0.22f),
@@ -750,7 +970,7 @@ inline void draw_stock_pip(ImDrawList* dl, ImVec2 center, float radius, int ckin
     const float r = radius * 1.18f;
     const ImVec2 a(center.x - r, center.y - r), b(center.x + r, center.y + r);
     dl->AddImage(tex->GetTexRef(), a, b, ImVec2(0, 0), ImVec2(1, 1),
-                 IM_COL32(255, 255, 255, (int)(255 * alpha)));
+                 IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))));
     return;
   }
   dl->AddCircleFilled(ImVec2(center.x + 0.8f, center.y + 1.0f), radius,
@@ -770,8 +990,8 @@ inline void draw_stage_card_art(ImDrawList* dl, ImVec2 a, ImVec2 b, int stage_ic
                                 ImTextureData* tex, float alpha = 1.0f, bool full_bg = false) {
   const auto& st = theme::stage_info_by_icon(stage_icon_idx);
   if (tex) {
-    draw_image_cover(dl, tex, a, b,
-                     IM_COL32(255, 255, 255, (int)(255 * (full_bg ? 0.34f : alpha))), 0.5f);
+    const float img_a = full_bg ? std::clamp(0.55f * alpha, 0.0f, 1.0f) : std::clamp(alpha, 0.0f, 1.0f);
+    draw_image_cover(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255.0f * img_a)), 0.5f);
     return;
   }
   const ImU32 c1 = theme::rgba(st.r1, st.g1, st.b1, (full_bg ? 0.38f : 0.92f) * alpha);
@@ -799,13 +1019,14 @@ inline void draw_stage_card_art(ImDrawList* dl, ImVec2 a, ImVec2 b, int stage_ic
   const bool tri_plats = (stage_icon_idx == 24 || stage_icon_idx == 8 || stage_icon_idx == 26 || stage_icon_idx == 6);
   const bool bi_plats = (stage_icon_idx == 18);
   if (tri_plats || bi_plats) {
-    const float pw = w * 0.16f;
-    const float py1 = a.y + h * 0.48f;
-    dl->AddRectFilled(ImVec2(cx - main_w * 0.42f, py1), ImVec2(cx - main_w * 0.42f + pw, py1 + deck_h * 0.7f), plat);
-    dl->AddRectFilled(ImVec2(cx + main_w * 0.42f - pw, py1), ImVec2(cx + main_w * 0.42f, py1 + deck_h * 0.7f), plat);
+    const float pw = w * 0.16f, ph = std::max(1.5f, h * 0.045f);
+    dl->AddRectFilled(ImVec2(cx - main_w * 0.42f, floor_y - h * 0.17f),
+                      ImVec2(cx - main_w * 0.42f + pw, floor_y - h * 0.17f + ph), plat);
+    dl->AddRectFilled(ImVec2(cx + main_w * 0.42f - pw, floor_y - h * 0.17f),
+                      ImVec2(cx + main_w * 0.42f, floor_y - h * 0.17f + ph), plat);
     if (tri_plats) {
-      const float py2 = a.y + h * 0.30f;
-      dl->AddRectFilled(ImVec2(cx - pw * 0.5f, py2), ImVec2(cx + pw * 0.5f, py2 + deck_h * 0.7f), plat);
+      dl->AddRectFilled(ImVec2(cx - pw * 0.5f, floor_y - h * 0.33f),
+                        ImVec2(cx + pw * 0.5f, floor_y - h * 0.33f + ph), plat);
     }
   }
 }

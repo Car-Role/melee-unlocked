@@ -3,6 +3,7 @@
 #include "redesigned_ui.h"
 #include "gx_core.h"
 #include "render_options.h"
+#include "user_texture.h"
 
 #include <algorithm>
 #include <atomic>
@@ -28,18 +29,35 @@ namespace gx::redesigned_ui {
 namespace {
 
 std::atomic<uint32_t> g_flags{0};
+std::atomic<float> g_replay_bar_h{0.0f};
+std::atomic<float> g_widescreen_factor{1.0f};
 std::mutex g_mutex;
 MuRedesignedUiSnapshot g_live_snap{};
 bool g_has_source_snap = false;
 uint64_t g_snap_generation = 0;
 std::string g_iso_path;
 std::string g_online_names[4];
+DiscFileReader g_disc_reader;
+uint64_t g_disc_reader_gen = 0;
 
 gx::redesigned::theme::Fonts g_fonts{};
 gx::redesigned::assets::DiscAssetBank g_assets;
 gx::redesigned::hud::HudAnimState g_hud_anim;
 gx::redesigned::menus::MenuAnimState g_menu_anim;
 float g_clock = 0.0f;
+uint8_t g_cur_screen = MU_RUI_SCREEN_NONE;
+uint8_t g_prev_screen = MU_RUI_SCREEN_NONE;
+float g_screen_trans_t = 1.0f;
+
+void update_screen_transition(uint8_t screen, float dt) {
+  if (screen != g_cur_screen) {
+    g_prev_screen = g_cur_screen;
+    g_cur_screen = screen;
+    g_screen_trans_t = 0.0f;
+  } else if (g_screen_trans_t < 1.0f) {
+    g_screen_trans_t = std::min(1.0f, g_screen_trans_t + std::clamp(dt, 0.0f, 0.1f) * 5.5f);
+  }
+}
 
 void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
                           ImVec2 pic_min, ImVec2 pic_max, float clock_t, float dt,
@@ -49,7 +67,10 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
   const float h = pic_max.y - pic_min.y;
   if (w < 64.0f || h < 64.0f) return;
 
-  // Responsive unit scale anchored to 720p height (and clamped gracefully on 4:3 or ultrawide)
+  update_screen_transition(snap.screen, dt);
+
+  // Responsive unit scale anchored to 720p height (legacy callers); new v2 screens also use
+  // theme::compute_swiss_grid(pic_min, pic_max) with 1080p scale unit `g.u`.
   const float u = std::clamp(std::min(h / 720.0f, w / 960.0f), 0.45f, 3.0f);
 
   dl->PushClipRect(pic_min, pic_max, true);
@@ -110,11 +131,18 @@ void publish_snapshot(const MuRedesignedUiSnapshot* snapshot) {
   std::lock_guard<std::mutex> lock(g_mutex);
   if (!snapshot) {
     g_live_snap.valid = 0;
+    g_has_source_snap = false;
     return;
   }
   g_live_snap = *snapshot;
   g_has_source_snap = true;
   ++g_snap_generation;
+}
+
+void reset_source_snapshot() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_live_snap = {};
+  g_has_source_snap = false;
 }
 
 void publish_fallback_frame(const Frame& frame) {
@@ -125,11 +153,14 @@ void publish_fallback_frame(const Frame& frame) {
   if (g_has_source_snap) return;
 
   MuRedesignedUiSnapshot snap{};
+  snap.snapshot_version = MU_RUI_SNAPSHOT_VERSION;
   snap.active_flags = f;
   snap.frame_counter = (uint32_t)frame.sequence;
   snap.scene_major = frame.scene_major;
   snap.scene_minor = frame.scene_minor;
   snap.match_pauser = -1;
+  snap.hud_stock_scale = 1.0f;
+  snap.hud_damage_scale = 1.0f;
 
   bool any_player = false;
   for (int i = 0; i < 4; ++i) {
@@ -173,6 +204,31 @@ void set_iso_path(const std::string& iso_path) {
   g_iso_path = iso_path;
 }
 
+void set_disc_reader(DiscFileReader reader) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_disc_reader = std::move(reader);
+  ++g_disc_reader_gen;
+}
+
+void set_replay_bar_height(float height_px) {
+  g_replay_bar_h.store(std::max(0.0f, height_px), std::memory_order_relaxed);
+}
+
+float replay_bar_height() {
+  return g_replay_bar_h.load(std::memory_order_relaxed);
+}
+
+void set_widescreen_factor(float factor) {
+  g_widescreen_factor.store(std::clamp(factor, 0.5f, 4.0f), std::memory_order_relaxed);
+}
+
+float widescreen_factor() {
+  return g_widescreen_factor.load(std::memory_order_relaxed);
+}
+
+uint8_t previous_screen() { return g_prev_screen; }
+float screen_transition_t() { return gx::redesigned::theme::ease_out_cubic(g_screen_trans_t); }
+
 void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
   g_fonts.display = display;
   g_fonts.heading = heading;
@@ -181,22 +237,28 @@ void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
 }
 
 void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
+  g_assets.pump_retired();
   const uint32_t f = g_flags.load(std::memory_order_relaxed);
   if (!(f & MU_RUI_FLAG_ENABLED)) return;
 
   MuRedesignedUiSnapshot snap{};
   std::string iso;
   std::string names[4];
+  DiscFileReader reader;
+  uint64_t reader_gen = 0;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     snap = g_live_snap;
     iso = g_iso_path;
+    reader = g_disc_reader;
+    reader_gen = g_disc_reader_gen;
     for (int i = 0; i < 4; ++i) names[i] = g_online_names[i];
   }
   if (!snap.valid) return;
   snap.active_flags = f;
 
   g_assets.set_iso(iso);
+  g_assets.set_disc_reader(std::move(reader), reader_gen);
   g_clock += std::clamp(dt, 0.0f, 0.1f);
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
@@ -204,21 +266,31 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
 }
 
 void shutdown() {
-  g_assets.clear();
+  g_assets.clear(true);
+  g_widescreen_factor.store(1.0f, std::memory_order_relaxed);
   std::lock_guard<std::mutex> lock(g_mutex);
   g_live_snap = {};
   g_has_source_snap = false;
   g_fonts = {};
+  g_cur_screen = MU_RUI_SCREEN_NONE;
+  g_prev_screen = MU_RUI_SCREEN_NONE;
+  g_screen_trans_t = 1.0f;
 }
 
 void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* draw_list,
                             ImVec2 picture_min, ImVec2 picture_max, float time_sec, float dt) {
+  g_assets.pump_retired();
   std::string iso;
+  DiscFileReader reader;
+  uint64_t reader_gen = 0;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     iso = g_iso_path;
+    reader = g_disc_reader;
+    reader_gen = g_disc_reader_gen;
   }
   g_assets.set_iso(iso);
+  g_assets.set_disc_reader(std::move(reader), reader_gen);
   std::string empty_names[4];
   render_snapshot_impl(snapshot, draw_list, picture_min, picture_max, time_sec, dt, empty_names);
 }

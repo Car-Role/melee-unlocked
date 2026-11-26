@@ -272,6 +272,7 @@ int mu_slippi_splash_hide_stage(HSD_JObj* jobj)
 
 static int hud_canvas = -1;
 static HSD_Text* hud_text;
+static HSD_Text* hud_plate_texts[6];
 
 HSD_Text* mu_slippi_hud_text(void)
 {
@@ -283,10 +284,25 @@ int mu_slippi_hud_canvas(void)
     return hud_canvas;
 }
 
+static void hud_plate_jobj_cb(HSD_GObj* gobj, intptr_t pass)
+{
+    if (mu_rui_hud_active()) {
+        return;
+    }
+    HSD_GObj_JObjCallback(gobj, pass);
+}
+
 static void hud_cobj_cb(HSD_GObj* gobj, intptr_t pass)
 {
-    /* The asm also skips drawing while the name-tag pause flag (ifnametag.c un_804D6D6C, static)
-     * is set; online matches do not pause, so it is not mirrored. */
+    /* Hide vanilla bottom nameplates when Redesigned HUD is active while keeping hud_text
+     * (disconnect/desync notices) and Delay readout visible. */
+    int i;
+    u8 hide = (u8) (mu_rui_hud_active() ? 1 : 0);
+    for (i = 0; i < 6; i++) {
+        if (hud_plate_texts[i] != NULL) {
+            hud_plate_texts[i]->hidden = hide;
+        }
+    }
     HSD_GObj_803910D8(gobj, pass);
 }
 
@@ -380,6 +396,9 @@ void mu_slippi_ingame_hud_init(void)
     }
 
     for (i = 0; i < 6; i++) {
+        hud_plate_texts[i] = NULL;
+    }
+    for (i = 0; i < 6; i++) {
         float hud_x;
         HSD_GObj* bg_gobj;
         HSD_JObj* bg;
@@ -390,6 +409,7 @@ void mu_slippi_ingame_hud_init(void)
         hud_x = ifAll_GetPlayerHUDPosition(i)->x;
 
         t = HSD_SisLib_803A6754(2, hud_canvas);
+        hud_plate_texts[i] = t;
         t->default_fitting = 1;
         t->default_alignment = 1;
         t->x4C = 1;
@@ -410,7 +430,7 @@ void mu_slippi_ingame_hud_init(void)
         bg_gobj = GObj_Create(14, 15, 0);
         bg = HSD_JObjLoadJoint(tag_joint);
         HSD_GObjObject_80390A70(bg_gobj, HSD_GObj_JObjKind, bg);
-        GObj_SetupGXLink(bg_gobj, HSD_GObj_JObjCallback, 12, 0);
+        GObj_SetupGXLink(bg_gobj, hud_plate_jobj_cb, 12, 0);
         HSD_JObjSetTranslateX(bg, hud_x + 0.775f);
         HSD_JObjSetTranslateY(bg, -24.06f);
         HSD_JObjSetScaleY(bg, 0.62f);

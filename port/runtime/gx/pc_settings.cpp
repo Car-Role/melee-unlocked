@@ -6575,16 +6575,67 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     float gw = screen.x, gh = gw / std::max(aspect, 0.1f);
     if (gh > screen.y) { gh = screen.y; gw = gh * aspect; }
     const float gx0 = (screen.x - gw) * 0.5f, gy0 = (screen.y - gh) * 0.5f;
-    gx::redesigned_ui::set_flags(gx::redesigned_ui::effective_flags(options, clean_replay));
+    const uint32_t rui_flags = gx::redesigned_ui::effective_flags(options, clean_replay);
+    gx::redesigned_ui::set_flags(rui_flags);
     gx::redesigned_ui::set_iso_path(host::options.iso);
-    if (!state.fill_window && !lab_on && !host::options.spectate) {
+    // P2-6: report active replay bar intrusion into the game picture so Match HUD lifts cleanly above it.
+    float replay_hud_lift = 0.0f;
+    if (!host::options.spectate && replay_bar::active() && !replay_bar::all_hidden()) {
+      float bar_total_h = 0.0f;
+      if (replay_bar::shown()) {
+        bar_total_h = 2.0f * ImGui::GetTextLineHeight() + 54.0f;
+      } else if (replay_control::pad_layer()) {
+        bar_total_h = 80.0f * screen.y / 720.0f;
+      }
+      if (bar_total_h > 0.0f) {
+        replay_hud_lift = std::max(0.0f, (gy0 + gh) - (screen.y - bar_total_h));
+      }
+    }
+    gx::redesigned_ui::set_replay_bar_height(replay_hud_lift);
+    gx::redesigned_ui::set_widescreen_factor(true_widescreen_active() ? true_widescreen_factor() : 1.0f);
+    const bool rui_active_viewport = !state.fill_window && !lab_on && !host::options.spectate;
+    if (rui_active_viewport) {
       gx::redesigned_ui::draw(ImVec2(gx0, gy0), ImVec2(gx0 + gw, gy0 + gh), ImGui::GetIO().DeltaTime);
     }
-    coming_soon_overlay::draw(gx0, gy0, gx0 + gw, gy0 + gh);
+    // P1-4: suppress vanilla-positioned Coming Soon stickers while Redesigned Menus own the Online menu.
+    const bool rui_menus_active = rui_active_viewport &&
+                                  ((rui_flags & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_MENUS)) ==
+                                   (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_MENUS));
+    if (!rui_menus_active) {
+      coming_soon_overlay::draw(gx0, gy0, gx0 + gw, gy0 + gh);
+    }
   }
   if (!host::options.spectate)   // the room's live match window: no replay bar (see replay_hud above)
     replay_bar::draw(ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, state.open || state.menu_open || state.practice_open || state.fill_window);
   if (!clean_replay) screen_label::draw(ImGui::GetIO().DisplaySize.x, ImGui::GetIO().DisplaySize.y, g_overlay_game_aspect);
+  // Redesigned F1 PC Settings (overlay_style == 8) left nav rail focus & shoulder tab cycling state.
+  static bool rui_nav_focused = false;
+  static bool rui_focus_nav_req = false;
+  static bool rui_lr_was_down = false;
+  static float rui_cursor_y = -1.0f;
+  if (!state.open) {
+    rui_nav_focused = false;
+    rui_focus_nav_req = false;
+    rui_lr_was_down = false;
+    rui_cursor_y = -1.0f;
+  }
+  // L / R shoulder inputs cycle nav tabs cleanly when overlay_style == 8.
+  if (state.open && options.overlay_style == 8 && !phob_native_open() &&
+      !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) && state.rebind_action < 0) {
+    const bool pad_l = have_pad && state.practice_pad_armed && (pad.button & 0x40) != 0;
+    const bool pad_r = have_pad && state.practice_pad_armed && (pad.button & 0x20) != 0;
+    const bool pad_lr = pad_l || pad_r;
+    const bool key_l = ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false);
+    const bool key_r = ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false);
+    if ((pad_lr && !rui_lr_was_down) || key_l || key_r) {
+      const bool go_next = key_r || (pad_r && !pad_l);
+      state.active_tab = (state.active_tab + (go_next ? 1 : 7)) % 8;
+      state.content_anim_frame = 0.0f;
+    }
+    rui_lr_was_down = pad_lr;
+  } else {
+    rui_lr_was_down = false;
+  }
   // Start on the controller closes the panel from any page (the open chord is Start + Down + Z,
   // which the input layer swallows whole, so this never fires on the press that opened it).
   if (state.open && !phob_native_open() && ImGui::IsKeyPressed(ImGuiKey_GamepadStart, false) &&
@@ -6597,6 +6648,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     else if (options.overlay_style == 2 && state.gd_detail_open) state.gd_detail_open = false;
     else if (options.overlay_style == 3 && state.radial_detail_open) state.radial_detail_open = false;
     else if (options.overlay_style == 4 && state.wide_detail_open) state.wide_detail_open = false;
+    else if (options.overlay_style == 8 && !state.fill_window && !rui_nav_focused) rui_focus_nav_req = true;
     else state.open = false;
   }
   // The menu key (F1 under YouGame, Esc standalone) leaves Settings safely at the main menu.
@@ -6800,6 +6852,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       const float slide_x = options.overlay_style == 0 ? std::abs(state.panel_slide_x) : state.panel_slide_x;
       const float slide_scale = std::max(motion_scale, w / 720.0f);
       const ImVec2 pos(base_pos.x + slide_x * slide_scale, base_pos.y);
+      if (options.overlay_style == 8) {
+        const float scrim_open = std::clamp(1.0f - std::fabs(state.panel_slide_x) / 720.0f, 0.0f, 1.0f);
+        gx::redesigned::settings_theme::draw_modal_scrim(ImGui::GetBackgroundDrawList(), display, scrim_open);
+      }
       ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
       ImGui::SetNextWindowSize(ImVec2(w, options.overlay_style == 0 ? display.y : h), ImGuiCond_Always);
     const bool scene_chrome = options.overlay_style == 0 || options.overlay_style == 1 ||
@@ -7095,21 +7151,49 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     } else if (redesigned_detail_theme) {
       static constexpr const char* rui_nav_labels[] = {
           "Video", "Audio", "Game", "Controls", "Overlays", "Customize", "Gecko Codes", "Mods"};
-      const float nav_width = 178.0f;
+      const float nav_width = 182.0f;
       const ImU32 accent = settings_accent(8);
-      ImGui::BeginChild("##settings_navigation_rui", ImVec2(nav_width, -56), false);
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.024f, 0.039f, 0.071f, 0.94f));
+      ImGui::BeginChild("##settings_navigation_rui", ImVec2(nav_width, -62), false);
+      rui_nav_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
       ImDrawList* nav_dl = ImGui::GetWindowDrawList();
+      const ImVec2 nav_pos = ImGui::GetWindowPos(), nav_sz = ImGui::GetWindowSize();
+      gx::redesigned::settings_theme::draw_nav_rail_divider(
+          nav_dl, nav_pos.x + nav_sz.x - 1.0f, nav_pos.y + 4.0f, nav_pos.y + nav_sz.y - 4.0f);
+      float target_cy = -1.0f;
+      float cursor_x = nav_pos.x + 11.0f;
       for (int i = 0; i < 8; ++i) {
         ImGui::PushID(i);
-        const bool clicked = settings_hit_button("##rui_nav", ImVec2(nav_width - 8.0f, 40.0f));
-        const bool hovered = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-        const ImVec2 na = ImGui::GetItemRectMin(), nb = ImGui::GetItemRectMax();
-        gx::redesigned::settings_theme::draw_nav_item(nav_dl, settings_heading_font(), na, nb,
-                                                      rui_nav_labels[i], state.active_tab == i, hovered, accent);
+        const bool clicked = settings_hit_button("##rui_nav", ImVec2(nav_width - 10.0f, 40.0f));
+        if (i == state.active_tab) ImGui::SetItemDefaultFocus();
+        if (rui_focus_nav_req && i == state.active_tab) {
+          ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+          GImGui->NavCursorVisible = true;
+          rui_focus_nav_req = false;
+          rui_nav_focused = true;
+        }
+        const bool focused = ImGui::IsItemFocused();
+        if (focused && state.open && settings_nav_input_pressed()) state.active_tab = i;
         if (clicked) state.active_tab = i;
+        const bool hovered = ImGui::IsItemHovered() || focused;
+        const ImVec2 na = ImGui::GetItemRectMin(), nb = ImGui::GetItemRectMax();
+        const bool selected = (state.active_tab == i);
+        if (selected) {
+          target_cy = (na.y + nb.y) * 0.5f;
+          cursor_x = na.x + 11.0f;
+        }
+        gx::redesigned::settings_theme::draw_nav_item(nav_dl, settings_heading_font(), na, nb,
+                                                      rui_nav_labels[i], selected, hovered, accent,
+                                                      /*draw_tri=*/false, rui_nav_focused);
         ImGui::PopID();
       }
+      if (target_cy >= 0.0f) {
+        if (rui_cursor_y < 0.0f) rui_cursor_y = target_cy;
+        else rui_cursor_y = gx::redesigned::theme::smooth_damp(rui_cursor_y, target_cy, 26.0f, ImGui::GetIO().DeltaTime);
+        gx::redesigned::settings_theme::draw_nav_cursor(nav_dl, cursor_x, rui_cursor_y, accent, rui_nav_focused);
+      }
       ImGui::EndChild();
+      ImGui::PopStyleColor();
       ImGui::SameLine(0.0f, 12.0f);
     } else {
       const float nav_width = options.overlay_style == 0 ? 78.0f :
@@ -7202,6 +7286,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         gd_page ? ImVec2(0,0) : classic_menu ? ImVec2(8.0f, 5.0f) :
         radial_detail_page ? ImVec2(24.0f, 20.0f) :
         wide_detail_theme ? ImVec2(26.0f, 22.0f) :
+        redesigned_detail_theme ? ImVec2(8.0f, 8.0f) :
         ImVec2(clean_detail_theme ? 18.0f : 24.0f, 20.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
         old_menu ? ImVec2(5.0f, 3.75f) : classic_menu ? ImVec2(4.0f, 2.0f) :
@@ -7215,7 +7300,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     constexpr float kGdRowHeight = 30.0f, kGdRowSpacing = 4.0f, kGdRowPitch = kGdRowHeight + kGdRowSpacing;
     const float gd_list_height =
         std::floor((kGdHintTop - kGdHintGap - kGdListTop + kGdRowSpacing) / kGdRowPitch) * kGdRowPitch - kGdRowSpacing;
-    ImVec2 settings_content_size = gd_page ? ImVec2(532.0f * gd_scale, gd_list_height * gd_scale) : ImVec2(0, -48);
+    ImVec2 settings_content_size = gd_page ? ImVec2(532.0f * gd_scale, gd_list_height * gd_scale) :
+                                   redesigned_detail_theme ? ImVec2(0, -62) : ImVec2(0, -48);
     // Clean puts its Quit game button above the Back and Return chips (settings_page_footer, 44 px
     // over them): the page ends above it, or a long page drew over the button and hid it.
     if (options.overlay_style == 0 && !gd_page && !state.fill_window) settings_content_size.y = -84.0f;
@@ -7229,7 +7315,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       settings_content_size.x = std::max(300.0f, window_size.x - content_x - kRadialDetailSideInset);
     }
     ImGui::BeginChild("##settings_content", settings_content_size,
-                      ImGuiChildFlags_NavFlattened | ((radial_detail_page || wide_detail_theme) ?
+                      ImGuiChildFlags_NavFlattened | ((radial_detail_page || wide_detail_theme || redesigned_detail_theme) ?
                           ImGuiChildFlags_AlwaysUseWindowPadding : ImGuiChildFlags_None),
                       ImGuiWindowFlags_NoScrollWithMouse);
     {
@@ -9709,7 +9795,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             if (palette==i)
               ImGui::GetWindowDrawList()->AddRect(a,b,IM_COL32(242,246,252,220),4.0f,0,1.5f);
             if (clicked && palette!=i) { palette=i; changed=true; }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Palette %d",i+1);
+            if (ImGui::IsItemHovered()) {
+              if (options.overlay_style == 8) {
+                ImGui::SetTooltip("%s", gx::redesigned::settings_theme::palette_name(i));
+              } else {
+                ImGui::SetTooltip("Palette %d", i + 1);
+              }
+            }
             ImGui::PopID();
           }
           ImGui::Spacing();
@@ -12520,6 +12612,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         storage->SetFloat(target_id, snapped);
     }
     g_settings_gd_list = nullptr;
+    if (redesigned_detail_theme) {
+      ImGui::Dummy(ImVec2(0.0f, 8.0f));
+      ImGuiWindow* rui_content = ImGui::GetCurrentWindow();
+      if (rui_content && rui_content->Scroll.y < rui_content->ScrollMax.y - 1.0f) {
+        gx::redesigned::settings_theme::draw_scroll_bottom_fade(
+            ImGui::GetWindowDrawList(), rui_content->InnerRect.Min, rui_content->InnerRect.Max, 18.0f);
+      }
+    }
     ImGui::PopTextWrapPos();
     ImGui::EndChild();
     ImGui::PopStyleVar(3);
@@ -13146,6 +13246,8 @@ void PcSettingsUI::draw(ID3D12GraphicsCommandList* list) {
 }
 void PcSettingsUI::draw_picture_overlay(ID3D12GraphicsCommandList* list, uint32_t w, uint32_t h) {
   if (!ImGui::GetCurrentContext()) return;
+  if ((gx::redesigned_ui::flags() & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_MENUS)) ==
+      (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_MENUS)) return;
   ImDrawData data;
   if (!coming_soon_overlay::picture_draw_data(&data, (float)w, (float)h)) return;
   ID3D12DescriptorHeap* heap = impl_->heap.Get(); list->SetDescriptorHeaps(1, &heap);

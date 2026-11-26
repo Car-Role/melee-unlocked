@@ -6292,6 +6292,28 @@ int run(void (*shutdown)(int)) {
     host::log(g_slippi_menus ? "resume: online (existing boot-to-Online menu; no search)"
                             : "resume: online ignored (Online boot menu unavailable)");
   apply_content_mode(-1);   // offline: the mod's files, if a profile is loaded
+  {
+    std::unordered_map<std::string, std::pair<uint32_t, uint32_t>> ui_files;
+    for (const char* name : {"/ifall.usd", "/ifall.dat", "/mnslchr.usd", "/mnslchr.dat", "/mnslmap.usd", "/mnslmap.dat"}) {
+      const int32_t entry = resolve_disc_entrynum(name);
+      if (entry > 0 && entry < (int32_t)g_fst.size() && !g_fst[(size_t)entry].dir) {
+        ui_files[name] = {g_fst[(size_t)entry].offset, g_fst[(size_t)entry].length};
+      }
+    }
+    gx::redesigned_ui::set_disc_reader([ui_files = std::move(ui_files)](const char* filename) -> std::vector<uint8_t> {
+      if (!filename || !*filename) return {};
+      std::string key = "/";
+      for (const char* p = filename; *p; ++p) key.push_back((char)std::tolower((unsigned char)*p));
+      const auto it = ui_files.find(key);
+      if (it == ui_files.end()) return {};
+      const uint32_t offset = it->second.first;
+      const uint32_t length = it->second.second;
+      if (length < 0x20 || length > 64u * 1024 * 1024) return {};
+      std::vector<uint8_t> out(length);
+      if (!jukebox_disc_read(offset, out.data(), length)) return {};
+      return out;
+    });
+  }
 #ifndef MELEE_NO_SLIPPI
   // A YouGame start boots on the main menu unless the app asked for Online (build 103).
   if (g_resume_online) slippi::online::request_boot_online();
