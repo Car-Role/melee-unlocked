@@ -291,6 +291,9 @@ def route_sss(mode, variant):
 
 # --match forces the players where the VS rules are finalised (gmvsmelee.c); the select screen still
 # runs. P1 and P2 stay humans driven by the script; P3 and P4 join as level 9 CPUs.
+# The legibility matrix of DIRECTION.md 6.10: the brightest, the busiest and the darkest stages
+# (external stage ids, as MELEE_TEST_VS_STAGE takes them).
+STAGE_VARIANTS = {"fod": 2, "ys": 8, "ps": 3, "fd": 32, "brinstar": 6, "dl": 28}
 MATCH_FOUR = "31:%d:%d:9/c9:15/c9" % (EXT["fox"], EXT["falco"])
 MATCH_CPU4 = "31:%d/c9:%d/c9:9/c9:15/c9" % (EXT["fox"], EXT["falco"])
 
@@ -326,6 +329,9 @@ def route_match(mode, variant):
     env["MELEE_TEST_VS_STAGE"] = "31"            # Battlefield, no stage select
     args = []
     start_at = 170
+    stage = STAGE_VARIANTS.get(variant.replace("cpu4_", ""))
+    if stage is not None:
+        env["MELEE_TEST_VS_STAGE"] = str(stage)
     if variant == "teams":
         env.pop("MELEE_TEST_CSS_HAND", None)
         env["MELEE_TEST_CSS_CHAR"] = "%d,%d" % (EXT["fox"], EXT["falco"])
@@ -334,8 +340,8 @@ def route_match(mode, variant):
         css_pick_both(s, mode)
     if variant in ("four", "teams"):
         args = ["--match", MATCH_FOUR]
-    elif variant == "cpu4":
-        args = ["--match", MATCH_CPU4]
+    elif variant.startswith("cpu4"):
+        args = ["--match", MATCH_CPU4.replace("31:", "%s:" % env["MELEE_TEST_VS_STAGE"], 1)]
     if variant == "columns":
         env["RUI_SETTING_redesigned_ui_hud_layout"] = "1"
     elif variant == "reduced":
@@ -351,7 +357,7 @@ def route_match(mode, variant):
         s.press("match", 420, "START")
     if variant == "results":
         s.at("match", 470, "L R A START").at("match", 520)
-    frames = 30000 if variant in ("low_time", "cpu4") else 1800
+    frames = 30000 if variant in ("low_time", "cpu4") else 9000 if variant.startswith("cpu4_") else 1800
     return s, env, args, frames
 
 
@@ -390,7 +396,7 @@ SHOTS = [
     ("sss", "confirm", "sss", "confirm", "02:01", 172, "still", "Stage chosen with A: confirm / loading transition"),
     ("burst_sss", "confirm", "sss", "confirm", "02:01", 152, "burst", "Stage confirm -> loading"),
     ("match", "ready", "match", "hud", "02:02", 30, "still", "Match intro (Ready)"),
-    ("burst_match", "go", "match", "hud", "02:02", 60, "burst", "Ready -> GO"),
+    ("burst_match", "go", "match", "hud", "02:02", 82, "burst", "Ready -> GO"),
     ("hud", "early", "match", "hud", "02:02", 200, "still", "In-match HUD, early"),
     ("hud", "damage", "match", "hud", "02:02", 320, "still", "In-match HUD after Fox's down-smashes hit Falco"),
     ("hud", "low_time", "match", "low_time", "02:02", 28500, "still", "In-match HUD, about 7 s left on the 8:00 timer"),
@@ -405,12 +411,30 @@ SHOTS = [
     ("hud", "cpu4_late", "match", "cpu4", "+02:02", -400, "still", "Four level 9 CPUs, shortly before the last KO"),
     ("banner", "game", "match", "cpu4", "+02:02", -90, "still", "GAME! with the winner's underline"),
     ("burst_banner", "game", "match", "cpu4", "+02:02", -150, "burst", "The last KO -> GAME!"),
-    ("banner", "time", "match", "low_time", "02:02", 28830, "still", "TIME! after the 8:00 timer runs out"),
-    ("burst_match", "go_reduced", "match", "reduced", "02:02", 60, "burst", "Ready -> GO with Motion: Reduced"),
-    ("burst_hud", "hit", "match", "hud", "02:02", 296, "burst", "Hit feedback on Falco's plate (punch, shake, delta chip)"),
+    ("banner", "time", "match", "low_time", "02:02", 28990, "still", "TIME! after the 8:00 timer runs out"),
+    ("burst_match", "go_reduced", "match", "reduced", "02:02", 82, "burst", "Ready -> GO with Motion: Reduced"),
+    ("burst_hud", "hit", "match", "hud", "02:02", 290, "burst", "Hit feedback on Falco's plate (punch, shake, delta chip)"),
+    ("stage_fod", "hit", "match", "fod", "02:02", 320, "still", "1v1 HUD on Fountain of Dreams after the first hits"),
+    ("stage_fod", "cpu4", "match", "cpu4_fod", "02:02", 3600, "still", "Four level 9 CPUs on Fountain of Dreams, one minute in"),
+    ("stage_fod", "cpu4_late", "match", "cpu4_fod", "02:02", 7800, "still", "Four level 9 CPUs on Fountain of Dreams, two minutes in"),
+    ("stage_ys", "hit", "match", "ys", "02:02", 320, "still", "1v1 HUD on Yoshi's Story after the first hits"),
+    ("stage_ys", "cpu4", "match", "cpu4_ys", "02:02", 3600, "still", "Four level 9 CPUs on Yoshi's Story, one minute in"),
+    ("stage_ys", "cpu4_late", "match", "cpu4_ys", "02:02", 7800, "still", "Four level 9 CPUs on Yoshi's Story, two minutes in"),
+    ("stage_ps", "hit", "match", "ps", "02:02", 320, "still", "1v1 HUD on Pokemon Stadium after the first hits"),
+    ("stage_ps", "cpu4", "match", "cpu4_ps", "02:02", 3600, "still", "Four level 9 CPUs on Pokemon Stadium, one minute in"),
+    ("stage_ps", "cpu4_late", "match", "cpu4_ps", "02:02", 7800, "still", "Four level 9 CPUs on Pokemon Stadium, two minutes in"),
+    ("stage_fd", "hit", "match", "fd", "02:02", 320, "still", "1v1 HUD on Final Destination after the first hits"),
+    ("stage_fd", "cpu4", "match", "cpu4_fd", "02:02", 3600, "still", "Four level 9 CPUs on Final Destination, one minute in"),
+    ("stage_fd", "cpu4_late", "match", "cpu4_fd", "02:02", 7800, "still", "Four level 9 CPUs on Final Destination, two minutes in"),
+    ("stage_brinstar", "hit", "match", "brinstar", "02:02", 320, "still", "1v1 HUD on Brinstar after the first hits"),
+    ("stage_brinstar", "cpu4", "match", "cpu4_brinstar", "02:02", 3600, "still", "Four level 9 CPUs on Brinstar, one minute in"),
+    ("stage_brinstar", "cpu4_late", "match", "cpu4_brinstar", "02:02", 7800, "still", "Four level 9 CPUs on Brinstar, two minutes in"),
+    ("stage_dl", "hit", "match", "dl", "02:02", 320, "still", "1v1 HUD on Dream Land after the first hits"),
+    ("stage_dl", "cpu4", "match", "cpu4_dl", "02:02", 3600, "still", "Four level 9 CPUs on Dream Land, one minute in"),
+    ("stage_dl", "cpu4_late", "match", "cpu4_dl", "02:02", 7800, "still", "Four level 9 CPUs on Dream Land, two minutes in"),
 ]
 DEFAULT_SKIP = {"hud_low_time", "banner_time", "hud_cpu4_mid", "hud_cpu4_late", "banner_game",
-                "burst_banner_game"}   # long matches; add with --surfaces or --all
+                "burst_banner_game"} | {"stage_%s_%s" % (k, v) for k in STAGE_VARIANTS for v in ("cpu4", "cpu4_late")}   # long matches; add with --surfaces or --all
 
 
 def shot_id(shot):
