@@ -13,15 +13,26 @@ python tools/rui_capture.py --rui on --surfaces css,pause --res 1280x960
 python tools/rui_capture.py --all                    # also hud_low_time (~60 s longer)
 python tools/rui_capture.py --list                   # shot ids and what each shows
 python tools/rui_capture.py --compare captures/rui/A captures/rui/B   # before/after sheet
+python tools/rui_capture.py --rui on --res 2560x1080 --aspect fit --surfaces hud_damage,match_ready,pause,banner_game_ov
+python tools/rui_capture.py --rui on --backend vulkan --surfaces hud_damage,pause,banner_game_ov
 ```
 
 Options: `--out DIR` (default `captures/rui/<timestamp>/`, gitignored), `--surfaces` (ids or
-prefixes), `--rui on|off|both`, `--res WxH`, `--aspect 4:3|16:9`, `--exe`, `--iso`, `--jobs`,
-`--burst frames:step` (default `30:3`), `--backend d3d12|vulkan|d3d11`, `--no-gif`, `--keep-work`.
+prefixes), `--rui on|off|both`, `--res WxH`, `--aspect 4:3|16:9|fit`, `--exe`, `--iso`, `--jobs`,
+`--burst frames:step` (default `36:1`: 36 frames at 60 Hz), `--backend d3d12|vulkan|d3d11`, `--no-gif`,
+`--keep-work`.
+
+`--aspect 4:3` draws the game at 4:3 with gutters (1440x1080 is native 4:3 with none), `16:9` uses
+True widescreen at 16:9, and `fit` widens True widescreen to the window's own shape (1728x1080 for
+16:10, 2560x1080 for 21:9).
 
 Output: `rui/` and `vanilla/` PNGs named `<surface>[_<state>].png`, `contact_sheet.png` (stills,
 modes side by side), `bursts_sheet.png`, a filmstrip PNG and a GIF per burst, the burst frames
-under `<mode>/frames/`, and `index.json` / `index.md` (file, state shown, simulation frame, scene).
+under `<mode>/frames/`, and `index.json` / `index.md` (file, state shown, simulation frame, scene,
+and the overlay's CPU time and vertex count over the captured frames). Bursts are laid out 12 frames
+to a row (200 ms at 60 Hz), labelled from their trigger (`f0`). With the legibility matrix in the
+run there are `matrix_four_rui.png` and `matrix_console_rui.png` (six stages by 0 / 60 / 120 / 180%),
+and `contact_sheet_gray.png` is the contact sheet in grayscale.
 `_work/` keeps each run's command, script, settings and game log.
 
 The harness never changes the player's files. It copies the executable folder to `<out>/_bin`
@@ -42,10 +53,23 @@ reads. Routes can add settings lines with `RUI_SETTING_<key>` entries in their e
 2. **Capture pass.** It runs each shot again with `--capture-sim-frame` (and `--capture-burst` for
    bursts) at an offset from the scene the shot belongs to (`02:00` character select, `02:01` stage
    select, `02:02` match), or at a fixed boot frame for the menus.
-3. **Determinism.** `MELEE_TEST_RUI_FIXED_DT=1` (in `port/runtime/gx/redesigned_ui.cpp`) moves the
+3. **Events and budget.** Every run sets `MELEE_TEST_RUI_BUDGET=1`: the overlay prints one
+   `rui-budget` line per drawn frame (simulation frame, banner, pause, timer, damage, stocks,
+   off-screen marks, CPU time, vertices). A shot can anchor on an event in the probe's lines instead
+   of a scene: `ev:banner=5` (GAME! appears), `ev:hit=1#2` (port 2's second damage rise), `ev:stock`,
+   `ev:last`, `ev:elim`, `ev:pause`, `ev:unpause`, `ev:t<=9`, `ev:off>=30` (a mark that stays 30
+   frames). Bursts start at the event minus 2, so the event is the third frame.
+4. **Determinism.** `MELEE_TEST_RUI_FIXED_DT=1` (in `port/runtime/gx/redesigned_ui.cpp`) moves the
    Redesigned UI animations forward exactly 1/60 s per drawn frame, so `--fast` runs land on the
    same animation frame every time. Runs also pass `--rng-seed` and `--time-base 1`. Two runs of the
    same build produced pixel-identical images.
+
+`MELEE_TEST_RUI_SNAP` (in `port/runtime/gx/redesigned_ui.cpp`) forces display-only fields on the
+overlay's copy of the snapshot, for states a scripted match cannot reach on demand: damage
+(`dmg=0,60,120,180`), stocks, CPU flags, teams, names, Nana, stamina, the timer (hours, counting
+up), hide percents, nicknames, HUD fade, a set score, a banner (`banner=sudden`, its frames counted
+from its first frame), the pauser and pause flags, and scripted hits (`hits=1:3@360`). The game
+itself is untouched. Shots that use it say so in their description.
 
 The test hooks used are `MELEE_TEST_CSS_HAND` (holds P1's hand in place), `MELEE_TEST_CSS_CHAR`
 (starts a hand on a fighter), `MELEE_TEST_VS_STAGE=31` (match on Battlefield),
@@ -82,6 +106,15 @@ Captured in both modes:
   8:00 timer runs out for TIME! (`banner_time`).
 - Bursts: main menu to VS, entering the character select, P1 lock-in, entering the stage select,
   stage confirm, Ready to GO, and opening pause
+- Review round 1 (`docs/redesigned-ui/reviews/round1.md` section 5): 60 Hz bursts of READY in,
+  GO! in and out (Full, Reduced, Off), GAME!, TIME!, SUDDEN DEATH (a real 4-stock tie at time-out),
+  +3 / +24 / +5 +7 hits (Full, Reduced, Off), a stock loss (Full, Reduced, Off), the last stock,
+  an elimination, the timer crossing 60 s and 10 s, pause open (Full, Reduced, Off) and close, a
+  fighter going off screen; stills of the legibility matrix (`mx4_*`, `mx2_*`), three-digit
+  damage, five and more stocks, Nana, hide percents, stamina, hours, counting up, nicknames, set
+  score, a human off screen, forced COMPLETE / FAILURE / SUDDEN DEATH / GAME! over live frames, and
+  the pause with no pauser, P2, a CPU, teams, Z retry, camera locked, Z held, four players,
+  columns, three-digit damage and on Fountain of Dreams.
 
 ## Known gaps
 
@@ -98,6 +131,11 @@ Captured in both modes:
   - Classic and other single-player modes
   - The Esc menu (`MELEE_TEST_ESC_MENU` would add it)
 - Results is the Melee results screen. The Redesigned UI does not draw it.
+- The Training pause is not reached (the harness has no route into Training); its rows are drawn in
+  the headless previews (`port_redesigned_ui_test --render-previews`, `15_pause_training_*`).
+- HUD fade with a fighter behind a plate has no shot: no scripted position puts a fighter there.
+- Vulkan needs `dxcompiler.dll` beside the game. The harness copies it from
+  `port/third_party/dxc/bin/` into its private `_bin` when the build tree lacks it.
 - Menu shots use fixed boot frames from the Slippi-default boot (online menu first). If the boot
   sequence changes, update the frames in `route_boot` and check `menu_*` in the contact sheet.
 

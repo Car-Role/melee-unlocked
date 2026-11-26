@@ -322,42 +322,109 @@ def css_teams_then_pick(s, mode, start=100):
     return f + 20
 
 
+# Display-only snapshot overrides (MELEE_TEST_RUI_SNAP, port/runtime/gx/redesigned_ui.cpp) for states a
+# scripted match cannot reach on demand. The game runs as usual; only the overlay's copy changes.
+OVERRIDES = {
+    "three_digit": "dmg=104,187",
+    "five_stocks": "stocks=5,5",
+    "many_stocks": "stocks=7,12",
+    "nana": "nana=37",
+    "hide_pct": "hide_pct=1",
+    "stamina": "stamina=150;dmg=38,119",
+    "hours": "timer=3725;hours=1",
+    "count_up": "timer=95;up=1",
+    "nicknames": "names=MARIGOLD,ROOK;nick=1",
+    "set_score": "set=1,1,3",
+    "banner_game": "banner=game;winner=1;stocks=0,2",
+    "banner_complete": "banner=complete",
+    "banner_failure": "banner=failure",
+    "banner_sudden": "banner=sudden",
+    "pause_none": "pauser=-1",
+    "pause_cpu": "pauser=2",
+    "pause_zretry": "zretry=1;pflags=1",
+    "pause_camlock": "pflags=3",
+    "pause_104": "dmg=104,187",
+    "fade": "fade=1",
+}
+MATRIX_DAMAGE = (0, 60, 120, 180)
+
+
 def route_match(mode, variant):
+    """`variant` is a base and optional '+' modifiers: 'pause' (START at 420; 'p2pause' by P2),
+    'close' (START again at 560), 'zheld' (P1 holds Z in the pause), 'reduced' / 'off' (Motion),
+    'ov:<key>' (an OVERRIDES entry). Bases: hud, results, columns, four, teams, cpu4[_<stage>],
+    low_time, <stage>, idle (nobody moves: the 8:00 timer ends in a tie, then Sudden Death),
+    fakehits (idle, with +3, +24 and a +5 +7 pair drawn on Falco's plate), offhuman (P2 runs off the
+    right edge and falls), mx4_<stage>_<pct> / mx2_<stage>_<pct> (four idle humans / the 1v1 console
+    with every plate at <pct>)."""
+    parts = variant.split("+")
+    base, mods = parts[0], set(parts[1:])
+    if base == "pause":
+        base, mods = "hud", mods | {"pause"}
+    if base == "reduced":
+        base, mods = "hud", mods | {"reduced"}
     s = to_vs_css(Script())
     env = p1_pin(mode, "fox")
     env["MELEE_TEST_CSS_CHAR"] = ("-," if mode == "rui" else "%d," % EXT["fox"]) + str(EXT["falco"])
     env["MELEE_TEST_VS_STAGE"] = "31"            # Battlefield, no stage select
-    args = []
+    args, snap = [], []
     start_at = 170
-    stage = STAGE_VARIANTS.get(variant.replace("cpu4_", ""))
+    mx = re.fullmatch(r"mx([24])_([a-z]+)_(\d+)", base)
+    stage = STAGE_VARIANTS.get(mx.group(2) if mx else base.replace("cpu4_", ""))
     if stage is not None:
         env["MELEE_TEST_VS_STAGE"] = str(stage)
-    if variant == "teams":
+    if base == "teams":
         env.pop("MELEE_TEST_CSS_HAND", None)
         env["MELEE_TEST_CSS_CHAR"] = "%d,%d" % (EXT["fox"], EXT["falco"])
         start_at = max(170, css_teams_then_pick(s, mode))
     else:
         css_pick_both(s, mode)
-    if variant in ("four", "teams"):
+    if base in ("four", "teams"):
         args = ["--match", MATCH_FOUR]
-    elif variant.startswith("cpu4"):
+    elif base.startswith("cpu4"):
         args = ["--match", MATCH_CPU4.replace("31:", "%s:" % env["MELEE_TEST_VS_STAGE"], 1)]
-    if variant == "columns":
+    elif mx and mx.group(1) == "4":
+        # P3 and P4 join as humans too (no CPU grey anywhere), all four standing still.
+        args = ["--match", "%s:%d:%d:9:15" % (env["MELEE_TEST_VS_STAGE"], EXT["fox"], EXT["falco"])]
+    if mx:
+        snap.append("dmg=" + ",".join([mx.group(3)] * 4))
+    if base == "columns":
         env["RUI_SETTING_redesigned_ui_hud_layout"] = "1"
-    elif variant == "reduced":
+    if "reduced" in mods:
         env["RUI_SETTING_redesigned_ui_motion"] = "1"
+    if "off" in mods:
+        env["RUI_SETTING_redesigned_ui_motion"] = "2"
     s.press("css", start_at, "START")
-    # Both drop through their side platforms; Falco walks left into Fox, who keeps down-smashing
-    # (it hits on both sides). The match section counts from GO.
-    s.press("match", 20, "sy=-80", hold=4).press("match", 20, "sy=-80", port=2, hold=4)
-    s.at("match", 60, "sx=-50", port=2).at("match", 260, "", port=2)
-    for k in range(12):
-        s.press("match", 60 + 25 * k, "cy=-127", hold=4)
-    if variant in ("pause", "results"):
-        s.press("match", 420, "START")
-    if variant == "results":
+    idle = base in ("idle", "fakehits", "offhuman") or mx is not None
+    if not idle:
+        # Both drop through their side platforms; Falco walks left into Fox, who keeps down-smashing
+        # (it hits on both sides). The match section counts from GO.
+        s.press("match", 20, "sy=-80", hold=4).press("match", 20, "sy=-80", port=2, hold=4)
+        s.at("match", 60, "sx=-50", port=2).at("match", 260, "", port=2)
+        for k in range(12):
+            s.press("match", 60 + 25 * k, "cy=-127", hold=4)
+    if base == "offhuman":
+        # Falco dashes right, jumps twice off the edge and drifts out past the side of the frame.
+        s.at("match", 30, "sx=127", port=2)
+        s.at("match", 60, "sx=127 Y", port=2).at("match", 64, "sx=127", port=2)
+        s.at("match", 80, "sx=127 Y", port=2).at("match", 84, "sx=127", port=2)
+        s.at("match", 200, "", port=2)
+    if base == "fakehits":
+        snap.append("hits=1:3@360,1:24@480,1:5@600,1:7@630")
+    if "pause" in mods or base == "results":
+        s.press("match", 420, "START", port=2 if "p2pause" in mods else 1)
+    if "zheld" in mods:
+        s.at("match", 480, "Z")
+    if "close" in mods:
+        s.press("match", 560, "START")
+    if base == "results":
         s.at("match", 470, "L R A START").at("match", 520)
-    frames = 30000 if variant in ("low_time", "cpu4") else 9000 if variant.startswith("cpu4_") else 1800
+    for m in mods:
+        if m.startswith("ov:"):
+            snap.append(OVERRIDES[m[3:]])
+    if snap:
+        env["MELEE_TEST_RUI_SNAP"] = ";".join(snap)
+    frames = 31500 if base in ("low_time", "cpu4", "idle") else 9000 if base.startswith("cpu4_") else 1800
     return s, env, args, frames
 
 
@@ -396,12 +463,12 @@ SHOTS = [
     ("sss", "confirm", "sss", "confirm", "02:01", 172, "still", "Stage chosen with A: confirm / loading transition"),
     ("burst_sss", "confirm", "sss", "confirm", "02:01", 152, "burst", "Stage confirm -> loading"),
     ("match", "ready", "match", "hud", "02:02", 30, "still", "Match intro (Ready)"),
-    ("burst_match", "go", "match", "hud", "02:02", 82, "burst", "Ready -> GO"),
+    ("burst_match", "go", "match", "hud", "ev:banner=4", -2, "burst", "Ready -> GO (GO's first frame is f0)"),
     ("hud", "early", "match", "hud", "02:02", 200, "still", "In-match HUD, early"),
     ("hud", "damage", "match", "hud", "02:02", 320, "still", "In-match HUD after Fox's down-smashes hit Falco"),
     ("hud", "low_time", "match", "low_time", "02:02", 28500, "still", "In-match HUD, about 7 s left on the 8:00 timer"),
     ("pause", "", "match", "pause", "02:02", 620, "still", "Pause menu"),
-    ("burst_pause", "open", "match", "pause", "02:02", 538, "burst", "Pause open"),
+    ("burst_pause", "open", "match", "pause", "ev:pause", -2, "burst", "Pause open"),
     ("results", "", "match", "results", "+02:02", 150, "still", "Game end / results after L+R+A+Start"),
     # Main Stage P1 match states (DIRECTION.md 6.9-6.11).
     ("hud", "columns", "match", "columns", "02:02", 320, "still", "1v1 HUD with the Classic columns setting"),
@@ -409,11 +476,11 @@ SHOTS = [
     ("hud", "teams", "match", "teams", "02:02", 320, "still", "Teams HUD (Teams turned on by P2 at the select screen)"),
     ("hud", "cpu4_mid", "match", "cpu4", "02:02", 7200, "still", "Four level 9 CPUs, two minutes in (stock losses)"),
     ("hud", "cpu4_late", "match", "cpu4", "+02:02", -400, "still", "Four level 9 CPUs, shortly before the last KO"),
-    ("banner", "game", "match", "cpu4", "+02:02", -90, "still", "GAME! with the winner's underline"),
-    ("burst_banner", "game", "match", "cpu4", "+02:02", -150, "burst", "The last KO -> GAME!"),
-    ("banner", "time", "match", "low_time", "02:02", 28990, "still", "TIME! after the 8:00 timer runs out"),
-    ("burst_match", "go_reduced", "match", "reduced", "02:02", 82, "burst", "Ready -> GO with Motion: Reduced"),
-    ("burst_hud", "hit", "match", "hud", "02:02", 290, "burst", "Hit feedback on Falco's plate (punch, shake, delta chip)"),
+    ("banner", "game", "match", "cpu4", "ev:banner=5", 40, "still", "GAME! with the winner's underline"),
+    ("burst_banner", "game", "match", "cpu4", "ev:banner=5", -2, "burst", "GAME! in (its first frame is f0)"),
+    ("banner", "time", "match", "low_time", "ev:banner=1", 40, "still", "TIME! after the 8:00 timer runs out"),
+    ("burst_match", "go_reduced", "match", "reduced", "ev:banner=4", -2, "burst", "Ready -> GO with Motion: Reduced"),
+    ("burst_hud", "hit", "match", "hud", "ev:hit=1", -2, "burst", "Hit feedback on Falco's plate (punch, shake, delta chip)"),
     ("stage_fod", "hit", "match", "fod", "02:02", 320, "still", "1v1 HUD on Fountain of Dreams after the first hits"),
     ("stage_fod", "cpu4", "match", "cpu4_fod", "02:02", 3600, "still", "Four level 9 CPUs on Fountain of Dreams, one minute in"),
     ("stage_fod", "cpu4_late", "match", "cpu4_fod", "02:02", 7800, "still", "Four level 9 CPUs on Fountain of Dreams, two minutes in"),
@@ -433,23 +500,95 @@ SHOTS = [
     ("stage_dl", "cpu4", "match", "cpu4_dl", "02:02", 3600, "still", "Four level 9 CPUs on Dream Land, one minute in"),
     ("stage_dl", "cpu4_late", "match", "cpu4_dl", "02:02", 7800, "still", "Four level 9 CPUs on Dream Land, two minutes in"),
 ]
-DEFAULT_SKIP = {"hud_low_time", "banner_time", "hud_cpu4_mid", "hud_cpu4_late", "banner_game",
-                "burst_banner_game"} | {"stage_%s_%s" % (k, v) for k in STAGE_VARIANTS for v in ("cpu4", "cpu4_late")}   # long matches; add with --surfaces or --all
+# Review round 1 (docs/redesigned-ui/reviews/round1.md section 5).
+SHOTS += [
+    # Motion at 60 Hz: every burst starts two frames before its trigger (f0).
+    ("burst_match", "ready", "match", "hud", "ev:banner=3", -2, "burst", "READY in: band wipe and tracking close"),
+    ("burst_match", "go_out", "match", "hud", "ev:banner=4", 16, "burst", "GO! holding and leaving (f18 to f53 of GO)"),
+    ("burst_match", "go_off", "match", "hud+off", "ev:banner=4", -2, "burst", "Ready -> GO with Motion: Off"),
+    ("burst_banner", "time", "match", "low_time", "ev:banner=1", -2, "burst", "TIME! in"),
+    ("burst_banner", "sudden", "match", "idle", "ev:banner=2", -2, "burst", "SUDDEN DEATH in (a 4-stock tie at time-out)"),
+    ("burst_hud", "hit_small", "match", "fakehits", "ev:hit=1#1", -2, "burst", "A +3 hit (drawn on the overlay's copy)"),
+    ("burst_hud", "hit_large", "match", "fakehits", "ev:hit=1#2", -2, "burst", "A +24 hit"),
+    ("burst_hud", "hit_double", "match", "fakehits", "ev:hit=1#3", -2, "burst", "+5 then +7 half a second later: the chip accumulates"),
+    ("burst_hud", "hit_reduced", "match", "fakehits+reduced", "ev:hit=1#2", -2, "burst", "The +24 hit with Motion: Reduced"),
+    ("burst_hud", "hit_off", "match", "fakehits+off", "ev:hit=1#2", -2, "burst", "The +24 hit with Motion: Off"),
+    ("burst_hud", "stock", "match", "cpu4", "ev:stock", -2, "burst", "First stock loss (split, slash, icons closing)"),
+    ("burst_hud", "stock_reduced", "match", "cpu4+reduced", "ev:stock", -2, "burst", "First stock loss with Motion: Reduced"),
+    ("burst_hud", "stock_off", "match", "cpu4+off", "ev:stock", -2, "burst", "First stock loss with Motion: Off"),
+    ("burst_hud", "last_stock", "match", "cpu4", "ev:last", -2, "burst", "Down to the last stock: the cap and LAST STOCK"),
+    ("burst_hud", "eliminated", "match", "cpu4", "ev:elim", -2, "burst", "Elimination"),
+    ("burst_hud", "timer_60", "match", "low_time", "ev:t<=59", -2, "burst", "Timer crossing 60 s"),
+    ("burst_hud", "timer_10", "match", "low_time", "ev:t<=9", -2, "burst", "Timer crossing 10 s with the per-second tick"),
+    ("burst_pause", "close", "match", "pause+close", "ev:unpause", -2, "burst", "Pause close (100 ms)"),
+    ("burst_hud", "offscreen", "match", "cpu4_fod", "ev:off>=30", -2, "burst", "A fighter leaving the screen: one mark, the lens with our ring"),
+    ("burst_pause", "open_reduced", "match", "pause+reduced", "ev:pause", -2, "burst", "Pause open with Motion: Reduced"),
+    ("burst_pause", "open_off", "match", "pause+off", "ev:pause", -2, "burst", "Pause open with Motion: Off"),
+    # Stills.
+    ("banner", "sudden", "match", "idle", "ev:banner=2", 40, "still", "SUDDEN DEATH in game (a 4-stock tie at time-out)"),
+    ("banner", "game_ov", "match", "hud+ov:banner_game", "02:02", 320, "still", "GAME! drawn over a live frame (forced banner, P2 the winner)"),
+    ("banner", "complete_ov", "match", "hud+ov:banner_complete", "02:02", 320, "still", "COMPLETE drawn over a live frame (forced banner)"),
+    ("banner", "failure_ov", "match", "hud+ov:banner_failure", "02:02", 320, "still", "FAILURE drawn over a live frame (forced banner)"),
+    ("banner", "sudden_ov", "match", "hud+ov:banner_sudden", "02:02", 320, "still", "SUDDEN DEATH drawn over a live frame (forced banner)"),
+    ("hud", "three_digit", "match", "hud+ov:three_digit", "02:02", 320, "still", "Console at 104% and 187%"),
+    ("hud", "five_stocks", "match", "hud+ov:five_stocks", "02:02", 320, "still", "Five stocks each"),
+    ("hud", "many_stocks", "match", "hud+ov:many_stocks", "02:02", 320, "still", "More than five stocks (7 and 12)"),
+    ("hud", "nana", "match", "hud+ov:nana", "02:02", 320, "still", "Nana percent beside P1's tag"),
+    ("hud", "hide_pct", "match", "hud+ov:hide_pct", "02:02", 320, "still", "Hide percents"),
+    ("hud", "stamina", "match", "hud+ov:stamina", "02:02", 320, "still", "Stamina, 150 HP start"),
+    ("hud", "hours", "match", "hud+ov:hours", "02:02", 320, "still", "Timer with hours"),
+    ("hud", "count_up", "match", "hud+ov:count_up", "02:02", 320, "still", "Counting-up timer"),
+    ("hud", "nicknames", "match", "hud+ov:nicknames", "02:02", 320, "still", "Nickname tags on the plates and over the fighters"),
+    ("hud", "set_score", "match", "hud+ov:set_score", "02:02", 320, "still", "Set score 1-1 in a best of 3"),
+    ("hud", "offscreen_human", "match", "offhuman", "ev:off>=12", 8, "still", "A human (P2) off screen: the lens with our ring and chip"),
+    ("stage_fod", "offscreen", "match", "cpu4_fod", "ev:off>=30", 12, "still", "Four CPUs on Fountain of Dreams, one off screen"),
+    ("stage_brinstar", "offscreen", "match", "cpu4_brinstar", "ev:off>=30", 12, "still", "Four CPUs on Brinstar, one off screen"),
+    ("pause", "none", "match", "pause+ov:pause_none", "ev:pause", 40, "still", "Pause with no pauser known (paper edge)"),
+    ("pause", "p2", "match", "pause+p2pause", "ev:pause", 40, "still", "P2 paused"),
+    ("pause", "cpu", "match", "four+pause+ov:pause_cpu", "ev:pause", 40, "still", "Four players, a CPU (P3) as the pauser"),
+    ("pause", "teams", "match", "teams+pause", "ev:pause", 40, "still", "Teams, paused"),
+    ("pause", "zretry", "match", "pause+ov:pause_zretry", "ev:pause", 40, "still", "A mode where Z retries"),
+    ("pause", "camlock", "match", "pause+ov:pause_camlock", "ev:pause", 40, "still", "Camera locked (no Camera row)"),
+    ("pause", "zheld", "match", "pause+zheld", "ev:pause", 90, "still", "Z held in the pause: everything hidden"),
+    ("pause", "four", "match", "four+pause", "ev:pause", 40, "still", "Four players, paused"),
+    ("pause", "columns", "match", "columns+pause", "ev:pause", 40, "still", "Classic columns, paused"),
+    ("pause", "p1_104", "match", "pause+ov:pause_104", "ev:pause", 40, "still", "P1 at 104% under the blade's edge"),
+    ("pause", "fod", "match", "fod+pause", "ev:pause", 40, "still", "Paused on Fountain of Dreams (bright)"),
+]
+# The legibility matrix (6.10): six stages by 0 / 60 / 120 / 180%, four idle humans and the console.
+for _stage in STAGE_VARIANTS:
+    for _pct in MATRIX_DAMAGE:
+        SHOTS.append(("mx4_%s" % _stage, str(_pct), "match", "mx4_%s_%d" % (_stage, _pct), "02:02", 300, "still",
+                      "Four humans on %s, every plate at %d%%" % (_stage, _pct)))
+        SHOTS.append(("mx2_%s" % _stage, str(_pct), "match", "mx2_%s_%d" % (_stage, _pct), "02:02", 300, "still",
+                      "The 1v1 console on %s, both plates at %d%%" % (_stage, _pct)))
+LONG_ROUTES = ("cpu4", "low_time", "idle")
+DEFAULT_SKIP = {shot_id_ for shot_id_ in []}
+
+
+def _long(shot):
+    return shot[2] == "match" and shot[3].split("+")[0].startswith(LONG_ROUTES)
 
 
 def shot_id(shot):
     return shot[0] + ("_" + shot[1] if shot[1] else "")
 
 
+DEFAULT_SKIP = {shot_id(s_) for s_ in SHOTS if _long(s_)}   # long matches; add with --surfaces or --all
+
+
 # ------------------------------------------------------------------------------------------------
 # Running the game
 # ------------------------------------------------------------------------------------------------
 def settings_text(mode, res, aspect, backend="d3d12"):
+    """`aspect`: '4:3' (gutters on a wide window), '16:9' (True widescreen 16:9) or 'fit' (True
+    widescreen widened to the window's own shape: 16:10, 21:9)."""
     on = mode == "rui"
     return "\n".join([
         "backend %s" % backend, "vsync 0", "fps 60", "window %s" % res, "scale 0",
         "fullscreen 0", "showfps 0", "pathtracing 0", "dlss 0", "framegen 0",
-        "widescreen 0", "truewidescreen %d" % (1 if aspect == "16:9" else 0), "truewsaspect 0",
+        "widescreen 0", "truewidescreen %d" % (1 if aspect in ("16:9", "fit") else 0),
+        "truewsaspect %d" % (3 if aspect == "fit" else 0),
         "overlaystyle %d" % (8 if on else 0),
         "redesigned_ui %d" % on, "redesigned_ui_hud 1", "redesigned_ui_pause 1",
         "redesigned_ui_menus 1", "redesigned_ui_select 1", ""])
@@ -467,10 +606,92 @@ def snapshot_bin(exe, dest):
             shutil.copytree(item, dest / item.name, dirs_exist_ok=True)
         else:
             shutil.copy2(item, dest / item.name)
+    # Vulkan compiles its shaders with DXC (gx_vulkan.cpp); a build tree without the packaging step
+    # lacks it, and the game would quietly fall back to Direct3D 12.
+    for dll in ("dxcompiler.dll", "dxil.dll"):
+        src = ROOT / "port/third_party/dxc/bin" / dll
+        if not (dest / dll).is_file() and src.is_file():
+            shutil.copy2(src, dest / dll)
     return dest / exe.name
 
 
 SCENE_RE = re.compile(r"scene: major ([0-9A-Fa-f]{2}) minor ([0-9A-Fa-f]{2}) \(frame (\d+)\)")
+# One line per overlay frame with MELEE_TEST_RUI_BUDGET=1 (port/runtime/gx/redesigned_ui.cpp).
+BUDGET_RE = re.compile(r"rui-budget seq=(\d+) screen=(\d+) banner=(\d+) bf=(\d+) paused=(\d+) tp=(\d+) t=(-?\d+) "
+                       r"off=(\d+) dmg=(-?\d+),(-?\d+),(-?\d+),(-?\d+) stk=(-?\d+),(-?\d+),(-?\d+),(-?\d+) "
+                       r"us=([\d.]+) vtx=(-?\d+)")
+
+
+def budget_lines(text):
+    out = []
+    for m in BUDGET_RE.finditer(text):
+        g = m.groups()
+        out.append({"seq": int(g[0]), "screen": int(g[1]), "banner": int(g[2]), "bf": int(g[3]), "paused": int(g[4]),
+                    "tp": int(g[5]), "t": int(g[6]), "off": int(g[7]), "dmg": [int(v) for v in g[8:12]],
+                    "stk": [int(v) for v in g[12:16]], "us": float(g[16]), "vtx": int(g[17])})
+    return out
+
+
+def find_event(lines, spec):
+    """The simulation frame where an overlay event first happens (the k-th time with '#k'):
+    banner=N, hit=P (port P's damage rises), stock / last / elim (any port loses a stock, reaches
+    its last, has none left), pause / unpause, t<=N (timer at or under N s), off (an off-screen mark)."""
+    spec, _, k = spec.partition("#")
+    want = int(k) if k else 1
+    name, arg = spec, None
+    for op in ("<=", ">=", "="):
+        if op in spec:
+            name, arg = spec.split(op, 1)
+            break
+    seen, prev = 0, None
+    for ln in lines:
+        if ln["screen"] != 5:
+            prev = None
+            continue
+        hit = False
+        if prev is not None:
+            if name == "banner":
+                hit = ln["banner"] == int(arg) and prev["banner"] != int(arg)
+            elif name == "hit":
+                p = int(arg)
+                hit = prev["dmg"][p] >= 0 and ln["dmg"][p] > prev["dmg"][p]
+            elif name == "stock":
+                hit = any(0 < b < a for a, b in zip(prev["stk"], ln["stk"]) if a > 0)
+            elif name == "last":
+                hit = any(a > 1 and b == 1 for a, b in zip(prev["stk"], ln["stk"]))
+            elif name == "elim":
+                hit = any(a >= 1 and b == 0 for a, b in zip(prev["stk"], ln["stk"]))
+            elif name == "pause":
+                hit = ln["paused"] == 1 and prev["paused"] == 0
+            elif name == "unpause":
+                hit = ln["paused"] == 0 and prev["paused"] == 1
+            elif name == "t":
+                hit = 0 <= ln["t"] <= int(arg) < prev["t"]
+            elif name == "off":
+                # off>=N: a mark that stays up for at least N frames (a lens flicking on for a frame
+                # or two as a fighter crosses the edge is not the state to show).
+                hit = ln["off"] != 0 and prev["off"] == 0
+                if hit and arg:
+                    i = lines.index(ln)
+                    run = lines[i:i + int(arg)]
+                    hit = len(run) == int(arg) and all(r["off"] != 0 for r in run)
+        if hit:
+            seen += 1
+            if seen == want:
+                return ln["seq"]
+        prev = ln
+    return None
+
+
+def budget_summary(lines, first, last):
+    """Overlay CPU time and vertices over the frames [first, last] (the captured ones)."""
+    sel = [ln for ln in lines if first <= ln["seq"] <= last]
+    if not sel:
+        return None
+    us = [ln["us"] for ln in sel]
+    vtx = [ln["vtx"] for ln in sel]
+    return {"frames": len(sel), "ms_mean": round(sum(us) / len(us) / 1000.0, 3), "ms_max": round(max(us) / 1000.0, 3),
+            "vtx_mean": round(sum(vtx) / len(vtx)), "vtx_max": max(vtx)}
 
 
 def scenes(log_text):
@@ -486,7 +707,7 @@ class Runner:
     def run(self, tag, mode, route, variant, frames, capture=None):
         """One hidden game run; returns (log text, scene list, run folder)."""
         script, env_extra, extra, _ = ROUTES[route](mode, variant)
-        d = self.work / mode / tag
+        d = self.work / mode / re.sub(r"[^A-Za-z0-9_.-]", "_", tag)
         if d.exists():
             shutil.rmtree(d)
         (d / "user").mkdir(parents=True)
@@ -501,13 +722,15 @@ class Runner:
         env["MELEE_TEST_RUI_FIXED_DT"] = "1"
         env["MELEE_NO_GC_ADAPTER"] = "1"
         env["MELEE_TEST_BIG_WINDOW"] = "1"   # the exact client size: the back buffer and the overlay agree
+        env["MELEE_TEST_RUI_BUDGET"] = "1"   # per-frame overlay cost and events (bursts anchor on them)
         cmd = [str(self.exe), "--iso", str(self.args.iso), "--hidden", "--fast", "--volume", "0", "--no-music",
                "--load-settings", "--settings-path", str(d / "settings.ini"), "--pc-settings",
                "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
                "--log-file", str(d / "game.log"), "--window", self.args.res, "--scale", "auto",
                "--rng-seed", "305419896", "--time-base", "1",
                "--script", str(d / "script.txt"), "--frames", str(frames)]
-        cmd += ["--aspect", "4:3"] if self.args.aspect == "4:3" else ["--true-widescreen=16:9"]
+        cmd += (["--aspect", "4:3"] if self.args.aspect == "4:3" else
+                ["--true-widescreen=fit"] if self.args.aspect == "fit" else ["--true-widescreen=16:9"])
         cmd += extra
         if capture:
             cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
@@ -522,8 +745,10 @@ class Runner:
         except subprocess.TimeoutExpired:
             code = "timeout"
         log = (d / "game.log").read_text(errors="replace") if (d / "game.log").is_file() else ""
+        out = (d / "stdout.txt").read_text(errors="replace") if (d / "stdout.txt").is_file() else ""
+        lines = budget_lines(out) or budget_lines(log)
         return {"code": code, "log": log, "scenes": scenes(log), "dir": d, "seconds": round(time.monotonic() - t0, 1),
-                "env": env_extra}
+                "env": env_extra, "budget": lines}
 
     def settings_window(self, mode, png):
         d = self.work / mode / "settings_window"
@@ -549,6 +774,9 @@ def resolve_anchor(anchor, offset, probe):
     sc = probe["scenes"]
     if anchor == "abs":
         return offset
+    if anchor.startswith("ev:"):
+        at = find_event(probe.get("budget", []), anchor[3:])
+        return None if at is None else at + offset
     if anchor.startswith("env:"):
         base = next((f for s, f in sc if s == "02:00"), None)
         rel = probe["env"].get(anchor[4:])
@@ -603,20 +831,26 @@ def label_sheet(cells, cols, cell_w, title, dest):
     sheet.save(dest)
 
 
-def filmstrip(frames, dest, gif=None, width=480):
+def filmstrip(frames, dest, gif=None, width=320, labels=None, per_row=12):
+    """Frames in rows of `per_row` (60 Hz: one row is 200 ms), each labelled (f0 = the trigger)."""
     ims = [thumb(p, width) for p in frames]
     if not ims:
         return
     f = font(14)
-    strip = Image.new("RGB", (len(ims) * (width + 4) + 4, ims[0].height + 30), (16, 18, 24))
+    rows = (len(ims) + per_row - 1) // per_row
+    cols = min(per_row, len(ims))
+    cell_h = ims[0].height + 22
+    strip = Image.new("RGB", (cols * (width + 4) + 4, rows * cell_h + 4), (16, 18, 24))
     d = ImageDraw.Draw(strip)
     for i, im in enumerate(ims):
-        strip.paste(im, (4 + i * (width + 4), 26))
-        d.text((8 + i * (width + 4), 5), Path(frames[i]).stem.split("_")[-1], fill=(220, 220, 230), font=f)
+        x, y = 4 + (i % per_row) * (width + 4), 4 + (i // per_row) * cell_h
+        strip.paste(im, (x, y + 18))
+        lab = labels[i] if labels else Path(frames[i]).stem.split("_")[-1]
+        d.text((x + 4, y + 1), lab, fill=(255, 214, 10) if lab == "f0" else (220, 220, 230), font=f)
     strip.save(dest)
     if gif:
         full = [Image.open(p).convert("RGB").resize((960, round(960 * ims[0].height / width))) for p in frames]
-        full[0].save(gif, save_all=True, append_images=full[1:], duration=100, loop=0)
+        full[0].save(gif, save_all=True, append_images=full[1:], duration=17, loop=0)
 
 
 # ------------------------------------------------------------------------------------------------
@@ -669,14 +903,15 @@ def main():
     ap.add_argument("--all", action="store_true", help="include slow shots (hud_low_time)")
     ap.add_argument("--rui", choices=["on", "off", "both"], default="both")
     ap.add_argument("--res", default="1920x1080")
-    ap.add_argument("--aspect", choices=["4:3", "16:9"], default="4:3")
+    ap.add_argument("--aspect", choices=["4:3", "16:9", "fit"], default="4:3",
+                    help="4:3 gutters, True widescreen 16:9, or 'fit' (True widescreen at the window's shape)")
     ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--iso", type=Path)
     ap.add_argument("--jobs", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))
     ap.add_argument("--timeout", type=int, default=300, help="seconds per game run")
-    ap.add_argument("--burst", default="30:3", help="burst frames:step (default 30 frames, every 3rd kept)")
+    ap.add_argument("--burst", default="36:1", help="burst frames:step (default 36 frames at 60 Hz, every frame kept)")
     ap.add_argument("--no-gif", action="store_true")
     ap.add_argument("--keep-work", action="store_true", help="keep per-run logs, scripts and raw PPMs")
     ap.add_argument("--list", action="store_true")
@@ -766,6 +1001,7 @@ def main():
         count = burst_n if kind == "burst" else 1
         r = runner.run(sid, m, route, variant, frame + count + 20, (frame, count))
         rec.update(sim_frame=frame, exit=r["code"], seconds=r["seconds"])
+        rec["budget"] = budget_summary(r.get("budget", []), frame, frame + max(count, 20))
         if r["scenes"][:len(probe["scenes"])] != probe["scenes"][:len(r["scenes"])]:
             rec["warning"] = "scene timing differs from the probe: %s" % r["scenes"]
         scene_now = [s for s, f in r["scenes"] if f <= frame]
@@ -790,7 +1026,10 @@ def main():
                     im.convert("RGB").save(dest)
                 pngs.append(dest)
             if pngs:
-                filmstrip(pngs, out / m / (sid + ".png"), None if args.no_gif else out / m / (sid + ".gif"))
+                labels = None
+                if anchor.startswith("ev:"):
+                    labels = ["f%d" % (offset + i * burst_step) for i in range(len(pngs))]
+                filmstrip(pngs, out / m / (sid + ".png"), None if args.no_gif else out / m / (sid + ".gif"), labels=labels)
                 rec.update(file="%s/%s.png" % (m, sid), frames=[p.relative_to(out).as_posix() for p in pngs],
                            gif=None if args.no_gif else "%s/%s.gif" % (m, sid), spacing_frames=burst_step)
             else:
@@ -823,7 +1062,23 @@ def main():
     bursts = [s for s in wanted if s[6] == "burst"]
     if bursts:
         cells = [("%s  [%s]" % (shot_id(s), m), out / m / (shot_id(s) + ".png")) for s in bursts for m in modes]
-        label_sheet(cells, 1, 1900, "Motion bursts (every %d frames)" % burst_step, out / "bursts_sheet.png")
+        label_sheet(cells, 1, 1900, "Motion bursts (%s)" % ("60 Hz, every frame" if burst_step == 1 else
+                                                             "every %d frames" % burst_step), out / "bursts_sheet.png")
+    # Principle 3 is judged in grayscale.
+    if (out / "contact_sheet.png").is_file():
+        with Image.open(out / "contact_sheet.png") as im:
+            im.convert("L").save(out / "contact_sheet_gray.png")
+    # The legibility matrix: stages down, damage across, one sheet per layout.
+    for kind, title in (("mx4", "four idle humans"), ("mx2", "the 1v1 console")):
+        for m in modes:
+            cells = []
+            for stg in STAGE_VARIANTS:
+                for pct in MATRIX_DAMAGE:
+                    f = out / m / ("%s_%s_%d.png" % (kind, stg, pct))
+                    cells.append(("%s  %d%%" % (stg, pct), f if f.is_file() else None))
+            if any(c[1] for c in cells):
+                label_sheet(cells, len(MATRIX_DAMAGE), 600, "Legibility matrix: %s, 0 / 60 / 120 / 180%%" % title,
+                            out / ("matrix_%s_%s.png" % ("four" if kind == "mx4" else "console", m)))
 
     index = {"generated": stamp, "exe": str(exe), "exe_built": datetime.datetime.fromtimestamp(exe.stat().st_mtime).isoformat(),
              "iso": "(user's disc, read-only)", "res": args.res, "aspect": args.aspect, "modes": modes,
@@ -835,12 +1090,17 @@ def main():
     md = ["# Redesigned UI captures %s" % stamp, "",
           "Resolution %s, aspect %s, modes %s, %.0f s wall. Contact sheet: `contact_sheet.png`%s." %
           (args.res, args.aspect, ", ".join(modes), wall, ", bursts: `bursts_sheet.png`" if bursts else ""), "",
-          "| shot | mode | file | state shown | notes |", "|---|---|---|---|---|"]
+          "Budget (DIRECTION.md section 5): overlay CPU time and vertices over the captured frames (and 20 after a still).",
+          "Targets: match HUD under 0.15 ms and 3k vertices; any screen under 0.5 ms and 15k.", "",
+          "| shot | mode | file | state shown | ms mean / max | vertices mean / max | notes |",
+          "|---|---|---|---|---|---|---|"]
     for r in records:
-        md.append("| %s | %s | %s | %s | %s |" % (r["id"], r["mode"], "`%s`" % r["file"] if r.get("file") else "missed",
-                                                  r["description"], r.get("why") or r.get("warning") or
-                                                  ("sim frame %s, scene %s" % (r.get("sim_frame"), r.get("scene_at_capture"))
-                                                   if r.get("sim_frame") is not None else "")))
+        b = r.get("budget")
+        md.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+            r["id"], r["mode"], "`%s`" % r["file"] if r.get("file") else "missed", r["description"],
+            "%.3f / %.3f" % (b["ms_mean"], b["ms_max"]) if b else "", "%d / %d" % (b["vtx_mean"], b["vtx_max"]) if b else "",
+            r.get("why") or r.get("warning") or ("sim frame %s, scene %s" % (r.get("sim_frame"), r.get("scene_at_capture"))
+                                                 if r.get("sim_frame") is not None else "")))
     (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
     if not args.keep_work:
         shutil.rmtree(out / "_bin", ignore_errors=True)
