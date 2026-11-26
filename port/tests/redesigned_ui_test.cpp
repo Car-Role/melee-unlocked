@@ -788,10 +788,17 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     gos.active_flags = MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD;
     gos.match_active = 1;
     gos.match_banner = MU_RUI_BANNER_GO;
+    // The banner is drawn on consecutive frames from its first (the overlay counts its own drawn
+    // frames too), so each width is measured at the end of a run from frame 0.
     auto go_width = [&](int frame) {
-      gos.match_banner_frame = (uint8_t)frame;
+      reset_match_anim();
       ImVec2 a, b;
-      return vertex_bounds(gos, 1.0f / 60.0f, 0.0f, 1080.0f, &a, &b) > 0 ? (b.x - a.x) : 0.0f;
+      float w = 0.0f;
+      for (int f = 0; f <= frame; ++f) {
+        gos.match_banner_frame = (uint8_t)f;
+        w = vertex_bounds(gos, 1.0f / 60.0f, 0.0f, 1080.0f, &a, &b) > 0 ? (b.x - a.x) : 0.0f;
+      }
+      return w;
     };
     const float go0 = go_width(0), go7 = go_width(7), go30 = go_width(30);
     expect(go0 > go7 * 1.5f, "GO! lands at 1.7x and settles to 1x by frame 7");

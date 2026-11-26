@@ -15,6 +15,7 @@ namespace tok = theme::tok;
 struct BannerState {
   bool ready_seen = false;   // READY was up this match (its band wipes off as GO lands)
   uint8_t last = MU_RUI_BANNER_NONE;
+  int shown = 0;             // frames this banner has been drawn
 };
 
 inline void reset(BannerState& s) { s = BannerState{}; }
@@ -169,7 +170,11 @@ inline void prewarm_go(const theme::Fonts& f, const theme::SwissGrid& g) {
 inline void draw(ImDrawList* dl, const theme::Fonts& f, BannerState& st, const MuRedesignedUiSnapshot& snap,
                  const theme::SwissGrid& g) {
   const uint8_t b = snap.match_banner;
-  const int fr = (int)snap.match_banner_frame;
+  // The game's banner counter can be a frame ahead of the first frame the overlay draws (its
+  // first published value is overwritten before a draw), so a banner is never shown later than
+  // its own first drawn frame: GO! is at 1.7x on the frame it first appears.
+  st.shown = (b != st.last) ? 0 : st.shown + 1;
+  const int fr = std::min((int)snap.match_banner_frame, st.shown);
   if (b == MU_RUI_BANNER_READY) st.ready_seen = true;
   st.last = b;
   if (snap.hud_pref_flags & MU_RUI_HUD_PREF_NO_GO_TEXT) return;

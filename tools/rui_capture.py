@@ -757,6 +757,11 @@ class Runner:
         cmd += (["--aspect", "4:3"] if self.args.aspect == "4:3" else
                 ["--true-widescreen=fit"] if self.args.aspect == "fit" else ["--true-widescreen=16:9"])
         cmd += extra
+        if self.args.backend == "vulkan":
+            # Vulkan keeps a start marker in its shader cache folder (two unfinished starts and the game
+            # falls back to Direct3D 12). Parallel runs sharing the default ./shadercache read each
+            # other's markers, so each run gets its own.
+            cmd += ["--shader-cache", str(d / "shadercache")]
         if capture:
             cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
             if capture[1] > 1:
