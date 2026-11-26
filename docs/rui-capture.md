@@ -131,11 +131,14 @@ Captured in both modes:
   - Classic and other single-player modes
   - The Esc menu (`MELEE_TEST_ESC_MENU` would add it)
 - Results is the Melee results screen. The Redesigned UI does not draw it.
-- The Training pause is not reached (the harness has no route into Training); its rows are drawn in
-  the headless previews (`port_redesigned_ui_test --render-previews`, `15_pause_training_*`).
+- Training is reached with `MELEE_TEST_GOTO_MAJOR=300:28` from the boot and the vanilla select screens
+  (the Redesigned select is turned off for that route): `pause_training` and its bursts. The first START
+  on the Training select is not taken while P1's hand holds its coin, so the route presses A first.
 - HUD fade with a fighter behind a plate has no shot: no scripted position puts a fighter there.
 - Vulkan needs `dxcompiler.dll` beside the game. The harness copies it from
-  `port/third_party/dxc/bin/` into its private `_bin` when the build tree lacks it.
+  `port/third_party/dxc/bin/` into its private `_bin` when the build tree lacks it, and gives each
+  Vulkan run its own `--shader-cache`: Vulkan keeps a start marker there and falls back to Direct3D 12
+  after two starts that did not finish, which parallel runs sharing one folder trip.
 - Menu shots use fixed boot frames from the Slippi-default boot (online menu first). If the boot
   sequence changes, update the frames in `route_boot` and check `menu_*` in the contact sheet.
 
