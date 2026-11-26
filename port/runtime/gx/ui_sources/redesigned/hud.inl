@@ -251,8 +251,8 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   port_t.tracking = 0.03f * port_t.em;
   Type name_t = theme::role(f, Role::Title, pu, 24.0f);
   name_t.tracking = 0.04f * name_t.em;
-  const char* plabel = theme::port_label(port, false);
-  const float port_w = theme::text_width(port_t.font, port_t.px, plabel, TextOpts{}) + 24.0f * pu + port_t.tracking;
+  const char* plabel = theme::port_label(port, cpu);
+  const float port_w = theme::text_width(port_t.font, port_t.px, plabel, TextOpts{}) + 24.0f * pu;
   char fitted[44];
   TextOpts name_o;
   const float name_px = theme::fit_text(name_t, name, name_o, 200.0f * pu, fitted, sizeof fitted);
@@ -282,7 +282,7 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   }
   const float tag_cap = theme::cap_height(port_t.font, port_t.px);
   const float tag_base = std::round(G.bottom - (tag_h - tag_cap) * 0.5f - 1.0f * pu);
-  theme::draw_text(dl, port_t, ImVec2(port_x + 12.0f * pu, tag_base), tok::void_(alpha), cpu ? "CPU" : plabel,
+  theme::draw_text(dl, port_t, ImVec2(port_x + 12.0f * pu, tag_base), tok::void_(alpha), plabel,
                    TextOpts{}, M, nullptr, true, false);
   const float name_cap = theme::cap_height(name_fit.font, name_fit.px);
   const float name_base = std::round(G.bottom - 3.0f * pu - (tag_h - 3.0f * pu - name_cap) * 0.5f);
@@ -319,6 +319,8 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
     const bool respawning = hp.is_ko_respawning != 0 && !eliminated;
     const int shown = respawning ? 0 : std::max(0, (int)hp.damage);
     DigitLayout d = layout_digits(f, pu * ds, shown, x_in, G.dir);
+    // Every digit's ink is queued from the first frame, so a value never shows without its shadow.
+    theme::ink_prewarm(d.digits.font, d.digits.px, "0123456789", 6.0f * pu * ds);
     dig_x0 = d.x0;
     dig_x1 = d.x0 + d.width;
     float dalpha = alpha * (respawning ? 0.28f : 1.0f);
@@ -567,7 +569,11 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
     if (!hp.tag_visible || !std::isfinite(hp.tag_x) || !std::isfinite(hp.tag_y)) continue;
     float nx = 0.5f, ny = 0.5f;
     map_screen_coord(hp.tag_x, hp.tag_y, ws, nx, ny);
-    const ImVec2 tip_pt(g.pic_min.x + nx * g.W, g.pic_min.y + ny * g.H);
+    ImVec2 tip_pt(g.pic_min.x + nx * g.W, g.pic_min.y + ny * g.H);
+    // A fighter at the frame's edge keeps a whole chip: the tag stays inside the safe frame.
+    const float edge = 20.0f * u;
+    tip_pt.x = std::clamp(tip_pt.x, g.safe_x0 + edge, g.safe_x1 - edge);
+    tip_pt.y = std::clamp(tip_pt.y, g.pic_min.y + 50.0f * u, g.pic_max.y);
     char fitted[44];
     const float px = theme::fit_text(t, label, TextOpts{}, 220.0f * u, fitted, sizeof fitted);
     Type tf = t;
@@ -575,7 +581,8 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
     const float tw = theme::text_width(tf.font, tf.px, fitted, TextOpts{});
     const float w = tw + 20.0f * u, h = 28.0f * u;
     const float pt_h = 9.0f * u, pt_w = 7.0f * u;
-    const ImVec2 b1(std::round(tip_pt.x - w * 0.5f), std::round(tip_pt.y - pt_h - h));
+    const float bx = std::clamp(std::round(tip_pt.x - w * 0.5f), std::round(g.safe_x0 + 6.0f * u), std::round(g.safe_x1 - 6.0f * u - w));
+    const ImVec2 b1(bx, std::round(tip_pt.y - pt_h - h));
     const ImVec2 b2(b1.x + w, b1.y + h);
     // Ring, pointer, chip.
     const ImVec2 tri_ring[3] = {ImVec2(tip_pt.x - pt_w - ring, b2.y), ImVec2(tip_pt.x + pt_w + ring, b2.y), ImVec2(tip_pt.x, tip_pt.y + ring * 1.4f)};

@@ -89,13 +89,15 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, const PauseState& st, co
   float slide = 0.0f, content_a = vis;
   if (!leaving) {
     const mo::Entrance e = mo::enter(st.age, mo::kBase, mo::kSnap);
-    slide = -760.0f * u * e.travel;
+    slide = -(g.is_narrow ? 800.0f : 760.0f) * u * e.travel;
     content_a = e.alpha;
   } else if (!mo::off() && mo::full()) {
-    slide = -760.0f * u * mo::exit(mo::clamp01(st.out_age / kLeave));
+    slide = -(g.is_narrow ? 800.0f : 760.0f) * u * mo::exit(mo::clamp01(st.out_age / kLeave));
   }
   const float top = g.pic_min.y - 40.0f * u, bot = g.pic_max.y + 40.0f * u;
-  const float bx0 = g.pic_min.x - 140.0f * u + slide, bx1 = bx0 + 760.0f * u;
+  // 4:3: 40u wider, so its leaning edge clears the centred timer.
+  const float blade_w = (g.is_narrow ? 800.0f : 760.0f) * u;
+  const float bx0 = g.pic_min.x - 140.0f * u + slide, bx1 = bx0 + blade_w;
   const Affine B = Affine::shear_about(bot);
   if (back) {
     theme::rect_m(dl, B, ImVec2(bx1 + 14.0f * u, top), ImVec2(bx1 + 26.0f * u, bot), tok::void_(0.5f * vis));
