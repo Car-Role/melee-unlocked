@@ -37,7 +37,7 @@ Why it is right for this game:
 |---|---|---|
 | Match HUD | No panels in the playfield. Digits, stocks, one name tag per player. Nothing moves unless something happened. | Hit reaction on the digits; stock break. |
 | Match intro | Gone within 500 ms of GO. | GO! at 400u in signal yellow. |
-| Pause | One blade, four rows, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
+| Pause | One blade, one command sheet, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
 | Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral; READY TO FIGHT band. |
 | Stage select | Legal stages first, one line of facts. | Blueprint schematic of the hovered stage, drawn on. |
 | Menus | One list, one highlight object, one description. | The signal plate; the next-screen wireframe. |
@@ -100,6 +100,8 @@ Player voices (bright for marks and text, deep for the far end of a field gradie
 | CPU | `#9BA3BD` | `#4A5068` |
 
 Text on any bright port colour is `void`. Port colour is never the only cue: the port label (P1 to P4, CPU) is always printed.
+
+The CPU gray is for a slot with nobody in it yet: the character-select door of a CPU. **In a match a CPU keeps the colour of its port (or its team)**; only its label changes to "CPU". Four CPUs must never look alike (revised in review round 1).
 
 Semantic: `ok #2EE6A6` (connected, locked in, positive delta) · `warn #FF9F1C` (unstable, low time) · `danger #FF3D57` (error, destructive, struck, blast zone) · `frost #5CE1FF` (frozen stage, neutral information).
 
@@ -205,7 +207,7 @@ Controller prompts are original vector shapes: A (`ok` circle, 28u), B (`danger`
 Portraits, stock icons and stage previews come from the player's disc and are small.
 
 - Character portraits are shown at no more than 2x native in an unslanted clip with a slanted mask, over a port-colour field, under the halftone. The character's **name** is the hero, set in `display-m` or larger.
-- Stock icons are drawn at integer multiples when possible (34u at 1080p), with a 3u `void` ring.
+- Stock icons are 34u, each on a hard `void` disc that shows 3u around the art, with a (3, 3) `void` 55% hard shadow. Sampling: at an integer ratio of the native size use nearest; otherwise scale up with nearest to the next integer multiple and then down with bilinear (sharp-bilinear). Never plain bilinear up, never uneven nearest pixels.
 - Stage previews used full-bleed are deliberately upscaled with bilinear filtering and graded with the two scrim gradients; treat them as atmosphere, not as pictures.
 - With no disc, draw the neutral stand-ins used in the style frames (bust silhouette, ringed disc, platform bar). Never an empty box.
 - HD texture packs, when present, replace the disc art through the existing path and need no layout change.
@@ -460,9 +462,9 @@ These are drawn natively today by `mu_ranked_setup.c`, `mu_ranked_reveal.c`, `mu
 Frames: `mockups/hud.html#ready`, `#go`, `#intro`. Driven by `match_banner` and `match_banner_frame`; timings below are in game frames at 60 Hz. Hidden entirely when `MU_RUI_HUD_PREF_NO_GO_TEXT` is set.
 
 - **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands.
-- **GO!**: `display-xxl` 400u, `signal`, 22u `void` outline, (14, 14) shadow. Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
-- **GAME!**: same construction in `paper`, with a 12u underline in the winner's port colour when the winner can be read from the snapshot. Holds as long as the game holds.
-- **TIME!**: as GAME!, with the timer digits beneath at 96u.
+- **GO!**: `display-xxl` 400u, `signal`, 14u `void` outline, (14, 14) shadow. The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). Both scale with the type (4:3: 320u type, 11u outline, (11, 11) shadow). Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
+- **GAME!**: same construction in `paper`, with a 12u underline in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, 16u below the baseline, as wide as the word. Holds as long as the game holds.
+- **TIME!**: as GAME!, without an underline and with nothing beneath it. (Round 1 removed the 96u timer digits: at TIME! they can only read 00:00.00, and the timer at the top already says so.)
 - **SUDDEN DEATH**: the READY band in `danger` with hatch end-caps; text `paper`.
 - **COMPLETE / FAILURE** (1-P): the READY band with `ok` or `danger` end-caps.
 - Final five seconds: the timer does its per-second tick (6.10); no giant numerals over the playfield.
@@ -482,7 +484,7 @@ Frames: `mockups/hud.html`, `#bright`, `#four bright`.
 
 1. Stock row, 40u high: disc stock icons at 34u, 8u gaps, 3u `void` ring. Aligned to the plate's inner edge. More than five stocks: one icon, "x" and the count in `title` 28u, outlined.
 2. Damage, `damage` role: BC 800 140u, 0.47em cells, percent sign at 66u, fill from the ramp, 6u `void` outline, (6, 6) shadow.
-3. Tag, 34u high, 10u below: a port-colour segment with the port label in BC 800 24u `void`, joined to an `ink-900` 94% segment with the name in BC 700 24u `paper` and a 3u port-colour bottom edge. Port segment on the outer side. CPU: the segment is `cpu` gray and reads "CPU"; the name reads "LV 9".
+3. Tag, 34u high, 10u below: a port-colour segment with the port label in BC 800 24u `void`, joined to an `ink-900` 94% segment with the name in BC 700 24u `paper` and a 3u port-colour bottom edge. The whole tag (both segments and the last-stock cap) carries a 3u hard `void` outline, like every other mark over the game. **The port segment sits at the plate's anchor edge**: the inner edge in the console (P1 reads `NAME | P1`, P2 reads `P2 | NAME`, so the two port chips face each other across the centre and never move when a name changes length), the left edge in columns. CPU: the segment keeps the port colour (team colour in teams) and reads "CPU"; the name reads "LV 9".
 
 No panel, card or scrim sits behind a plate.
 
@@ -494,20 +496,20 @@ No panel, card or scrim sits behind a plate.
 - The digits flash to `paper` for 80 ms.
 - The digit group scales from 1.16 to 1 over 140 ms (`snap`), anchored at its baseline on the plate's inner edge.
 - It shakes horizontally with a fixed pattern (-8, +6, -4, +2 u at 60 Hz steps), amplitude multiplied by `clamp(delta / 12, 0.5, 2)`, finished within 180 ms. The pattern is fixed, not random, so replays and captures match.
-- A delta chip appears above the outer end of the digits: `paper` blade, `void` text, BC 800 30u, "+14". It enters with `punch` (100 ms), accumulates while hits keep arriving within one second of each other, and leaves 700 ms after the last hit (160 ms, `exit`). It can be turned off.
+- A delta chip sits in the notch above the percent sign (the percent sign is 66u against 140u digits, which leaves the notch): `paper` blade with a 3u `void` outline and a (3, 3) `void` shadow, `void` text, BC 800 30u, "+14". Its left edge lines up with the left edge of the percent sign, its bottom edge is 8u above the top of the percent sign, and it grows away from the digits. All of this is in plate space, so it shears and scales with the plate. It never covers a digit or a stock icon. It enters with `punch` (100 ms), accumulates while hits keep arriving within one second of each other, and leaves 700 ms after the last hit (160 ms, `exit`). It can be turned off.
 - While `hitstun` is set the digits hold a 1u vertical offset. Nothing else.
 
 When damage falls (healing, respawn) the value just changes.
 
 **Stock loss.** The lost icon splits along the slant; its halves drift 14u apart and fade over 320 ms. Remaining icons close the gap with `spring-ui`. A port-colour slash crosses the plate once (200 ms). The digits switch to "0%" at 28% opacity while `is_ko_respawning`, and return to full opacity on the frame the fighter is live.
 
-**Last stock.** A 44u hatched end-cap in the port colour joins the tag. Static. The first time it applies, "LAST STOCK" appears above the plate in `label-l`, outlined, for 600 ms.
+**Last stock.** A 44u hatched end-cap in the port colour joins the tag at the end away from the port segment: 5u `void` stripes on an 11u pitch, closed by a solid 5u port-colour band at its far end, inside the tag's 3u `void` outline so it reads as one block on any stage. Static. The first time it applies, "LAST STOCK" appears above the plate in `label-l`, outlined, for 600 ms.
 
-**Eliminated.** The plate drops to 28% and its stock row empties. In teams it stays in place.
+**Eliminated.** The whole plate (digits, tag and outline together) drops to 28% and its stock row empties. In teams it stays in place.
 
 **Nana.** With `MU_RUI_HUD_PREF_NANA_PERCENT` and `nana_damage >= 0`, a second value in BC 800 56u sits beside the tag on the outer side, labelled "NANA" in `label`, same ramp and outline.
 
-**Over-fighter tags.** A slanted port-colour chip, BC 800 22u `void`, 3u `void` ring, 7u pointer beneath, positioned from `tag_x`, `tag_y`. Shows the nickname when the preference is on, otherwise the port label. Hidden when `tag_visible` is 0.
+**Over-fighter tags.** A slanted port-colour chip, BC 800 22u `void`, 3u `void` ring, 7u pointer beneath, positioned from `tag_x`, `tag_y`. Shows the nickname when the preference is on, otherwise the port label. A CPU's chip is in its port colour and reads "CPU"; when two or more CPUs are in the match it reads "CP1" to "CP4". Hidden when `tag_visible` is 0.
 
 **Off-screen pointers.** From `offscreen_edge`: a 34u port-colour chevron on that edge at the published position, with the port label inside. No bubble.
 
@@ -527,16 +529,26 @@ When damage falls (healing, respawn) the value just changes.
 
 Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_pause_hud_hidden`.
 
-- Scrim: `void` 58%, in over `fast`. The HUD is drawn above the scrim at full strength, frozen.
+**Melee's pause is not a menu.** There is no cursor: START continues, L R A START ends the match, the stick moves the camera, Z hides the HUD or retries. Round 1 showed that a highlighted row over three rows that cannot be reached is a lie, so the pause is a **command sheet**: every row is an action with its own buttons printed beside it. Nothing on it looks selectable.
+
+- Scrim: `void` 58%, in over `fast`. The HUD and the timer are drawn above the scrim and above the blade at full strength, frozen.
 - Viewfinder: four 64u corner brackets, 4u `paper`, inset 44u, scaling from 1.05 to 1 with `snap` over `base`. Top right: two pause bars and `mono-l` "PAUSED · FRAME n". This is the signature; it says what Melee's pause is, a camera.
-- Blade: from the left edge, 760u wide at its base, `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`).
-- On the blade from (110, 150): the pauser's chip and "NAME PAUSED" in `label-l`; "PAUSED" in `display-xl` 150u; then four rows of 84u (index in `mono`, name in BC 700 56u `mist`): Continue, Restart, Camera, Quit Match, following `match_pause_cursor`.
-- Selected row: a plate in the pauser's port colour with a (8, 8) deep-colour shadow, text `void` at 68u, the confirming prompt at the right. Quit Match is `danger` when not selected.
-- Legend at the blade's foot in `label`: L R A START end match; Z hold to hide HUD (or "Z Retry" when `match_pause_z_is_retry`); C rotate camera.
-- Camera selected and confirmed: the blade slides out; brackets and the legend stay.
-- Training pause (`match_is_training_pause`): the same blade, wider (900u), with the training options as rows that carry values in the 6.3 slider style.
+- Blade: from the left edge, 760u wide at mid-height (about 665u at the bottom edge, 855u at the top), `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`).
+- On the blade from (110, 150): the pauser's chip and "NAME PAUSED" in `label-l`; "PAUSED" in `display-xl` 150u.
+- Rows of 84u from y 362. Each row is an action name at x 110 and its buttons right-aligned at x 630. There are no index numbers. Only rows the game allows are drawn; the rest are left out and the rows below move up.
+  1. **Continue**: the primary action. A plate in the pauser's port colour with a (8, 8) deep-colour shadow, name in BC 800 68u `void`, the START capsule at the right in `void`. The plate never moves.
+  2. **Camera** (pause flag 4): BC 700 56u `mist`; the C glyph and "ROTATE" in `label`.
+  3. **Hide HUD** (pause flag 2), or **Retry** when `match_pause_z_is_retry`: BC 700 56u `mist`; the Z glyph, with "HOLD" in `label` for Hide HUD.
+  4. **Quit match** (pause flag 1): BC 700 56u `danger`; the L R A START glyphs.
+- There is no separate legend: the rows are the legend.
+- If a build ever publishes a real pause cursor (`match_pause_has_cursor`), the plate follows it with `spring-ui` and the selected row takes the plate's style on frame 0. Without that flag the plate stays on Continue.
+- While the camera is being moved (stick or C-stick held), the blade slides out (`base` x 0.6, `exit`) and returns 400 ms after the stick is released; brackets and the readout stay. This needs the stick state in the snapshot; until it is published the blade stays.
+- Training pause (`match_is_training_pause`): the same blade, wider (900u), with the training options as rows that carry values in the 6.3 slider style. This one is a real menu and has a cursor.
 - No pauser known (`match_pauser < 0`): the edge and plate are `paper`.
 - Unpause: everything leaves in 100 ms; the game is live on frame 0.
+- **HUD and blade.** With three-digit damage, with columns and with four players, a plate can sit on the blade. That is allowed: plates always draw above the blade, and nothing on the blade may be placed in the HUD band (below y 820u).
+
+4:3: the frame is 1440u wide, the console sits at its centre and the timer starts at x 622, so the blade narrows to **400u at the bottom edge** (590u at the top). Its edge then passes left of the timer and left of a two-digit console plate, and the fighters at the centre of the frozen frame stay visible. Content starts at x 60 and everything on the blade scales by 0.8 (PAUSED 120u, rows 68u, names 46u and 56u, glyphs 0.85). The buttons of a row are right-aligned 40u inside the blade's edge at that row; a name shrinks to fit before it comes within 24u of its buttons.
 
 ### 6.12 Results
 
