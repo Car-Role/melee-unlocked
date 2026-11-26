@@ -35,10 +35,13 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   const bool training_pause = snap.match_is_training_pause != 0;
   const bool z_hidden = snap.match_paused != 0 && snap.match_pause_hud_hidden != 0;
   const bool paused = snap.match_paused != 0;
-  const bool pause_owned = paused && pause_on && !training_pause && !z_hidden;
+  // The Training pause is drawn by us once the game publishes its rows (snapshot v4); the game
+  // then hides its own menu (gm_1884.c). Without the rows it stays the game's own screen.
+  const bool training_sheet = training_pause && pause_on && snap.snapshot_version >= 4 && snap.training_row_count > 0;
+  const bool pause_owned = (paused && pause_on && !training_pause && !z_hidden) || training_sheet;
 
   // Pause freezes the HUD: its own clocks stop with the game.
-  const float hud_dt = paused ? 0.0f : dt;
+  const float hud_dt = (paused || training_pause) ? 0.0f : dt;
   for (int i = 0; i < 4; ++i) {
     if (snap.hud_players[i].present) hud::update_plate(st.hud.plate[i], snap.hud_players[i], snap.match_is_stock != 0, hud_dt);
     else st.hud.plate[i] = hud::PlateState{};
@@ -47,17 +50,18 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   pause::update(st.pause, snap, pause_owned, dt);
 
   // Holding Z in pause hides everything; the training pause menu is the game's own screen.
-  if (z_hidden || training_pause) return;
+  if (z_hidden || (training_pause && !training_sheet)) return;
 
+  const bool frozen = paused || training_pause;
   pause::draw_scrim(dl, st.pause, g);
   pause::draw(dl, fonts, st.pause, g, true);
   if (hud_on) {
-    hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, paused);
-    if (!paused) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor);
+    hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, frozen);
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor);
     hud::draw_plates(dl, fonts, bank, st.hud, snap, online, g, pres, lift_px);
-    if (!paused) banners::draw(dl, fonts, st.banners, snap, g);
+    if (!frozen) banners::draw(dl, fonts, st.banners, snap, g);
   }
-  pause::draw(dl, fonts, st.pause, g, false);
+  pause::draw(dl, fonts, st.pause, g, false, dt);
 }
 
 }  // namespace gx::redesigned::match
