@@ -258,7 +258,7 @@ MuRedesignedUiSnapshot make_v2_snap(uint8_t screen) {
 }
 
 void run_abi_and_options_tests() {
-  expect(MU_HOST_API_VERSION == 34u, "MU_HOST_API_VERSION stays 34");
+  expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
   expect(MU_RUI_SNAPSHOT_VERSION == 2u, "MU_RUI_SNAPSHOT_VERSION is 2");
   expect(MU_RUI_CSS_SLOTS == 26, "CSS has 26 slots (2x13)");
   expect(MU_RUI_SSS_PRIMARY_COUNT + MU_RUI_SSS_EXTRA_COUNT == 30, "SSS covers all 30 icons");
@@ -675,7 +675,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     slot_center_world(7, s.css_ports[0].puck_x, s.css_ports[0].puck_y);
     s.css_ports[0].hand_x = s.css_ports[0].puck_x - MU_RUI_CSS_HAND_TO_TIP_X;
     s.css_ports[0].hand_y = s.css_ports[0].puck_y - MU_RUI_CSS_HAND_TO_TIP_Y;
-    std::snprintf(s.css_ports[0].nametag, sizeof s.css_ports[0].nametag, "MANG0");
+    std::snprintf(s.css_ports[0].nametag, sizeof s.css_ports[0].nametag, "ACE");
     // P2 Fox (slot 14 -> icon 10, ckind 2, 4 costumes)
     s.css_ports[1].kind = 0;
     s.css_ports[1].sel_icon = 10;
@@ -703,8 +703,8 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     css_1p.css_ports[0].tag_dropdown_open = 1;
     css_1p.css_ports[0].tag_dropdown_count = 3;
     css_1p.css_ports[0].tag_dropdown_sel = 1;
-    std::snprintf(css_1p.css_ports[0].tag_dropdown_entries[0], 12, "MANG0");
-    std::snprintf(css_1p.css_ports[0].tag_dropdown_entries[1], 12, "ZAIN");
+    std::snprintf(css_1p.css_ports[0].tag_dropdown_entries[0], 12, "ACE");
+    std::snprintf(css_1p.css_ports[0].tag_dropdown_entries[1], 12, "BOLT");
     std::snprintf(css_1p.css_ports[0].tag_dropdown_entries[2], 12, "NEW NAME");
     expect(measure_snapshot_vertices(css_1p) > 0, "CSS 1P layout with nametag dropdown renders cleanly");
 
@@ -760,7 +760,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     s.timer_seconds = 475;
     s.timer_centiseconds = 68;
     s.hud_players[0] = make_hp(0, 0, -1, 4, 0, -1, 0, 0, 1, 236.0f, 250.0f, 1, "");
-    s.hud_players[1] = make_hp(2, 0, -1, 4, 57, -1, 1, 0, 1, 616.0f, 224.0f, 0, "MANG0",
+    s.hud_players[1] = make_hp(2, 0, -1, 4, 57, -1, 1, 0, 1, 616.0f, 224.0f, 0, "ACE",
                                MU_RUI_EDGE_RIGHT, 616.0f, 224.0f);
     reset_match_anim();
     render_scene("match_hud_2p", "06_match_hud_2p.png", 1280, 720, [&](ImDrawList* dl, float w, float h) {
@@ -807,7 +807,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     s.hud_pref_flags = MU_RUI_HUD_PREF_NANA_PERCENT | MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
     s.hud_players[0] = make_hp(19, 0, 0, 2, 64, -1, 0, 0, 1, 0, "PLUP");     // Sheik portrait check!
     s.hud_players[1] = make_hp(14, 0, 0, 3, 18, 47, 0, 0, 1, 0, "WOBBLES");  // Ice Climbers + Nana pill
-    s.hud_players[2] = make_hp(9, 1, 1, 1, 168, -1, 1, 0, 1, 0, "ZAIN");     // Critical 160%+ ruby glow
+    s.hud_players[2] = make_hp(9, 1, 1, 1, 168, -1, 1, 0, 1, 0, "BOLT");     // Critical 160%+ ruby glow
     s.hud_players[3] = make_hp(15, 2, 1, 0, 0, -1, 0, 1, 0, 1, "");          // KO'd -> % hidden cleanly
     reset_match_anim();
     render_scene("match_hud_4p_banner", "07_match_hud_4p_banner.png", 1280, 720, [&](ImDrawList* dl, float w, float h) {

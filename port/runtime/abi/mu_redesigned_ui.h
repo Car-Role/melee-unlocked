@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-/* Snapshot schema version (keep MU_HOST_API_VERSION at 34). */
+/* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
 #define MU_RUI_SNAPSHOT_VERSION 2u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */

@@ -152,7 +152,7 @@ int mu_ko_explosions_hidden(void);
 int mu_hud_emblems_hidden(void);
 /* "Damage percents: Hidden" (hud_scales bit 16): no percents or emblems drawn (shim/mu_hud_scale.c). */
 int mu_hud_percents_hidden(void);
-/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 34). Display only. */
+/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 35). Display only. */
 typedef struct MuRuiOnlineMenuInfo {
     int row_count;
     int connected;
@@ -356,6 +356,32 @@ void mu_te_debug_menu_save(void);
 unsigned int mu_game_options2(void);
 int mu_te2(unsigned int feature);   /* a second-word 20XX TE feature is in effect */
 int mu_option2_offline(unsigned int bit);   /* a plain second-word option is in effect (offline, no TE master) */
+/* shim/mu_controls.c: tap jump off and tilt stick (port/runtime/abi/mu_controls.h). The host's per-slot
+ * bits are taken once as each match starts (gm/gmvs.c); mu_control says whether this fighter plays
+ * with that bit this match (a person's fighter only). */
+#include "mu_controls.h"
+struct Fighter;
+void mu_controls_match_start(void);
+int mu_control(const struct Fighter* fp, unsigned int bit);
+/* 20XX Melee 1.03 by Hax$ and Altimor, its netplay ruleset (shim/mu_20xx103.c); on per match (mu_controls.c). */
+int mu_20xx103_on(void);
+void mu_20xx_input(struct Fighter* fp);
+void mu_20xx_record_pad(struct Fighter* fp);
+void mu_20xx_proc_update(struct Fighter* fp);
+void mu_20xx_damage_hitlag(struct Fighter* fp);
+void mu_20xx_guard_sdi(struct Fighter* fp);
+void mu_20xx_guard_800939B4_after(struct Fighter* fp);
+int mu_20xx_escape_blocked(struct Fighter* fp);
+int mu_20xx_squatrv_blocked(struct Fighter* fp);
+void mu_20xx_fall_enter(struct Fighter* fp);
+int mu_20xx_damagefall_wiggle(struct HSD_GObj* gobj);
+void mu_20xx_turn(struct Fighter* fp);
+void mu_20xx_nana_buffer(struct Fighter* popo, struct Fighter* nana);
+int mu_20xx_ground_accel(struct Fighter* fp, float accel_max, float target_max);
+void mu_controls_pad(struct Fighter* fp);       /* Fighter_procInput: Start + D-pad toggles */
+int mu_controls_pause_combo(int pad);           /* gmvs.c: that Start is a toggle, not a pause */
+int mu_controls_lcancel_off(int slot);          /* the host's automatic L-cancel, turned off mid-match */
+void mu_controls_hud_init(void);                /* ifStatus_802F665C: the toggle's line */
 /* "Freeze Pokemon Stadium (offline only)" (Game tab, Stages): Slippi's Frozen Pokemon
  * Stadium, offline. Never in playback: there the replay's own isFrozenPS counts. */
 int mu_stadium_frozen_option(void);
@@ -1001,9 +1027,19 @@ int mu_lobby_watch_pads(struct PADStatus* status);   /* PADRead: a guest on the 
 void mu_lobby_watch_stage(void);
 int mu_lobby_partner_source(void); /* physical controller for the owned local partner, else -1 */
 /* Doubles: the partner door's tab, this machine's alone (never on the wire): FIND each home. */
-enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3, MU_LOBBY_WANTS = 4 };
+/* PROAI: the local seat (as P2) played by a Pro AI on this machine (the pro: mu_lobby_partner_pro_*). */
+enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3,
+       MU_LOBBY_WANT_PROAI = 4, MU_LOBBY_WANTS = 5 };
 int mu_lobby_partner_want(void);
 void mu_lobby_set_partner_want(int want);
+/* Doubles, the partner tab on Pro AI: which of the pros (0 to MU_LOBBY_PROS - 1), its fighter, its model and
+ * its name. mu_lobby_partner_pro_model is -1 unless the tab is on Pro AI (what the match asks, mu_online.c). */
+#define MU_LOBBY_PROS 4
+int mu_lobby_partner_pro(void);
+void mu_lobby_set_partner_pro(int index);
+int mu_lobby_partner_pro_char(void);
+int mu_lobby_partner_pro_model(void);
+const char* mu_lobby_partner_pro_name(void);
 void mu_lobby_pads(struct PADStatus* status);   /* PADRead: only this player's pad, on its own seat's door */
 void mu_slippi_css_enter(struct CSSData** css, unsigned char* char_chosen, signed char* ctrl_port,
                          unsigned char* scene_request, signed char* name_entry_port,
