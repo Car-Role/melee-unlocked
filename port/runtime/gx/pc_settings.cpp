@@ -2447,6 +2447,9 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "redesigned_ui_pause") options.redesigned_ui_pause = value != "0";
       else if (key == "redesigned_ui_menus") options.redesigned_ui_menus = value != "0";
       else if (key == "redesigned_ui_select") options.redesigned_ui_select = value != "0";
+      else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 1);
+      else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
+      else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
       continue;
     }
     try {
@@ -3817,16 +3820,19 @@ void settings_context_create(void* window, bool open_at_startup) {
     arena_panel::set_fonts(fonts);
   }
 #endif
-  // Condensed geometric display & body fonts for the optional Redesigned UI refresh.
-  {
+  // The Redesigned UI's bundled faces (Barlow Condensed, Barlow, JetBrains Mono; SIL OFL 1.1, in
+  // ui_sources/redesigned/assets/fonts). Without them, the system's condensed sans stands in.
+  if (!gx::redesigned_ui::load_fonts(io.Fonts, [](const char* file) {
+        return ui_source_asset_path("redesigned", (std::string("fonts/") + file).c_str());
+      })) {
     ImFont* rui_disp = nullptr;
     ImFont* rui_head = nullptr;
     ImFont* rui_body = nullptr;
 #ifdef _WIN32
     if (std::filesystem::exists("C:\\Windows\\Fonts\\bahnschrift.ttf")) {
       rui_disp = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 64.0f);
-      rui_head = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 28.0f);
-      rui_body = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 18.0f);
+      rui_head = rui_disp;
+      rui_body = rui_disp;
     }
 #endif
     if (!rui_disp && std::filesystem::exists(heading_font_path))
@@ -3834,7 +3840,7 @@ void settings_context_create(void* window, bool open_at_startup) {
     if (!rui_disp) rui_disp = g_settings_heading_font ? g_settings_heading_font : g_settings_body_font;
     if (!rui_head) rui_head = g_settings_heading_font ? g_settings_heading_font : rui_disp;
     if (!rui_body) rui_body = g_settings_body_font ? g_settings_body_font : rui_head;
-    gx::redesigned_ui::set_fonts(rui_disp, rui_head, rui_body, rui_disp);
+    gx::redesigned_ui::set_fonts(rui_disp, rui_head, rui_body, rui_body);
   }
   // ImGui's outline version of the old font, for scaled frames (see settings_old_font). Added last,
   // so the fonts above keep their places, and nothing is rasterised from it until it is used.
@@ -5387,6 +5393,9 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nredesigned_ui_pause " << (options.redesigned_ui_pause ? 1 : 0)
        << "\nredesigned_ui_menus " << (options.redesigned_ui_menus ? 1 : 0)
        << "\nredesigned_ui_select " << (options.redesigned_ui_select ? 1 : 0)
+       << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
+       << "\nredesigned_ui_motion " << options.redesigned_ui_motion
+       << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
        << "\nstockhudscale " << options.stock_hud_scale
        << "\ndamagehudscale " << options.damage_hud_scale
        << "\nplayernicknames " << (options.show_player_nicknames ? 1 : 0)
@@ -6739,6 +6748,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     const float gx0 = (screen.x - gw) * 0.5f, gy0 = (screen.y - gh) * 0.5f;
     const uint32_t rui_flags = gx::redesigned_ui::effective_flags(options, clean_replay);
     gx::redesigned_ui::set_flags(rui_flags);
+    gx::redesigned_ui::set_presentation(options.redesigned_ui_hud_layout, options.redesigned_ui_motion,
+                                        options.redesigned_ui_delta_chip);
     gx::redesigned_ui::set_iso_path(host::options.iso);
     // P2-6: report active replay bar intrusion into the game picture so Match HUD lifts cleanly above it.
     float replay_hud_lift = 0.0f;
@@ -9586,6 +9597,20 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         changed |= settings_toggle("Pause Menu", &options.redesigned_ui_pause);
         changed |= settings_toggle("Title & Main Menus", &options.redesigned_ui_menus);
         changed |= settings_toggle("Character & Stage Select", &options.redesigned_ui_select);
+        {
+          const char* layouts[] = {"Centre console", "Classic columns"};
+          if (settings_combo("HUD layout", &options.redesigned_ui_hud_layout, layouts, 2)) changed = true;
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Centre console puts both percents together at the bottom centre in 1v1.\n"
+                              "Classic columns keeps one column per port, as in the original game.");
+          const char* motions[] = {"Full", "Reduced", "Off"};
+          if (settings_combo("Motion", &options.redesigned_ui_motion, motions, 3)) changed = true;
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Reduced: no shake, overshoot or travel; transitions become short fades.\n"
+                              "Off: everything changes instantly.");
+          changed |= settings_toggle("Damage delta chip", &options.redesigned_ui_delta_chip);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows \"+14\" above a player's percent when they take a hit.");
+        }
         ImGui::EndDisabled();
         if (options.overlay_style != 8 && !state.legacy_presentation) {
           if (settings_widgets::Button("Use matching Redesigned settings theme", ImVec2(-1.0f, 30.0f))) {

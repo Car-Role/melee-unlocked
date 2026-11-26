@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -74,8 +75,8 @@ struct AtlasSampler {
       tr = tg = tb = ta = 1.0f;
       return;
     }
-    const float fx = std::clamp(u, 0.0f, 1.0f) * (float)(w - 1);
-    const float fy = std::clamp(v, 0.0f, 1.0f) * (float)(h - 1);
+    const float fx = std::clamp(u * (float)w - 0.5f, 0.0f, (float)(w - 1));
+    const float fy = std::clamp(v * (float)h - 0.5f, 0.0f, (float)(h - 1));
     const int x0 = (int)fx, y0 = (int)fy;
     const int x1 = std::min(x0 + 1, w - 1), y1 = std::min(y0 + 1, h - 1);
     const float dx = fx - (float)x0, dy = fy - (float)y0;
@@ -245,6 +246,49 @@ void draw_simulated_stage_backdrop(ImDrawList* dl, float w, float h) {
   dl->AddCircleFilled(ImVec2(w * 0.61f, h * 0.46f - 28), 22, IM_COL32(88, 152, 240, 220), 24);
 }
 
+// The stand-in game frame of the style frames (docs/redesigned-ui/mockups/_hud.css): not part of the
+// design, it is what the HUD has to survive. Bright = the Dream Land / Fountain extreme.
+void draw_stand_in_game(ImDrawList* dl, float w, float h, bool bright, bool paused) {
+  const float u = h / 1080.0f, x0 = (w - 1920.0f * u) * 0.5f;
+  auto P = [&](float x, float y) { return ImVec2(x0 + x * u, y * u); };
+  auto band = [&](float y0, float y1, ImU32 a, ImU32 b) {
+    dl->AddRectFilledMultiColor(ImVec2(0, y0 * h), ImVec2(w, y1 * h), a, a, b, b);
+  };
+  if (bright) {
+    band(0.0f, 0.5f, IM_COL32(207, 224, 255, 255), IM_COL32(241, 236, 255, 255));
+    band(0.5f, 0.72f, IM_COL32(241, 236, 255, 255), IM_COL32(255, 255, 255, 255));
+    band(0.72f, 1.0f, IM_COL32(255, 255, 255, 255), IM_COL32(232, 246, 255, 255));
+  } else {
+    band(0.0f, 0.55f, IM_COL32(7, 10, 34, 255), IM_COL32(21, 26, 82, 255));
+    band(0.55f, 1.0f, IM_COL32(21, 26, 82, 255), IM_COL32(42, 30, 92, 255));
+    for (int i = 0; i < 120; ++i) {
+      const float sx = std::fmod(20.0f + (float)i * 190.0f + (float)(i / 10) * 37.0f, 1920.0f);
+      const float sy = std::fmod(30.0f + (float)i * 170.0f, 1080.0f);
+      dl->AddRectFilled(P(sx, sy), P(sx + 1.5f, sy + 1.5f), IM_COL32(255, 255, 255, 120));
+    }
+  }
+  const ImU32 plat_top = bright ? IM_COL32(246, 241, 255, 255) : IM_COL32(93, 106, 168, 255);
+  const ImU32 plat_bot = bright ? IM_COL32(207, 198, 238, 255) : IM_COL32(42, 49, 96, 255);
+  const ImU32 plat_edge = bright ? IM_COL32(255, 255, 255, 255) : IM_COL32(170, 182, 255, 255);
+  auto plat = [&](float x, float y, float pw, float ph) {
+    dl->AddRectFilledMultiColor(P(x, y), P(x + pw, y + ph), plat_top, plat_top, plat_bot, plat_bot);
+    dl->AddRectFilled(P(x, y), P(x + pw, y + 6), plat_edge);
+  };
+  plat(420, 700, 1080, 80);
+  plat(560, 540, 240, 18);
+  plat(1120, 540, 240, 18);
+  plat(840, 392, 240, 18);
+  const ImU32 f_top = bright ? IM_COL32(95, 102, 148, 255) : IM_COL32(233, 236, 255, 255);
+  const ImU32 f_bot = bright ? IM_COL32(43, 48, 89, 255) : IM_COL32(141, 149, 196, 255);
+  auto fighter = [&](float x, float y) {
+    dl->AddRectFilledMultiColor(P(x, y + 32), P(x + 64, y + 78), f_top, f_top, f_bot, f_bot);
+    dl->AddCircleFilled(P(x + 32, y + 32), 32 * u, f_top, 32);
+    dl->AddCircleFilled(P(x + 32, y + 78), 32 * u, f_bot, 32);
+  };
+  fighter(paused ? 900 : 700, 592);
+  fighter(1206, 432);
+}
+
 MuRedesignedUiSnapshot make_v2_snap(uint8_t screen) {
   MuRedesignedUiSnapshot s{};
   s.valid = 1;
@@ -259,7 +303,12 @@ MuRedesignedUiSnapshot make_v2_snap(uint8_t screen) {
 
 void run_abi_and_options_tests() {
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
-  expect(MU_RUI_SNAPSHOT_VERSION == 2u, "MU_RUI_SNAPSHOT_VERSION is 2");
+  expect(MU_RUI_SNAPSHOT_VERSION == 3u, "MU_RUI_SNAPSHOT_VERSION is 3 (Main Stage match additions)");
+  static_assert(sizeof(MuRuiHudPlayer) % 4 == 0, "MuRuiHudPlayer stays 4-byte aligned");
+  static_assert(offsetof(MuRedesignedUiSnapshot, match_frame) % 4 == 0, "v3 match_frame is aligned");
+  static_assert(offsetof(MuRedesignedUiSnapshot, match_winner_port) == offsetof(MuRedesignedUiSnapshot, match_frame) + 4,
+                "v3 winner fields follow match_frame");
+  static_assert(sizeof(MuRedesignedUiSnapshot) % 4 == 0, "snapshot size stays 4-byte aligned");
   expect(MU_RUI_CSS_SLOTS == 26, "CSS has 26 slots (2x13)");
   expect(MU_RUI_SSS_PRIMARY_COUNT + MU_RUI_SSS_EXTRA_COUNT == 30, "SSS covers all 30 icons");
 
@@ -344,21 +393,70 @@ void run_abi_and_options_tests() {
   expect(near_f(mu_rui_sss_world_to_ny(MU_RUI_SSS_WORLD_Y_MAX), 0.0f), "SSS world Y max -> 0");
   expect(near_f(mu_rui_sss_world_to_ny(MU_RUI_SSS_WORLD_Y_MIN), 1.0f), "SSS world Y min -> 1");
 
-  // 7. Verify Dave's fiery damage color ramp monotonicity (0% white -> 34% peach -> 57% orange -> 100% crimson -> 160% ruby)
-  auto ch_r = [](ImU32 c) { return (int)((c >> 0) & 0xFFu); };
-  auto ch_g = [](ImU32 c) { return (int)((c >> 8) & 0xFFu); };
-  auto ch_b = [](ImU32 c) { return (int)((c >> 16) & 0xFFu); };
-  const ImU32 d0   = gx::redesigned::theme::damage_color(0.0f);
-  const ImU32 d34  = gx::redesigned::theme::damage_color(34.0f);
-  const ImU32 d57  = gx::redesigned::theme::damage_color(57.0f);
-  const ImU32 d100 = gx::redesigned::theme::damage_color(100.0f);
-  const ImU32 d160 = gx::redesigned::theme::damage_color(160.0f);
-  expect(ch_r(d0) >= 245 && ch_g(d0) >= 245 && ch_b(d0) >= 245, "0% damage is crisp pure white");
-  expect(ch_g(d0) > ch_g(d34) && ch_g(d34) > ch_g(d57) && ch_g(d57) > ch_g(d100) && ch_g(d100) > ch_g(d160),
-         "Damage ramp green channel decreases monotonically 0 -> 34 -> 57 -> 100 -> 160%");
-  expect(ch_b(d0) > ch_b(d34) && ch_b(d34) > ch_b(d57) && ch_b(d57) > ch_b(d100) && ch_b(d100) >= ch_b(d160),
-         "Damage ramp blue channel decreases monotonically 0 -> 160%");
-  expect(ch_r(d160) >= 180 && ch_r(d160) > ch_g(d160) * 6, "160% damage stays deep ruby red");
+  // 7. Main Stage damage ramp (DIRECTION.md 3.1): exact stops, monotonic, never darker than #D61F3A.
+  {
+    namespace th = gx::redesigned::theme;
+    auto ch = [](ImU32 c, int shift) { return (int)((c >> shift) & 0xFFu); };
+    auto is_hex = [&](ImU32 c, uint32_t hex) {
+      return std::abs(ch(c, IM_COL32_R_SHIFT) - (int)((hex >> 16) & 0xFF)) <= 1 &&
+             std::abs(ch(c, IM_COL32_G_SHIFT) - (int)((hex >> 8) & 0xFF)) <= 1 &&
+             std::abs(ch(c, IM_COL32_B_SHIFT) - (int)(hex & 0xFF)) <= 1;
+    };
+    expect(is_hex(th::damage_color(0.0f), 0xF4F6FF), "ramp 0% is paper #F4F6FF");
+    expect(is_hex(th::damage_color(40.0f), 0xFFE08A), "ramp 40% is #FFE08A");
+    expect(is_hex(th::damage_color(80.0f), 0xFF9E4B), "ramp 80% is #FF9E4B");
+    expect(is_hex(th::damage_color(110.0f), 0xFF6B3D), "ramp 110% is #FF6B3D");
+    expect(is_hex(th::damage_color(150.0f), 0xF0283C), "ramp 150% is #F0283C");
+    expect(is_hex(th::damage_color(200.0f), 0xD61F3A), "ramp 200% is #D61F3A");
+    expect(is_hex(th::damage_color(999.0f), 0xD61F3A), "ramp never goes darker than #D61F3A");
+    int prev_g = 256;
+    for (int p = 0; p <= 200; p += 5) {
+      const int gch = ch(th::damage_color((float)p), IM_COL32_G_SHIFT);
+      expect(gch <= prev_g, "ramp green falls monotonically with damage");
+      prev_g = gch;
+    }
+    expect(is_hex(th::stamina_color(150.0f, 150.0f), 0xF4F6FF) && is_hex(th::stamina_color(0.0f, 150.0f), 0xD61F3A),
+           "stamina uses the ramp inverted on remaining HP");
+    // Tokens and port voices (3.1).
+    expect(is_hex(th::tok::signal(), 0xFFD60A) && is_hex(th::tok::void_(), 0x05060F) && is_hex(th::tok::paper(), 0xF4F6FF),
+           "signal, void and paper tokens");
+    expect(is_hex(th::port_bright(0), 0xFF4757) && is_hex(th::port_bright(1), 0x3F8CFF) && is_hex(th::port_bright(2), 0xFFC53D) &&
+           is_hex(th::port_bright(3), 0x35D07F) && is_hex(th::port_bright(0, -1, true), 0x9BA3BD), "port bright voices");
+    expect(is_hex(th::port_deep(0), 0xB3152A) && is_hex(th::port_bright(3, 1), 0x3F8CFF) && is_hex(th::port_bright(1, 2), 0x35D07F),
+           "port deep voice; teams take red/blue/green");
+  }
+
+  // 7b. Motion library (DIRECTION.md 4).
+  {
+    namespace mo = gx::redesigned::motion;
+    mo::set_mode(mo::Mode::Full);
+    expect(near_f(mo::snap(0.0f), 0.0f) && near_f(mo::snap(1.0f), 1.0f), "snap runs 0 to 1");
+    expect(mo::snap(0.25f) > 0.6f, "snap front-loads (an input is answered at once)");
+    expect(mo::exit(0.25f) < 0.15f, "exit back-loads");
+    float peak = 0.0f;
+    for (int i = 0; i <= 100; ++i) peak = std::max(peak, mo::punch((float)i / 100.0f));
+    expect(peak > 1.05f && peak < 1.15f, "punch overshoots by about 10%");
+    expect(near_f(mo::stagger(0), 0.0f) && near_f(mo::stagger(1), 0.024f) && near_f(mo::stagger(9), mo::stagger(5)),
+           "stagger is 24 ms per item, capped at six steps");
+    // Springs integrate on fixed substeps: 60 Hz and 240 Hz land on the same value.
+    mo::Spring a, b;
+    a.snap_to(0.0f); b.snap_to(0.0f);
+    for (int i = 0; i < 12; ++i) a.step(1.0f, 1.0f / 60.0f);
+    for (int i = 0; i < 48; ++i) b.step(1.0f, 1.0f / 240.0f);
+    expect(std::fabs(a.x - b.x) < 1e-3f, "spring-ui is frame-rate independent");
+    mo::Spring c;
+    c.snap_to(0.0f);
+    for (int i = 0; i < 120; ++i) c.step(1.0f, 1.0f / 60.0f);
+    expect(near_f(c.x, 1.0f, 1e-3f), "spring-ui settles");
+    mo::set_mode(mo::Mode::Reduced);
+    peak = 0.0f;
+    for (int i = 0; i <= 100; ++i) peak = std::max(peak, mo::punch((float)i / 100.0f));
+    expect(peak <= 1.0001f, "Reduced motion removes overshoot");
+    expect(mo::enter(0.04f, mo::kBase).travel == 0.0f, "Reduced motion removes travel");
+    mo::set_mode(mo::Mode::Off);
+    expect(mo::enter(0.0f, mo::kBase).alpha == 1.0f, "Motion Off: an entrance is complete on frame 0");
+    mo::set_mode(mo::Mode::Full);
+  }
 
   // 8. Verify settings_theme curated palette names
   expect(std::strcmp(gx::redesigned::settings_theme::palette_name(0), "Tournament Crimson") == 0, "Palette 0 name");
@@ -391,19 +489,19 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
   ImFont* f_disp = nullptr;
   ImFont* f_head = nullptr;
   ImFont* f_body = nullptr;
-#ifdef _WIN32
-  if (std::filesystem::exists("C:\\Windows\\Fonts\\bahnschrift.ttf")) {
-    f_disp = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 64.0f);
-    f_head = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 28.0f);
-    f_body = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\bahnschrift.ttf", 18.0f);
-  }
-#endif
-  if (!f_disp) {
+  // The bundled Main Stage faces, straight from the source tree.
+  const bool bundled = gx::redesigned_ui::load_fonts(io.Fonts, [](const char* file) {
+    return (std::filesystem::path(MU_RUI_FONT_DIR) / file).string();
+  });
+  expect(bundled, "bundled Barlow Condensed / Barlow / JetBrains Mono load from assets/fonts");
+  f_disp = io.Fonts->Fonts.Size > 0 ? io.Fonts->Fonts[0] : nullptr;
+  f_head = f_disp;
+  f_body = io.Fonts->Fonts.Size > 4 ? io.Fonts->Fonts[4] : f_disp;
+  if (!bundled) {
     f_disp = io.Fonts->AddFontDefaultVector();
-    f_head = f_disp;
-    f_body = f_disp;
+    f_head = f_body = f_disp;
+    gx::redesigned_ui::set_fonts(f_disp, f_head, f_body, f_disp);
   }
-  gx::redesigned_ui::set_fonts(f_disp, f_head, f_body, f_disp);
 
   auto ack_textures = [](ImDrawData* dd) {
     if (dd && dd->Textures) {
@@ -555,6 +653,8 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     p_base.match_pauser = 0;
 
     p_base.match_pause_flags = 0;  // Continue + Camera Locked only
+    measure_snapshot_vertices(p_base);   // opens the pause (its entrance starts on this frame)
+    measure_snapshot_vertices(p_base);
     const int vtx_p0 = measure_snapshot_vertices(p_base);
     p_base.match_pause_flags = 4;  // Bit 4: Free Camera unlocked ("FREE CAMERA / STICK")
     const int vtx_p4 = measure_snapshot_vertices(p_base);
@@ -579,6 +679,109 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     const int vtx_go_hidden = measure_snapshot_vertices(go);
     expect(vtx_go_shown > 0, "GO! callout draws when NO_GO_TEXT is off");
     expect(vtx_go_hidden == 0, "P2-6: MU_RUI_HUD_PREF_NO_GO_TEXT suppresses READY/GO! callouts");
+
+    // ---- Main Stage HUD (DIRECTION.md 6.9, 6.10) ----
+    namespace mo = gx::redesigned::motion;
+    auto vertex_bounds = [&](const MuRedesignedUiSnapshot& snap, float dt, float y_min, float y_max, ImVec2* lo, ImVec2* hi) -> int {
+      io.DisplaySize = ImVec2(1920.0f, 1080.0f);
+      io.DeltaTime = 1.0f / 60.0f;
+      ImGui::NewFrame();
+      gx::redesigned_ui::draw_snapshot_for_test(snap, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2(1920.0f, 1080.0f), 1.0f, dt);
+      ImGui::Render();
+      ImDrawData* dd = ImGui::GetDrawData();
+      ack_textures(dd);
+      *lo = ImVec2(1e9f, 1e9f);
+      *hi = ImVec2(-1e9f, -1e9f);
+      int n = 0;
+      for (int li = 0; dd && li < dd->CmdListsCount; ++li) {
+        const ImDrawList* l = dd->CmdLists[li];
+        for (int vi = 0; vi < l->VtxBuffer.Size; ++vi) {
+          const ImVec2 p = l->VtxBuffer[vi].pos;
+          if (p.y < y_min || p.y > y_max || (l->VtxBuffer[vi].col >> 24) == 0) continue;
+          lo->x = std::min(lo->x, p.x); lo->y = std::min(lo->y, p.y);
+          hi->x = std::max(hi->x, p.x); hi->y = std::max(hi->y, p.y);
+          ++n;
+        }
+      }
+      return n;
+    };
+    auto hud_player = [](int stocks, int dmg, const char* name) {
+      MuRuiHudPlayer p{};
+      p.present = 1; p.alive = 1; p.char_kind = 0xFF; p.team = -1; p.stocks = (uint8_t)stocks;
+      p.damage = (int16_t)dmg; p.damage_exact = (float)dmg; p.nana_damage = -1;
+      p.tag_x = p.tag_y = NAN;
+      if (name) std::snprintf(p.name, sizeof p.name, "%s", name);
+      return p;
+    };
+    MuRedesignedUiSnapshot h = make_v2_snap(MU_RUI_SCREEN_MATCH);
+    h.active_flags = MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD;
+    h.match_active = 1;
+    h.match_is_stock = 1;
+    h.hud_players[0] = hud_player(4, 12, "KESTREL");
+    h.hud_players[1] = hud_player(3, 78, "NOVA");
+    ImVec2 lo, hi;
+
+    // Centre console: both plates at the bottom centre, bottom edge 40u above the picture bottom.
+    gx::redesigned_ui::set_presentation(0, 0, true);
+    reset_match_anim();
+    vertex_bounds(h, 1.0f / 60.0f, 700.0f, 1080.0f, &lo, &hi);
+    expect(lo.x > 960.0f - 520.0f && hi.x < 960.0f + 560.0f, "1v1 console sits at the bottom centre");
+    expect(hi.y <= 1080.0f - 40.0f + 8.0f, "plate bottom edge is 40u above the picture bottom");
+
+    // Classic columns: P1's plate starts at x 150 (four columns from 150 + 440k).
+    gx::redesigned_ui::set_presentation(1, 0, true);
+    reset_match_anim();
+    MuRedesignedUiSnapshot p1_only = h;
+    p1_only.hud_players[1].present = 0;
+    p1_only.hud_players[3] = hud_player(2, 40, "ORBIT");
+    vertex_bounds(p1_only, 1.0f / 60.0f, 700.0f, 1080.0f, &lo, &hi);
+    expect(lo.x >= 150.0f - 4.0f && lo.x <= 150.0f + 8.0f, "classic columns: P1's plate starts at x 150");
+    gx::redesigned_ui::set_presentation(0, 0, true);
+
+    // Hit feedback: the chip appears with a hit, and not when it is turned off.
+    reset_match_anim();
+    vertex_bounds(h, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    MuRedesignedUiSnapshot hit = h;
+    hit.frame_counter = 1;
+    hit.hud_players[1].damage = 92;
+    vertex_bounds(hit, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    const int with_chip = vertex_bounds(hit, 0.2f, 0.0f, 1080.0f, &lo, &hi);
+    gx::redesigned_ui::set_presentation(0, 0, false);
+    reset_match_anim();
+    vertex_bounds(h, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    vertex_bounds(hit, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    const int without_chip = vertex_bounds(hit, 0.2f, 0.0f, 1080.0f, &lo, &hi);
+    expect(with_chip > without_chip, "the damage delta chip appears on a hit and can be turned off");
+    gx::redesigned_ui::set_presentation(0, 0, true);
+
+    // Budget (section 5): the 1v1 HUD with the timer stays under 3k vertices.
+    MuRedesignedUiSnapshot budget = h;
+    budget.timer_enabled = 1;
+    budget.timer_seconds = 402;
+    budget.timer_centiseconds = 17;
+    reset_match_anim();
+    vertex_bounds(budget, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    const int hud_vtx = vertex_bounds(budget, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
+    std::printf("redesigned_ui_test: 1v1 HUD vertices %d\n", hud_vtx);
+    expect(hud_vtx > 0 && hud_vtx < 3000, "1v1 HUD stays under 3k vertices");
+
+    // GO!: 1.7x on frame 0, 1x by frame 7, gone by frame 30; Motion Off draws it at rest at once.
+    MuRedesignedUiSnapshot gos = make_v2_snap(MU_RUI_SCREEN_MATCH);
+    gos.active_flags = MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD;
+    gos.match_active = 1;
+    gos.match_banner = MU_RUI_BANNER_GO;
+    auto go_width = [&](int frame) {
+      gos.match_banner_frame = (uint8_t)frame;
+      ImVec2 a, b;
+      return vertex_bounds(gos, 1.0f / 60.0f, 0.0f, 1080.0f, &a, &b) > 0 ? (b.x - a.x) : 0.0f;
+    };
+    const float go0 = go_width(0), go7 = go_width(7), go30 = go_width(30);
+    expect(go0 > go7 * 1.5f, "GO! lands at 1.7x and settles to 1x by frame 7");
+    expect(go30 == 0.0f, "GO! is never on screen past frame 30");
+    mo::set_mode(mo::Mode::Off);
+    expect(std::fabs(go_width(0) - go7) < 2.0f, "Motion Off: GO! is at rest on frame 0");
+    mo::set_mode(mo::Mode::Full);
+    reset_match_anim();
   }
 
   // ---- Headless Preview Renders (All v2 Rich Fixtures) ----
@@ -738,110 +941,97 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     });
   }
 
-  // 6. Match HUD 2P (Dave's centered inner Slots 1 & 2, quiet outer hairlines, 0% / 57%, off-screen edge tag)
+  // 6-9. Main Stage match surfaces at 1920x1080 and 1440x1080 over the stand-in game frames of the
+  // style frames (bright and dark): HUD 1v1, HUD 4P teams, READY, GO!, GAME!, pause, last stock.
   {
-    auto make_hp = [](uint8_t ckind, uint8_t costume, int8_t team, uint8_t stocks, int16_t dmg,
-                      int16_t nana, uint8_t hitstun, uint8_t is_cpu, uint8_t alive,
-                      float tx, float ty, uint8_t tvis, const char* name,
-                      uint8_t edge = MU_RUI_EDGE_NONE, float ox = 0.0f, float oy = 0.0f) {
+    auto hp = [](int ckind, int stocks, int dmg, const char* name, int8_t team = -1, uint8_t cpu = 0) {
       MuRuiHudPlayer p{};
-      p.present = 1; p.is_cpu = is_cpu; p.alive = alive; p.hitstun = hitstun;
-      p.char_kind = ckind; p.costume = costume; p.team = team; p.stocks = stocks;
-      p.damage = dmg; p.nana_damage = nana; p.damage_exact = (float)dmg;
-      p.tag_x = tx; p.tag_y = ty; p.tag_visible = tvis;
-      p.offscreen_edge = edge; p.offscreen_x = ox; p.offscreen_y = oy;
-      if (name && *name) std::snprintf(p.name, sizeof p.name, "%s", name);
+      p.present = 1; p.alive = 1; p.char_kind = (uint8_t)ckind; p.team = team; p.stocks = (uint8_t)stocks;
+      p.damage = (int16_t)dmg; p.damage_exact = (float)dmg; p.nana_damage = -1; p.is_cpu = cpu;
+      p.cpu_level = cpu ? 9 : 0;
+      p.tag_x = p.tag_y = NAN;
+      if (name) std::snprintf(p.name, sizeof p.name, "%s", name);
       return p;
     };
-    MuRedesignedUiSnapshot s = make_v2_snap(MU_RUI_SCREEN_MATCH);
-    s.match_active = 1;
-    s.match_is_stock = 1;
-    s.timer_enabled = 1;
-    s.timer_seconds = 475;
-    s.timer_centiseconds = 68;
-    s.hud_players[0] = make_hp(0, 0, -1, 4, 0, -1, 0, 0, 1, 236.0f, 250.0f, 1, "");
-    s.hud_players[1] = make_hp(2, 0, -1, 4, 57, -1, 1, 0, 1, 616.0f, 224.0f, 0, "ACE",
-                               MU_RUI_EDGE_RIGHT, 616.0f, 224.0f);
-    reset_match_anim();
-    render_scene("match_hud_2p", "06_match_hud_2p.png", 1280, 720, [&](ImDrawList* dl, float w, float h) {
-      draw_simulated_stage_backdrop(dl, w, h);
-      gx::redesigned_ui::draw_snapshot_for_test(s, dl, ImVec2(0, 0), ImVec2(w, h), 5.0f, 1.0f / 60.0f);
-    });
+    MuRedesignedUiSnapshot one = make_v2_snap(MU_RUI_SCREEN_MATCH);
+    one.match_active = 1;
+    one.match_is_stock = 1;
+    one.timer_enabled = 1;
+    one.timer_seconds = 402;
+    one.timer_centiseconds = 17;
+    one.match_frame = 24102;
+    one.match_winner_port = -1;
+    one.match_winner_team = -1;
+    one.hud_pref_flags = MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
+    one.hud_players[0] = hp(2, 4, 12, "KESTREL");
+    one.hud_players[1] = hp(20, 3, 78, "NOVA");
+    one.hud_players[0].tag_visible = 1; one.hud_players[0].tag_x = 0.3833f * 640.0f; one.hud_players[0].tag_y = 0.535f * 480.0f;
+    one.hud_players[1].tag_visible = 1; one.hud_players[1].tag_x = 0.6458f * 640.0f; one.hud_players[1].tag_y = 0.385f * 480.0f;
 
-    // Exercise replay bar clearance + odometer damage roll + stock loss burst + KO % hide
-    gx::redesigned_ui::set_replay_bar_height(72.0f);
-    s.is_replay = 1;
-    s.frame_counter = 2;
-    s.hud_players[1].damage = 84;
-    s.hud_players[1].damage_exact = 84.0f;
-    s.hud_players[1].stocks = 3;
-    expect(measure_snapshot_vertices(s, 5.05f, 0.05f) > 0, "HUD odometer roll, stock burst, and replay lift render cleanly");
-    s.hud_players[1].is_ko_respawning = 1;
-    expect(measure_snapshot_vertices(s, 5.20f, 1.0f) > 0, "HUD KO respawning % hide renders cleanly");
-    gx::redesigned_ui::set_replay_bar_height(0.0f);
-    reset_match_anim();
-  }
+    MuRedesignedUiSnapshot four = one;
+    four.match_is_teams = 1;
+    four.hud_pref_flags = 0;
+    four.hud_players[0] = hp(2, 2, 97, "KESTREL", 0);
+    four.hud_players[1] = hp(20, 1, 143, "VANTA", 0);
+    four.hud_players[2] = hp(9, 3, 0, "NOVA", 1);
+    four.hud_players[2].is_ko_respawning = 1;
+    four.hud_players[3] = hp(15, 2, 38, nullptr, 1, 1);
 
-  // 7. Match HUD 4P Teams + Ice Climbers Nana + KO Respawning + Urgent <10s Timer + GAME! Callout
-  {
-    auto make_hp = [](uint8_t ckind, uint8_t costume, int8_t team, uint8_t stocks, int16_t dmg,
-                      int16_t nana, uint8_t hitstun, uint8_t is_cpu, uint8_t alive,
-                      uint8_t ko_respawn, const char* name) {
-      MuRuiHudPlayer p{};
-      p.present = 1; p.is_cpu = is_cpu; p.alive = alive; p.hitstun = hitstun;
-      p.char_kind = ckind; p.costume = costume; p.team = team; p.stocks = stocks;
-      p.damage = dmg; p.nana_damage = nana; p.damage_exact = (float)dmg;
-      p.is_ko_respawning = ko_respawn;
-      if (name && *name) std::snprintf(p.name, sizeof p.name, "%s", name);
-      return p;
-    };
-    MuRedesignedUiSnapshot s = make_v2_snap(MU_RUI_SCREEN_MATCH);
-    s.match_active = 1;
-    s.match_is_stock = 1;
-    s.match_is_teams = 1;
-    s.timer_enabled = 1;
-    s.timer_seconds = 7;
-    s.timer_centiseconds = 45;
-    s.match_banner = MU_RUI_BANNER_GAME;
-    s.match_banner_frame = 12;
-    s.hud_pref_flags = MU_RUI_HUD_PREF_NANA_PERCENT | MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
-    s.hud_players[0] = make_hp(19, 0, 0, 2, 64, -1, 0, 0, 1, 0, "PLUP");     // Sheik portrait check!
-    s.hud_players[1] = make_hp(14, 0, 0, 3, 18, 47, 0, 0, 1, 0, "WOBBLES");  // Ice Climbers + Nana pill
-    s.hud_players[2] = make_hp(9, 1, 1, 1, 168, -1, 1, 0, 1, 0, "BOLT");     // Critical 160%+ ruby glow
-    s.hud_players[3] = make_hp(15, 2, 1, 0, 0, -1, 0, 1, 0, 1, "");          // KO'd -> % hidden cleanly
-    reset_match_anim();
-    render_scene("match_hud_4p_banner", "07_match_hud_4p_banner.png", 1280, 720, [&](ImDrawList* dl, float w, float h) {
-      draw_simulated_stage_backdrop(dl, w, h);
-      gx::redesigned_ui::draw_snapshot_for_test(s, dl, ImVec2(0, 0), ImVec2(w, h), 6.0f, 1.0f / 60.0f);
-    });
-    reset_match_anim();
-  }
+    struct Shot { const char* png; MuRedesignedUiSnapshot snap; bool bright; int warm; };
+    std::vector<Shot> shots;
+    shots.push_back({"06_hud_1v1_dark", one, false, 3});
+    shots.push_back({"06_hud_1v1_bright", one, true, 3});
+    shots.push_back({"07_hud_4p_teams_bright", four, true, 3});
+    shots.push_back({"07_hud_4p_teams_dark", four, false, 3});
+    MuRedesignedUiSnapshot ready = one;
+    ready.match_banner = MU_RUI_BANNER_READY;
+    ready.match_banner_frame = 40;
+    shots.push_back({"08_banner_ready", ready, false, 3});
+    MuRedesignedUiSnapshot go = one;
+    go.match_banner = MU_RUI_BANNER_GO;
+    go.match_banner_frame = 12;
+    shots.push_back({"08_banner_go", go, false, 3});
+    MuRedesignedUiSnapshot game = one;
+    game.match_banner = MU_RUI_BANNER_GAME;
+    game.match_banner_frame = 20;
+    game.match_winner_port = 0;
+    game.hud_players[1].stocks = 0;
+    game.hud_players[1].alive = 0;
+    shots.push_back({"08_banner_game", game, true, 3});
+    MuRedesignedUiSnapshot pz = one;
+    pz.match_paused = 1;
+    pz.match_pauser = 0;
+    pz.match_pause_flags = 7;
+    shots.push_back({"09_pause", pz, false, 30});
+    MuRedesignedUiSnapshot last = one;
+    last.hud_players[1].stocks = 1;
+    last.hud_players[1].damage = 131;
+    last.timer_seconds = 7;
+    last.timer_centiseconds = 45;
+    shots.push_back({"09_hud_last_stock_low_time", last, true, 3});
 
-  // 8. Centered Twin-Rail Pause Overlay (flag = 7 -> LRAS + Z + Free Camera bit 4)
-  {
-    auto make_hp = [](uint8_t ckind, uint8_t stocks, int16_t dmg) {
-      MuRuiHudPlayer p{};
-      p.present = 1; p.alive = 1; p.char_kind = ckind; p.team = -1;
-      p.stocks = stocks; p.damage = dmg; p.nana_damage = -1; p.damage_exact = (float)dmg;
-      return p;
-    };
-    MuRedesignedUiSnapshot s = make_v2_snap(MU_RUI_SCREEN_MATCH);
-    s.match_active = 1;
-    s.match_is_stock = 1;
-    s.timer_enabled = 1;
-    s.timer_seconds = 315;
-    s.timer_centiseconds = 50;
-    s.match_paused = 1;
-    s.match_pauser = 0;
-    s.match_pause_flags = 7;  // LRAS (1) | Z Hide HUD (2) | Free Camera (4)
-    s.match_is_training_pause = 0;
-    s.match_pause_hud_hidden = 0;
-    s.hud_players[0] = make_hp(0, 4, 42);
-    s.hud_players[1] = make_hp(2, 3, 98);
-    render_scene("pause", "08_pause.png", 1280, 720, [&](ImDrawList* dl, float w, float h) {
-      draw_simulated_stage_backdrop(dl, w, h);
-      gx::redesigned_ui::draw_snapshot_for_test(s, dl, ImVec2(0, 0), ImVec2(w, h), 7.0f, 1.0f);
-    });
+    for (int pass = 0; pass < 2; ++pass) {
+      const int w = pass == 0 ? 1920 : 1440, h = 1080;
+      for (Shot& sh : shots) {
+        reset_match_anim();
+        char name[96];
+        std::snprintf(name, sizeof name, "%s_%s.png", sh.png, pass == 0 ? "1080" : "1440");
+        for (int i = 0; i + 1 < sh.warm; ++i) {
+          io.DisplaySize = ImVec2((float)w, (float)h);
+          io.DeltaTime = 1.0f / 60.0f;
+          ImGui::NewFrame();
+          gx::redesigned_ui::draw_snapshot_for_test(sh.snap, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2((float)w, (float)h),
+                                                    6.0f, 1.0f / 60.0f);
+          ImGui::Render();
+          ack_textures(ImGui::GetDrawData());
+        }
+        render_scene(name, out_dir.empty() ? nullptr : name, w, h, [&](ImDrawList* dl, float cw, float ch) {
+          draw_stand_in_game(dl, cw, ch, sh.bright, sh.snap.match_paused != 0);
+          gx::redesigned_ui::draw_snapshot_for_test(sh.snap, dl, ImVec2(0, 0), ImVec2(cw, ch), 6.0f, 1.0f / 60.0f);
+        });
+      }
+    }
+    reset_match_anim();
   }
 
   // 9. F1 Settings "Redesigned" Style Gallery Preview Card (320x240)

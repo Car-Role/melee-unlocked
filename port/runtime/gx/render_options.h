@@ -108,6 +108,9 @@ struct RenderOptions {
   bool redesigned_ui_pause = true;
   bool redesigned_ui_menus = true;
   bool redesigned_ui_select = true;
+  int redesigned_ui_hud_layout = 0;   // 0: centre console (1v1), 1: classic columns
+  int redesigned_ui_motion = 0;       // 0: full, 1: reduced, 2: off
+  bool redesigned_ui_delta_chip = true;
   int settings_transparency = 0;  // percent of the settings layer's alpha removed, 0..65
   int stock_hud_scale = 100;       // percent of the original stock HUD root scale
   int damage_hud_scale = 100;      // percent of the original damage HUD root scale

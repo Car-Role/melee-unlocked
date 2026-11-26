@@ -1,0 +1,468 @@
+// Ink glyph cache and halftone tile for the "Main Stage" Redesigned UI.
+//
+// Over-game type is legible because of its ink: a void outline outside every glyph and a hard
+// shadow of that outlined shape (DIRECTION.md 3.5). Drawing the outline as twelve offset copies is
+// cheap, but a translucent shadow built the same way stacks its own alpha and turns soft. So each
+// (face, size, outline, glyph) is dilated once on the CPU: the glyph's coverage from the font
+// atlas, a Euclidean distance transform, and a hard antialiased edge at the outline radius. The
+// result lives in a small RGBA page texture; the outline and the shadow are then one quad each per
+// glyph, with exact alpha. Until a glyph's entry is ready (work is metered per frame) the outline
+// falls back to offset copies and the shadow waits.
+// Original clean-room code. SPDX-License-Identifier: GPL-2.0-or-later
+#pragma once
+
+#include <deque>
+
+namespace gx::redesigned::theme {
+namespace ink_detail {
+
+struct Entry {
+  bool ready = false;
+  bool failed = false;
+  int page = -1;
+  int x = 0, y = 0, w = 0, h = 0;   // pixels in the page
+  int pad = 0;                      // pixels of padding around the glyph bitmap
+  int src_w = 0, src_h = 0;         // glyph bitmap size
+};
+
+struct Job {
+  uint64_t key = 0;
+  std::vector<uint8_t> alpha;   // glyph coverage
+  int w = 0, h = 0;
+  int pad = 0;
+  float radius = 0.0f;
+};
+
+// Squared Euclidean distance transform of one row/column (Felzenszwalb & Huttenlocher).
+inline void edt_1d(const float* f, int n, float* d, int* v, float* z) {
+  int k = 0;
+  v[0] = 0;
+  z[0] = -1e20f;
+  z[1] = 1e20f;
+  for (int q = 1; q < n; ++q) {
+    float s;
+    for (;;) {
+      const int p = v[k];
+      s = ((f[q] + (float)q * q) - (f[p] + (float)p * p)) / (2.0f * (float)(q - p));
+      if (s <= z[k] && k > 0) { --k; continue; }
+      if (s <= z[k]) { k = -1; }
+      break;
+    }
+    ++k;
+    v[k] = q;
+    z[k] = s;
+    z[k + 1] = 1e20f;
+  }
+  k = 0;
+  for (int q = 0; q < n; ++q) {
+    while (z[k + 1] < (float)q) ++k;
+    const float dq = (float)(q - v[k]);
+    d[q] = dq * dq + f[v[k]];
+  }
+}
+
+// Builds the dilated RGBA bitmap (white, alpha = outline coverage) for a job.
+inline std::vector<uint8_t> dilate(const Job& j) {
+  const int W = j.w + 2 * j.pad, H = j.h + 2 * j.pad;
+  std::vector<float> grid((size_t)W * H, 1e20f);
+  for (int y = 0; y < j.h; ++y)
+    for (int x = 0; x < j.w; ++x)
+      if (j.alpha[(size_t)y * j.w + x] >= 128) grid[(size_t)(y + j.pad) * W + (x + j.pad)] = 0.0f;
+  const int n = std::max(W, H);
+  std::vector<float> f(n), d(n), z(n + 1);
+  std::vector<int> v(n);
+  for (int x = 0; x < W; ++x) {   // columns
+    for (int y = 0; y < H; ++y) f[y] = grid[(size_t)y * W + x];
+    edt_1d(f.data(), H, d.data(), v.data(), z.data());
+    for (int y = 0; y < H; ++y) grid[(size_t)y * W + x] = d[y];
+  }
+  for (int y = 0; y < H; ++y) {   // rows
+    float* row = &grid[(size_t)y * W];
+    std::copy(row, row + W, f.begin());
+    edt_1d(f.data(), W, d.data(), v.data(), z.data());
+    std::copy(d.begin(), d.begin() + W, row);
+  }
+  std::vector<uint8_t> out((size_t)W * H * 4);
+  for (int y = 0; y < H; ++y) {
+    for (int x = 0; x < W; ++x) {
+      const float dist = std::sqrt(grid[(size_t)y * W + x]);
+      float a = std::clamp(j.radius + 0.5f - dist, 0.0f, 1.0f);
+      const int sx = x - j.pad, sy = y - j.pad;
+      if (sx >= 0 && sy >= 0 && sx < j.w && sy < j.h) a = std::max(a, j.alpha[(size_t)sy * j.w + sx] / 255.0f);
+      uint8_t* px = &out[((size_t)y * W + x) * 4];
+      px[0] = px[1] = px[2] = 255;
+      px[3] = (uint8_t)std::lround(a * 255.0f);
+    }
+  }
+  return out;
+}
+
+class InkCache {
+ public:
+  static constexpr int kPage = 1024;
+  static constexpr int kMaxPages = 8;
+
+  // Once per frame before drawing (keeps the page textures registered and does metered work).
+  void begin_frame(bool synchronous) {
+    for (auto& p : pages_) {
+      if (!p.tex) continue;
+      gx::keep_user_texture(p.tex.get(), registered_in_);
+      if (p.tex->Status == ImTextureStatus_OK && p.tex->Updates.Size > 0) {
+        p.tex->Updates.resize(0);
+        p.tex->UpdateRect.x = p.tex->UpdateRect.y = (unsigned short)~0;
+        p.tex->UpdateRect.w = p.tex->UpdateRect.h = 0;
+      }
+    }
+    // Metered: about 300k distance-transform pixels a frame (always at least one glyph), all of it
+    // when deterministic captures ask for synchronous work.
+    long long budget = synchronous ? (1LL << 40) : 300000LL;
+    while (!jobs_.empty() && (budget > 0)) {
+      Job j = std::move(jobs_.front());
+      jobs_.pop_front();
+      budget -= (long long)(j.w + 2 * j.pad) * (j.h + 2 * j.pad);
+      finish(j);
+    }
+  }
+
+  // The entry for a glyph, queuing its dilation on first use. Null while the font has no bitmap
+  // for it (or the bitmap is not 1:1 with the glyph quad).
+  const Entry* get(ImFont* font, float px, unsigned int cp, float radius) {
+    if (!font || radius <= 0.0f) return nullptr;
+    const uint64_t key = make_key(font, px, cp, radius);
+    auto it = entries_.find(key);
+    if (it != entries_.end()) return it->second.failed ? nullptr : &it->second;
+    Entry& e = entries_[key];
+    Job j;
+    if (!extract(font, px, cp, radius, &j)) { e.failed = true; return nullptr; }
+    j.key = key;
+    e.pad = j.pad;
+    e.src_w = j.w;
+    e.src_h = j.h;
+    jobs_.push_back(std::move(j));
+    return &e;
+  }
+
+  ImTextureData* page_texture(int page) const {
+    return (page >= 0 && page < (int)pages_.size()) ? pages_[(size_t)page].tex.get() : nullptr;
+  }
+
+  void reset(bool context_teardown) {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (auto& p : pages_) {
+      if (!p.tex) continue;
+      if (now && now->UserTextures.contains(p.tex.get())) {
+        if (context_teardown) {
+          ImGui::UnregisterUserTexture(p.tex.get());
+        } else {
+          p.tex->WantDestroyNextFrame = true;
+          p.tex->SetStatus(ImTextureStatus_WantDestroy);
+          p.tex->UnusedFrames = 1;
+          retired_.push_back(std::move(p.tex));
+          continue;
+        }
+      }
+    }
+    pages_.clear();
+    entries_.clear();
+    jobs_.clear();
+  }
+
+  // Lets the backend free retired pages once it has seen them as WantDestroy.
+  void pump_retired() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (size_t i = retired_.size(); i > 0; --i) {
+      auto& t = retired_[i - 1];
+      if (!now || !now->UserTextures.contains(t.get()) || t->Status == ImTextureStatus_Destroyed) {
+        if (now && now->UserTextures.contains(t.get())) ImGui::UnregisterUserTexture(t.get());
+        retired_.erase(retired_.begin() + (ptrdiff_t)(i - 1));
+        continue;
+      }
+      t->UnusedFrames++;
+    }
+  }
+
+  size_t pending() const { return jobs_.size(); }
+
+ private:
+  struct Page {
+    std::unique_ptr<ImTextureData> tex;
+    int shelf_x = 0, shelf_y = 0, shelf_h = 0;
+    bool dedicated = false;
+  };
+
+  static uint64_t make_key(ImFont* font, float px, unsigned int cp, float radius) {
+    const uint64_t f = (uint64_t)(uintptr_t)font;
+    const uint64_t p = (uint64_t)std::lround(px * 4.0f) & 0xFFFFu;
+    const uint64_t r = (uint64_t)std::lround(radius * 4.0f) & 0xFFFu;
+    return (f * 0x9E3779B97F4A7C15ull) ^ (p << 44) ^ (r << 32) ^ (uint64_t)(cp & 0x1FFFFFu);
+  }
+
+  static bool extract(ImFont* font, float px, unsigned int cp, float radius, Job* j) {
+    ImFontBaked* b = font->GetFontBaked(px);
+    ImFontGlyph* g = b ? b->FindGlyphNoFallback((ImWchar)cp) : nullptr;
+    ImFontAtlas* atlas = font->OwnerAtlas;
+    if (!g || !g->Visible || g->PackId < 0 || !atlas || !atlas->TexData || !atlas->TexData->Pixels) return false;
+    ImFontAtlasRect r;
+    if (!atlas->GetCustomRect(g->PackId, &r) || r.w == 0 || r.h == 0) return false;
+    if (std::fabs((float)r.w - (g->X1 - g->X0)) > 1.01f || std::fabs((float)r.h - (g->Y1 - g->Y0)) > 1.01f) return false;
+    ImTextureData* tex = atlas->TexData;
+    j->w = r.w;
+    j->h = r.h;
+    j->radius = radius;
+    j->pad = (int)std::ceil(radius) + 2;
+    j->alpha.resize((size_t)r.w * r.h);
+    const int bpp = tex->BytesPerPixel;
+    for (int y = 0; y < r.h; ++y) {
+      const unsigned char* src = (const unsigned char*)tex->GetPixelsAt(r.x, r.y + y);
+      for (int x = 0; x < r.w; ++x) j->alpha[(size_t)y * r.w + x] = bpp == 4 ? src[x * 4 + 3] : src[x];
+    }
+    return true;
+  }
+
+  void finish(const Job& j) {
+    auto it = entries_.find(j.key);
+    if (it == entries_.end()) return;
+    Entry& e = it->second;
+    const int W = j.w + 2 * j.pad, H = j.h + 2 * j.pad;
+    int page = -1, x = 0, y = 0;
+    if (!allocate(W, H, &page, &x, &y)) {
+      // Out of room: start over next frame rather than grow without bound.
+      e.failed = true;
+      want_reset_ = true;
+      return;
+    }
+    const std::vector<uint8_t> rgba = dilate(j);
+    ImTextureData* tex = pages_[(size_t)page].tex.get();
+    for (int row = 0; row < H; ++row)
+      std::memcpy(tex->GetPixelsAt(x, y + row), &rgba[(size_t)row * W * 4], (size_t)W * 4);
+    if (tex->Status == ImTextureStatus_OK || tex->Status == ImTextureStatus_WantUpdates)
+      ImTextureDataQueueUpload(tex, x, y, W, H);
+    e.page = page;
+    e.x = x;
+    e.y = y;
+    e.w = W;
+    e.h = H;
+    e.ready = true;
+  }
+
+  bool allocate(int w, int h, int* page, int* x, int* y) {
+    if (w > kPage || h > kPage) {
+      if ((int)pages_.size() >= kMaxPages) return false;
+      Page p;
+      p.dedicated = true;
+      p.tex = std::make_unique<ImTextureData>();
+      p.tex->Create(ImTextureFormat_RGBA32, w, h);
+      p.tex->UseColors = false;
+      gx::keep_user_texture(p.tex.get(), registered_in_);
+      pages_.push_back(std::move(p));
+      *page = (int)pages_.size() - 1;
+      *x = *y = 0;
+      return true;
+    }
+    for (size_t i = 0; i < pages_.size(); ++i) {
+      Page& p = pages_[i];
+      if (p.dedicated) continue;
+      if (p.shelf_x + w > kPage) { p.shelf_y += p.shelf_h + 1; p.shelf_x = 0; p.shelf_h = 0; }
+      if (p.shelf_y + h <= kPage) {
+        *page = (int)i; *x = p.shelf_x; *y = p.shelf_y;
+        p.shelf_x += w + 1;
+        p.shelf_h = std::max(p.shelf_h, h);
+        return true;
+      }
+    }
+    if ((int)pages_.size() >= kMaxPages) return false;
+    Page p;
+    p.tex = std::make_unique<ImTextureData>();
+    p.tex->Create(ImTextureFormat_RGBA32, kPage, kPage);
+    p.tex->UseColors = false;
+    gx::keep_user_texture(p.tex.get(), registered_in_);
+    p.shelf_x = w + 1;
+    p.shelf_h = h;
+    pages_.push_back(std::move(p));
+    *page = (int)pages_.size() - 1;
+    *x = *y = 0;
+    return true;
+  }
+
+ public:
+  bool want_reset_ = false;
+
+ private:
+  std::unordered_map<uint64_t, Entry> entries_;
+  std::vector<Page> pages_;
+  std::deque<Job> jobs_;
+  std::vector<std::unique_ptr<ImTextureData>> retired_;
+  ImGuiContext* registered_in_ = nullptr;
+};
+
+inline InkCache& cache() {
+  static InkCache c;
+  return c;
+}
+
+// Halftone dot tile (3.6): 8 x 8 dots at a whole-pixel pitch. One tile per pitch in use (the pitch
+// only changes with the picture height), kept until the overlay is torn down.
+class HalftoneTile {
+ public:
+  ImTextureData* get(int pitch) {
+    pitch = std::clamp(pitch, 4, 64);
+    for (auto& t : tiles_) {
+      if (t.pitch == pitch) { gx::keep_user_texture(t.tex.get(), registered_in_); return t.tex.get(); }
+    }
+    if (tiles_.size() >= 4) return nullptr;
+    Tile t;
+    t.pitch = pitch;
+    const int n = pitch * 8;
+    t.tex = std::make_unique<ImTextureData>();
+    t.tex->Create(ImTextureFormat_RGBA32, n, n);
+    const float r = 0.28f * pitch;
+    for (int y = 0; y < n; ++y) {
+      for (int x = 0; x < n; ++x) {
+        const float cx = (float)(x % pitch) + 0.5f - pitch * 0.5f, cy = (float)(y % pitch) + 0.5f - pitch * 0.5f;
+        const float a = std::clamp(r + 0.5f - std::sqrt(cx * cx + cy * cy), 0.0f, 1.0f);
+        unsigned char* px = (unsigned char*)t.tex->GetPixelsAt(x, y);
+        px[0] = px[1] = px[2] = 255;
+        px[3] = (unsigned char)std::lround(a * 255.0f);
+      }
+    }
+    gx::keep_user_texture(t.tex.get(), registered_in_);
+    tiles_.push_back(std::move(t));
+    return tiles_.back().tex.get();
+  }
+  void reset() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (auto& t : tiles_)
+      if (now && t.tex && now->UserTextures.contains(t.tex.get())) ImGui::UnregisterUserTexture(t.tex.get());
+    tiles_.clear();
+  }
+
+ private:
+  struct Tile { int pitch = 0; std::unique_ptr<ImTextureData> tex; };
+  std::vector<Tile> tiles_;
+  ImGuiContext* registered_in_ = nullptr;
+};
+
+inline HalftoneTile& halftone_tile() {
+  static HalftoneTile t;
+  return t;
+}
+
+}  // namespace ink_detail
+
+// Call once per frame before any ink is drawn.
+inline void ink_begin_frame(bool synchronous) {
+  auto& c = ink_detail::cache();
+  if (c.want_reset_) { c.want_reset_ = false; c.reset(false); }
+  c.pump_retired();
+  c.begin_frame(synchronous);
+}
+inline void ink_reset(bool context_teardown) {
+  ink_detail::cache().reset(context_teardown);
+  if (context_teardown) ink_detail::halftone_tile().reset();
+}
+// Queues the ink for every glyph of `text` without drawing (e.g. GO! while READY is up).
+inline void ink_prewarm(ImFont* font, float px, const char* text, float radius) {
+  if (!text || !font) return;
+  const char* end = text + std::strlen(text);
+  for (const char* p = text; p < end;) {
+    unsigned int c;
+    p = next_codepoint(p, end, &c);
+    if (!c) break;
+    ink_detail::cache().get(font, px, c, radius);
+  }
+}
+inline size_t ink_pending() { return ink_detail::cache().pending(); }
+
+inline void emit_ink(ImDrawList* dl, ImFont* font, float px, const std::vector<GlyphQuad>& quads, const Ink& ink,
+                     const Affine& m, float alpha) {
+  if (quads.empty() || alpha <= 0.0f) return;
+  font = pick_font(font);
+  auto& cache = ink_detail::cache();
+  const bool has_shadow = alpha_of(ink.shadow_col) > 0.0f && (ink.shadow.x != 0.0f || ink.shadow.y != 0.0f);
+  if (ink.outline <= 0.0f) {
+    // No outline: the shadow is a plain offset copy of the glyphs.
+    if (has_shadow)
+      emit_glyphs(dl, font, quads, mul_alpha(ink.shadow_col, alpha), m.after(Affine::translate(ink.shadow.x, ink.shadow.y)));
+    return;
+  }
+  thread_local std::vector<const ink_detail::Entry*> entries;
+  entries.assign(quads.size(), nullptr);
+  bool all_ready = true;
+  for (size_t i = 0; i < quads.size(); ++i) {
+    const ink_detail::Entry* e = cache.get(font, px, quads[i].cp, ink.outline);
+    entries[i] = (e && e->ready) ? e : nullptr;
+    if (!entries[i]) all_ready = false;
+  }
+  auto emit_layer = [&](ImU32 col, ImVec2 off) {
+    // Ready glyphs, grouped per page so each page is one draw command.
+    for (int page = 0;; ++page) {
+      ImTextureData* tex = cache.page_texture(page);
+      if (!tex) break;
+      int count = 0;
+      for (size_t i = 0; i < quads.size(); ++i) if (entries[i] && entries[i]->page == page) ++count;
+      if (!count) continue;
+      dl->PushTexture(tex->GetTexRef());
+      dl->PrimReserve(count * 6, count * 4);
+      const float iw = 1.0f / (float)tex->Width, ih = 1.0f / (float)tex->Height;
+      for (size_t i = 0; i < quads.size(); ++i) {
+        const ink_detail::Entry* e = entries[i];
+        if (!e || e->page != page) continue;
+        const ImVec2 a(quads[i].p0.x - e->pad + off.x, quads[i].p0.y - e->pad + off.y);
+        const ImVec2 c(a.x + e->w, a.y + e->h);
+        const ImVec2 uv0(e->x * iw, e->y * ih), uv1((e->x + e->w) * iw, (e->y + e->h) * ih);
+        dl->PrimQuadUV(m(a), m(ImVec2(c.x, a.y)), m(c), m(ImVec2(a.x, c.y)),
+                       uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y), col);
+      }
+      dl->PopTexture();
+    }
+  };
+  if (has_shadow && all_ready) emit_layer(mul_alpha(ink.shadow_col, alpha), ink.shadow);
+  emit_layer(mul_alpha(ink.outline_col, alpha), ImVec2(0.0f, 0.0f));
+  if (!all_ready) {
+    // Twelve offset copies on a circle stand in for the glyphs whose entry is still queued.
+    thread_local std::vector<GlyphQuad> pending;
+    pending.clear();
+    for (size_t i = 0; i < quads.size(); ++i) if (!entries[i]) pending.push_back(quads[i]);
+    const ImU32 col = mul_alpha(ink.outline_col, alpha);
+    for (int k = 0; k < 12; ++k) {
+      const float th = (float)k * (3.14159265f / 6.0f);
+      emit_glyphs(dl, font, pending, col, m.after(Affine::translate(std::cos(th) * ink.outline, std::sin(th) * ink.outline)));
+    }
+  }
+}
+
+inline void halftone(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float u, float alpha, bool fade) {
+  if (alpha <= 0.0f || p1.x <= p0.x || p1.y <= p0.y) return;
+  const int pitch = std::max(4, (int)std::lround(10.0f * u));
+  ImTextureData* tex = ink_detail::halftone_tile().get(pitch);
+  if (!tex) return;
+  const float tile = (float)tex->Width;
+  const int nx = (int)std::ceil((p1.x - p0.x) / tile), ny = (int)std::ceil((p1.y - p0.y) / tile);
+  dl->PushTexture(tex->GetTexRef());
+  dl->PrimReserve(nx * ny * 6, nx * ny * 4);
+  auto col_at = [&](ImVec2 p) {
+    float a = alpha;
+    if (fade) {
+      const float t = ((p.x - p0.x) / (p1.x - p0.x) + (p.y - p0.y) / (p1.y - p0.y)) * 0.5f;
+      a *= std::clamp(1.0f - t, 0.0f, 1.0f);
+    }
+    return tok::void_(a);
+  };
+  for (int j = 0; j < ny; ++j) {
+    for (int i = 0; i < nx; ++i) {
+      const ImVec2 a(p0.x + i * tile, p0.y + j * tile);
+      const ImVec2 c(std::min(p1.x, a.x + tile), std::min(p1.y, a.y + tile));
+      const ImVec2 uv1((c.x - a.x) / tile, (c.y - a.y) / tile);
+      const ImDrawIdx idx = (ImDrawIdx)dl->_VtxCurrentIdx;
+      dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 1)); dl->PrimWriteIdx((ImDrawIdx)(idx + 2));
+      dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 2)); dl->PrimWriteIdx((ImDrawIdx)(idx + 3));
+      dl->PrimWriteVtx(a, ImVec2(0, 0), col_at(a));
+      dl->PrimWriteVtx(ImVec2(c.x, a.y), ImVec2(uv1.x, 0), col_at(ImVec2(c.x, a.y)));
+      dl->PrimWriteVtx(c, uv1, col_at(c));
+      dl->PrimWriteVtx(ImVec2(a.x, c.y), ImVec2(0, uv1.y), col_at(ImVec2(a.x, c.y)));
+    }
+  }
+  dl->PopTexture();
+}
+
+}  // namespace gx::redesigned::theme

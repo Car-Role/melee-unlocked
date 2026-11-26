@@ -59,8 +59,17 @@ float widescreen_factor();
 uint8_t previous_screen();
 float screen_transition_t();
 
-// Supplies condensed display/heading/body/mono fonts created by the settings ImGui context.
+// Loads the bundled Main Stage faces (Barlow Condensed, Barlow, JetBrains Mono; SIL OFL 1.1) into
+// `atlas`. `resolve` maps a file name such as "Barlow-Medium.ttf" to its path. Returns false when
+// a required face is missing (call set_fonts() with fallbacks then).
+bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* file)>& resolve);
+
+// Fallback faces when the bundled fonts are missing: every role maps onto these four.
 void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono);
+
+// Presentation settings from F1 Settings > Customize > Redesigned UI: HUD layout (0 centre console,
+// 1 classic columns), Motion (0 full, 1 reduced, 2 off), and the damage delta chip.
+void set_presentation(int hud_layout, int motion_mode, bool delta_chip);
 
 // Draws the active Redesigned UI layer into the background ImGui draw list inside
 // [picture_min, picture_max]. Safe to call every frame (no-op when disabled or inactive).

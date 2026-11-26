@@ -26,9 +26,16 @@ thumbnails are decoded at runtime from that disc image (`MnSlChr.usd`,
 disc image (or in headless tests), crisp geometric vector emblems are rendered
 instead.
 
-Typography uses the host's installed condensed sans-serif font (`Bahnschrift`
-on Windows, or `SourceSans3` under SIL OFL already included in
-`ui_sources/gd_melee/assets/kit/` on Linux/macOS/fallback).
+Typography uses three bundled SIL OFL 1.1 families in `assets/fonts/` (Barlow Condensed, Barlow,
+JetBrains Mono; licence texts beside them and in `docs/licenses/`, see
+`docs/third-party-ui-attribution.md`). Without them the host's condensed sans stands in
+(`Bahnschrift` on Windows, else the Source Sans 3 already in `ui_sources/gd_melee/assets/kit/`).
+
+The current direction is "Main Stage" (`docs/redesigned-ui/DIRECTION.md`). Files: `theme.h`
+(tokens, units, type roles, text engine, primitives), `motion.h` (curves, springs, Motion setting),
+`ink.inl` (outline/shadow glyph cache, halftone tile), `hud.inl`, `banners.inl`, `pause.inl`,
+`match.inl` (the match screen), `menus.inl` and `legacy_theme.inl` (the select and menu screens,
+redrawn in phases P2 and P3), `tables.inl`, `assets.inl`, `settings_theme.inl`.
 
 ## Removal boundary
 

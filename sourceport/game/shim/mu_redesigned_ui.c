@@ -794,6 +794,9 @@ void mu_rui_publish_frame(void)
         snap.timer_hidden = (uint8_t) ((ifTime_IsTimerHidden() || ifAll_IsHUDHidden()) ? 1 : 0);
         snap.timer_seconds = gm_8016AEEC();
         snap.timer_centiseconds = gm_8016AF0C();
+        snap.match_frame = vs != NULL ? vs->state.frame_count : 0;
+        snap.match_winner_port = -1;
+        snap.match_winner_team = -1;
 
         /* P0-4 & P1-8: Strictly separate Training Pause Menu (DbPauseFlag(2)) from VS/1P/Online
          * Pause (DbPauseFlag(1) or online client pause), and publish exact pause flags & Z state. */
@@ -842,6 +845,7 @@ void mu_rui_publish_frame(void)
 
             hp->present = (uint8_t) (present ? 1 : 0);
             hp->is_cpu = (uint8_t) (slot_type == Gm_PKind_Cpu ? 1 : 0);
+            hp->cpu_level = (uint8_t) (hp->is_cpu && present ? Player_GetCpuLevel(slot) : 0);
             hp->char_kind = 0xFF;
             hp->team = -1;
             hp->nana_damage = -1;
@@ -923,6 +927,25 @@ void mu_rui_publish_frame(void)
                     hp->offscreen_x = ox;
                     hp->offscreen_y = oy;
                 }
+            }
+        }
+        /* GAME banner: the winner is readable when exactly one port (or one team) still has stocks. */
+        if (snap.match_banner == MU_RUI_BANNER_GAME && snap.match_is_stock) {
+            int standing = 0, last_port = -1, team_mask = 0, team = -1;
+            for (slot = 0; slot < 4; ++slot) {
+                const MuRuiHudPlayer* hp = &snap.hud_players[slot];
+                if (!hp->present || hp->stocks == 0) continue;
+                ++standing;
+                last_port = slot;
+                if (hp->team >= 0 && hp->team < 8) {
+                    team_mask |= 1 << hp->team;
+                    team = hp->team;
+                }
+            }
+            if (snap.match_is_teams) {
+                if (team_mask != 0 && (team_mask & (team_mask - 1)) == 0) snap.match_winner_team = (int8_t) team;
+            } else if (standing == 1) {
+                snap.match_winner_port = (int8_t) last_port;
             }
         }
     } else if ((scene_kind == GS_CSS && g_rui.css_frame != 0) || g_rui.css_frame == g_rui.frame_counter) {

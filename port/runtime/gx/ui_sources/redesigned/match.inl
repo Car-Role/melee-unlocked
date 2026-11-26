@@ -1,0 +1,63 @@
+// The match screen of the "Main Stage" Redesigned UI: HUD, banners and pause, in draw order.
+// Original clean-room code. SPDX-License-Identifier: GPL-2.0-or-later
+
+namespace gx::redesigned::match {
+
+struct MatchState {
+  hud::HudState hud;
+  banners::BannerState banners;
+  pause::PauseState pause;
+  uint32_t last_frame_counter = 0;
+  bool active = false;
+};
+
+inline void reset(MatchState& s) {
+  hud::reset(s.hud);
+  banners::reset(s.banners);
+  pause::reset(s.pause);
+  s.last_frame_counter = 0;
+  s.active = false;
+}
+
+inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAssetBank& bank, MatchState& st,
+                              const MuRedesignedUiSnapshot& snap, const std::string (&online)[4], ImVec2 pic_min,
+                              ImVec2 pic_max, float dt, const hud::Presentation& pres, float lift_px, float ws_factor) {
+  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  if (!st.active || snap.frame_counter < st.last_frame_counter) {
+    reset(st);
+    st.active = true;
+  }
+  st.last_frame_counter = snap.frame_counter;
+  dt = motion::clamp_dt(dt);
+
+  const bool hud_on = (snap.active_flags & MU_RUI_FLAG_HUD) != 0;
+  const bool pause_on = (snap.active_flags & MU_RUI_FLAG_PAUSE) != 0;
+  const bool training_pause = snap.match_is_training_pause != 0;
+  const bool z_hidden = snap.match_paused != 0 && snap.match_pause_hud_hidden != 0;
+  const bool paused = snap.match_paused != 0;
+  const bool pause_owned = paused && pause_on && !training_pause && !z_hidden;
+
+  // Pause freezes the HUD: its own clocks stop with the game.
+  const float hud_dt = paused ? 0.0f : dt;
+  for (int i = 0; i < 4; ++i) {
+    if (snap.hud_players[i].present) hud::update_plate(st.hud.plate[i], snap.hud_players[i], snap.match_is_stock != 0, hud_dt);
+    else st.hud.plate[i] = hud::PlateState{};
+  }
+  hud::update_fade(st.hud, snap, g, ws_factor, hud_dt);
+  pause::update(st.pause, snap, pause_owned, dt);
+
+  // Holding Z in pause hides everything; the training pause menu is the game's own screen.
+  if (z_hidden || training_pause) return;
+
+  pause::draw_scrim(dl, st.pause, g);
+  pause::draw(dl, fonts, st.pause, g, true);
+  if (hud_on) {
+    hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, paused);
+    if (!paused) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor);
+    hud::draw_plates(dl, fonts, bank, st.hud, snap, online, g, pres, lift_px);
+    if (!paused) banners::draw(dl, fonts, st.banners, snap, g);
+  }
+  pause::draw(dl, fonts, st.pause, g, false);
+}
+
+}  // namespace gx::redesigned::match

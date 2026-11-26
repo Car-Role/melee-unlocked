@@ -1518,7 +1518,8 @@ add_executable(port_redesigned_ui_test tests/redesigned_ui_test.cpp
 target_include_directories(port_redesigned_ui_test PRIVATE
   runtime/gx runtime/abi runtime/host runtime/ppc third_party third_party/imgui)
 target_compile_features(port_redesigned_ui_test PRIVATE cxx_std_17)
-target_compile_definitions(port_redesigned_ui_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(port_redesigned_ui_test PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS
+  MU_RUI_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime/gx/ui_sources/redesigned/assets/fonts")
 add_test(NAME port_redesigned_ui COMMAND port_redesigned_ui_test)
 set_tests_properties(port_redesigned_ui PROPERTIES TIMEOUT 30)
 

@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
-#define MU_RUI_SNAPSHOT_VERSION 2u
+#define MU_RUI_SNAPSHOT_VERSION 3u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
 #define MU_RUI_FLAG_ENABLED  0x00000001u /* master switch */
@@ -429,7 +429,7 @@ typedef struct MuRuiHudPlayer {
     /* v2 extended HUD player state */
     uint8_t is_ko_respawning; /* 1 while dead / on respawn halo so % hides cleanly on KO */
     uint8_t offscreen_edge;   /* enum MuRuiOffscreenEdge (0=onscreen, 1=L, 2=R, 3=T, 4=B) */
-    uint8_t pad_v2;
+    uint8_t cpu_level;        /* v3: 1..9 for a CPU, 0 for a human */
     float offscreen_x;        /* 640x480 or normalized edge anchor when offscreen_edge != 0 */
     float offscreen_y;
     char name[28];            /* ASCII nametag or online nickname */
@@ -437,7 +437,7 @@ typedef struct MuRuiHudPlayer {
 
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (2) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (3) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -553,6 +553,12 @@ typedef struct MuRedesignedUiSnapshot {
     int32_t timer_seconds;
     int32_t timer_centiseconds;
     MuRuiHudPlayer hud_players[4];
+
+    /* v3 "Main Stage" match additions (docs/redesigned-ui/DIRECTION.md section 7) */
+    uint32_t match_frame;      /* frames since the match started (VsSceneState.frame_count): pause readout */
+    int8_t match_winner_port;  /* 0..3 while the GAME banner is up and one port is left standing, else -1 */
+    int8_t match_winner_team;  /* 0..2 in teams while the GAME banner is up and one team is left, else -1 */
+    uint8_t match_pad_v3[2];
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus
