@@ -117,6 +117,7 @@ typedef struct MuRuiState {
     /* Match banner & pause */
     uint8_t banner_kind;
     uint8_t banner_frames;
+    uint8_t timer_hidden_live;  /* the timer's hidden state on the last unpaused frame */
     uint8_t pause_active;
     int8_t pause_slot;
     uint8_t pause_flags;
@@ -835,6 +836,13 @@ void mu_rui_publish_frame(void)
             snap.match_paused = 0;
             snap.match_pauser = -1;
         }
+        /* Melee hides its own HUD while paused; the Redesigned pause keeps the frozen HUD on screen,
+         * so the timer and the digits must not read as hidden (or as a KO) just because of that. */
+        if (snap.match_paused) {
+            snap.timer_hidden = g_rui.timer_hidden_live;
+        } else {
+            g_rui.timer_hidden_live = snap.timer_hidden;
+        }
 
         for (slot = 0; slot < 4; ++slot) {
             MuRuiHudPlayer* hp = &snap.hud_players[slot];
@@ -901,7 +909,7 @@ void mu_rui_publish_frame(void)
                                               rui_combo_stun_action(fp->motion_id)) ? 1 : 0);
                     hp->is_ko_respawning = (uint8_t) (
                         (fp->x221F_b1 || fp->is_sleeping || fp->motion_id <= 11 ||
-                         ifStatus_HudInfo.players[slot].flags.hide_all_digits) ? 1 : 0);
+                         (ifStatus_HudInfo.players[slot].flags.hide_all_digits && !snap.match_paused)) ? 1 : 0);
                 } else {
                     hp->alive = 0;
                     hp->damage_exact = (float) hp->damage;

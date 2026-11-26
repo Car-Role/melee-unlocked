@@ -162,7 +162,10 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
   dl->AddCircleFilled(c, r + ring, tok::void_(alpha), 32);
   ImTextureData* tex = (hp.char_kind != 0xFF) ? bank.stock_icon(hp.char_kind, hp.costume) : nullptr;
   if (tex && tex->Width > 0) {
-    const float s = std::round(size);
+    // Disc art at a whole multiple of its native size when one lies within 10% of the asked size.
+    float s = std::round(size);
+    const float k = std::round(size / (float)tex->Width);
+    if (k >= 1.0f && std::fabs(k * tex->Width - size) <= 0.1f * size) s = k * (float)tex->Width;
     const ImVec2 p0(std::round(c.x - s * 0.5f), std::round(c.y - s * 0.5f));
     dl->AddImage(tex->GetTexRef(), p0, ImVec2(p0.x + s, p0.y + s), ImVec2(0, 0), ImVec2(1, 1),
                  IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
