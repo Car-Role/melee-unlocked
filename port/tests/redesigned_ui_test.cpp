@@ -303,7 +303,11 @@ MuRedesignedUiSnapshot make_v2_snap(uint8_t screen) {
 
 void run_abi_and_options_tests() {
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
-  expect(MU_RUI_SNAPSHOT_VERSION == 3u, "MU_RUI_SNAPSHOT_VERSION is 3 (Main Stage match additions)");
+  expect(MU_RUI_SNAPSHOT_VERSION == 4u, "MU_RUI_SNAPSHOT_VERSION is 4 (review round 1 additions)");
+  static_assert(sizeof(MuRuiHudPlayerExt) % 4 == 0, "MuRuiHudPlayerExt stays 4-byte aligned");
+  static_assert(offsetof(MuRedesignedUiSnapshot, hud_ext) == offsetof(MuRedesignedUiSnapshot, match_pad_v3) + 2,
+                "v4 fields are appended after every v3 field");
+  static_assert(offsetof(MuRedesignedUiSnapshot, hud_ext) % 4 == 0, "v4 hud_ext is aligned");
   static_assert(sizeof(MuRuiHudPlayer) % 4 == 0, "MuRuiHudPlayer stays 4-byte aligned");
   static_assert(offsetof(MuRedesignedUiSnapshot, match_frame) % 4 == 0, "v3 match_frame is aligned");
   static_assert(offsetof(MuRedesignedUiSnapshot, match_winner_port) == offsetof(MuRedesignedUiSnapshot, match_frame) + 4,
@@ -977,7 +981,10 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     four.hud_players[2].is_ko_respawning = 1;
     four.hud_players[3] = hp(15, 2, 38, nullptr, 1, 1);
 
-    struct Shot { const char* png; MuRedesignedUiSnapshot snap; bool bright; int warm; };
+    struct Shot {
+      const char* png; MuRedesignedUiSnapshot snap; bool bright; int warm;
+      bool has_pre = false; MuRedesignedUiSnapshot pre{};   // drawn on the first frame (e.g. before a hit)
+    };
     std::vector<Shot> shots;
     shots.push_back({"06_hud_1v1_dark", one, false, 3});
     shots.push_back({"06_hud_1v1_bright", one, true, 3});
@@ -1010,6 +1017,88 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     last.timer_centiseconds = 45;
     shots.push_back({"09_hud_last_stock_low_time", last, true, 3});
 
+    // ---- Review round 1 states ----
+    // Banners with no in-game route: SUDDEN DEATH, COMPLETE, FAILURE (B1), and TIME! alone (B5).
+    const uint8_t kBanners[4] = {MU_RUI_BANNER_SUDDEN_DEATH, MU_RUI_BANNER_COMPLETE, MU_RUI_BANNER_FAILURE, MU_RUI_BANNER_TIME};
+    const char* kBannerPng[4] = {"10_banner_sudden_death", "10_banner_complete", "10_banner_failure", "10_banner_time"};
+    for (int i = 0; i < 4; ++i) {
+      MuRedesignedUiSnapshot b = one;
+      b.match_banner = kBanners[i];
+      b.match_banner_frame = 40;
+      if (kBanners[i] == MU_RUI_BANNER_TIME) { b.timer_seconds = 0; b.timer_centiseconds = 0; }
+      shots.push_back({kBannerPng[i], b, i == 1, 3});
+    }
+    // Four level 9 CPUs: port colours, "CPU LV 9", CP1..CP4 chips, last stock, eliminated (H1, H6, H7).
+    MuRedesignedUiSnapshot cpu4 = one;
+    cpu4.hud_pref_flags = 0;
+    cpu4.hud_players[0] = hp(2, 1, 141, nullptr, -1, 1);
+    cpu4.hud_players[1] = hp(20, 0, 0, nullptr, -1, 1);
+    cpu4.hud_players[1].alive = 0;
+    cpu4.hud_players[1].is_ko_respawning = 1;
+    cpu4.hud_players[2] = hp(9, 3, 67, nullptr, -1, 1);
+    cpu4.hud_players[3] = hp(15, 1, 187, nullptr, -1, 1);
+    cpu4.hud_players[0].tag_visible = 1; cpu4.hud_players[0].tag_x = 0.30f * 640.0f; cpu4.hud_players[0].tag_y = 0.53f * 480.0f;
+    cpu4.hud_players[2].tag_visible = 1; cpu4.hud_players[2].tag_x = 0.55f * 640.0f; cpu4.hud_players[2].tag_y = 0.38f * 480.0f;
+    // P4 is off screen: the game draws its lens picture; we draw the ring and the docked chip (H4).
+    cpu4.hud_players[3].offscreen_edge = MU_RUI_EDGE_RIGHT;
+    cpu4.hud_players[3].offscreen_x = 616.0f; cpu4.hud_players[3].offscreen_y = 120.0f;
+    cpu4.hud_ext[3].lens_x = 569.0f; cpu4.hud_ext[3].lens_y = 112.0f; cpu4.hud_ext[3].lens_r = 27.0f;
+    cpu4.hud_ext[3].lens_edge = MU_RUI_EDGE_RIGHT;
+    for (auto& e : cpu4.hud_ext) e.hp = -1;
+    shots.push_back({"11_hud_cpu4_bright", cpu4, true, 3});
+    shots.push_back({"11_hud_cpu4_dark", cpu4, false, 3});
+    // Delta chip in the notch above the percent sign: +7, +15 and +114 (H5), three-digit console.
+    const int kDelta[3] = {7, 15, 114};
+    const char* kDeltaPng[3] = {"12_delta_chip_7", "12_delta_chip_15", "12_delta_chip_114"};
+    for (int i = 0; i < 3; ++i) {
+      Shot sh{kDeltaPng[i], one, true, 8};
+      sh.has_pre = true;
+      sh.pre = one;
+      sh.pre.hud_players[0].damage = 104 - kDelta[i];
+      sh.pre.hud_players[1].damage = 187 - kDelta[i];
+      sh.snap.hud_players[0].damage = 104;
+      sh.snap.hud_players[1].damage = 187;
+      shots.push_back(sh);
+    }
+    // Stamina out of a published starting HP, a set score, an hours timer (H9, H11, H12).
+    MuRedesignedUiSnapshot stam = one;
+    stam.match_is_stamina = 1;
+    stam.match_is_stock = 0;
+    stam.timer_shows_hours = 1;
+    stam.timer_seconds = 3725;
+    stam.set_best_of = 3;
+    stam.hud_ext[0].hp = 112; stam.hud_ext[0].hp_max = 150; stam.hud_ext[0].set_games_won = 1;
+    stam.hud_ext[1].hp = 31; stam.hud_ext[1].hp_max = 150; stam.hud_ext[1].set_games_won = 1;
+    shots.push_back({"13_hud_stamina_set_hours", stam, false, 3});
+    // Pause variants (P1, P3, P6): Z retries, no pauser, a CPU pauser.
+    MuRedesignedUiSnapshot pr = pz;
+    pr.match_pause_z_is_retry = 1;
+    pr.match_pause_flags = 1;
+    shots.push_back({"14_pause_retry", pr, false, 30});
+    MuRedesignedUiSnapshot pn = pz;
+    pn.match_pauser = -1;
+    pn.match_pause_flags = 4;
+    shots.push_back({"14_pause_no_pauser", pn, true, 30});
+    MuRedesignedUiSnapshot pc4 = cpu4;
+    pc4.match_paused = 1;
+    pc4.match_pauser = 2;
+    pc4.match_pause_flags = 7;
+    shots.push_back({"14_pause_cpu4", pc4, false, 30});
+    // The Training pause as a real menu with a cursor (P7).
+    MuRedesignedUiSnapshot tr = one;
+    tr.match_is_training = 1;
+    tr.match_is_training_pause = 1;
+    tr.training_row_count = 8;
+    tr.training_cursor = 3;
+    tr.training_row_is_action = (1u << 6) | (1u << 7);
+    const char* kRows[8][2] = {{"SPEED", "1/2"}, {"ITEM", "BEAM SWORD"}, {"CPUS", "1"}, {"CPU ACTION", "JUMP"},
+                               {"DAMAGE", "42%"}, {"CAMERA", "NORMAL"}, {"RESET", ""}, {"EXIT", ""}};
+    for (int i = 0; i < 8; ++i) {
+      std::snprintf(tr.training_labels[i], sizeof tr.training_labels[i], "%s", kRows[i][0]);
+      std::snprintf(tr.training_values[i], sizeof tr.training_values[i], "%s", kRows[i][1]);
+    }
+    shots.push_back({"15_pause_training", tr, false, 30});
+
     for (int pass = 0; pass < 2; ++pass) {
       const int w = pass == 0 ? 1920 : 1440, h = 1080;
       for (Shot& sh : shots) {
@@ -1020,14 +1109,18 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
           io.DisplaySize = ImVec2((float)w, (float)h);
           io.DeltaTime = 1.0f / 60.0f;
           ImGui::NewFrame();
-          gx::redesigned_ui::draw_snapshot_for_test(sh.snap, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2((float)w, (float)h),
+          MuRedesignedUiSnapshot step = (sh.has_pre && i == 0) ? sh.pre : sh.snap;
+          step.frame_counter = (uint32_t)(i + 1);
+          gx::redesigned_ui::draw_snapshot_for_test(step, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2((float)w, (float)h),
                                                     6.0f, 1.0f / 60.0f);
           ImGui::Render();
           ack_textures(ImGui::GetDrawData());
         }
+        MuRedesignedUiSnapshot last_step = sh.snap;
+        last_step.frame_counter = (uint32_t)sh.warm;
         render_scene(name, out_dir.empty() ? nullptr : name, w, h, [&](ImDrawList* dl, float cw, float ch) {
-          draw_stand_in_game(dl, cw, ch, sh.bright, sh.snap.match_paused != 0);
-          gx::redesigned_ui::draw_snapshot_for_test(sh.snap, dl, ImVec2(0, 0), ImVec2(cw, ch), 6.0f, 1.0f / 60.0f);
+          draw_stand_in_game(dl, cw, ch, sh.bright, sh.snap.match_paused != 0 || sh.snap.match_is_training_pause != 0);
+          gx::redesigned_ui::draw_snapshot_for_test(last_step, dl, ImVec2(0, 0), ImVec2(cw, ch), 6.0f, 1.0f / 60.0f);
         });
       }
     }
