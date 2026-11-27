@@ -34,13 +34,21 @@ struct PlateState {
   float chip_age = 10.0f;     // since the chip appeared
   float chip_quiet = 10.0f;   // since the last hit that fed it
   float split_age = 10.0f;    // since a stock icon split
-  int split_count = 0;        // stocks before the loss
+  int split_count = 0;        // stocks before the loss (the lost icon is the outermost, index count - 1)
   float slash_age = 10.0f;    // port-colour slash across the plate
-  mo::Spring close_gap;       // remaining icons closing in, in icon steps
   bool last_stock_shown = false;
   float last_stock_age = 10.0f;
   float fade = 1.0f;          // HUD-fade opacity
-  ImVec2 bounds_min{}, bounds_max{};   // last drawn screen bounds (HUD fade test)
+  ImVec2 bounds_min{}, bounds_max{};   // last drawn screen bounds (HUD fade test, pause brackets)
+  // The delta chip, laid out with the plate and drawn in its own pass above every plate (6.10
+  // layer order, round 2).
+  struct Chip {
+    bool on = false;
+    Affine m;
+    ImVec2 c0, c1;
+    float alpha = 0.0f, pu = 1.0f, ch = 0.0f;
+    char text[12] = {0};
+  } chip;
 };
 
 struct HudState {
@@ -95,6 +103,21 @@ inline int team_of(const MuRedesignedUiSnapshot& s, const MuRuiHudPlayer& hp) {
   return s.match_is_teams ? hp.team : -1;
 }
 
+// A port's chip label: "P1" to "P4", "CPU", or "CP1" to "CP4" when two or more CPUs play.
+inline void chip_label(char* out, size_t n, const MuRedesignedUiSnapshot& s, int port) {
+  int cpus = 0;
+  for (int i = 0; i < 4; ++i) if (s.hud_players[i].present && s.hud_players[i].is_cpu) ++cpus;
+  const bool cpu = port >= 0 && port < 4 && s.hud_players[port].is_cpu;
+  if (cpu && cpus >= 2) std::snprintf(out, n, "CP%d", port + 1);
+  else std::snprintf(out, n, "%s", theme::port_label(port, cpu));
+}
+
+// The team colours' names (3.1: red, blue, green).
+inline void team_name(char* out, size_t n, int team) {
+  static const char* kNames[3] = {"RED", "BLUE", "GREEN"};
+  std::snprintf(out, n, "%s", (team >= 0 && team < 3) ? kNames[team] : "TEAM");
+}
+
 // The fixed hit shake (6.10): -8, +6, -4, +2 u, finished within 180 ms. Not random, so replays
 // and captures match.
 inline float shake_offset(float age) {
@@ -118,7 +141,6 @@ inline void update_plate(PlateState& ps, const MuRuiHudPlayer& hp, bool stock_ma
     ps.damage = dmg;
     ps.stocks = hp.stocks;
     ps.last_stock_shown = stock_match && hp.stocks == 1;   // joined already on its last stock
-    ps.close_gap.snap_to(0.0f);
     return;
   }
   ps.ckind = hp.char_kind;
@@ -141,14 +163,12 @@ inline void update_plate(PlateState& ps, const MuRuiHudPlayer& hp, bool stock_ma
   ps.damage = dmg;
 
   if (stock_match && hp.stocks < ps.stocks) {
+    // The lost icon is the outermost one, so no other icon moves (round 2, H16).
     ps.split_count = ps.stocks;
     ps.split_age = 0.0f;
     ps.slash_age = 0.0f;
-    // The icons beyond the lost one start one step out and spring back in.
-    ps.close_gap.snap_to(1.0f);
   }
   ps.stocks = hp.stocks;
-  ps.close_gap.step(0.0f, dt);
   if (stock_match && hp.stocks == 1 && !ps.last_stock_shown) {
     ps.last_stock_shown = true;
     ps.last_stock_age = 0.0f;
@@ -295,6 +315,7 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   const bool hide_pct = (snap.hud_pref_flags & MU_RUI_HUD_PREF_HIDE_PERCENTS) != 0;
   float alpha = (eliminated ? 0.28f : 1.0f) * ps.fade;
 
+  ps.chip.on = false;
   // The whole plate leans with the slant about its own bottom edge.
   const Affine M = Affine::shear_about(G.bottom);
   const float x_in = G.anchor_x;
@@ -337,17 +358,18 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   theme::rect_m(dl, M, ImVec2(name_x, tag_top), ImVec2(name_x + name_w, G.bottom), tok::ink900(0.94f * alpha));
   theme::rect_m(dl, M, ImVec2(name_x, G.bottom - 3.0f * pu), ImVec2(name_x + name_w, G.bottom), theme::with_alpha(pc, alpha));
   if (last_stock) {
-    // Last-stock cap: a 44u port-colour block, 5u void stripes on an 11u pitch, closed by a solid
-    // 5u band at the far end (away from the name).
+    // Last-stock cap (round 2, H18): a 44u port-colour comb. 5u void stripes on an 11u pitch hang
+    // from the tag's 3u port-colour bottom edge, which runs on under the cap as a rail, and a solid
+    // 8u band closes it at the far end (away from the name), so it reads as one piece on any stage.
     theme::rect_m(dl, M, ImVec2(hatch_x, tag_top), ImVec2(hatch_x + hatch_w, G.bottom), theme::with_alpha(pc, alpha));
     const bool far_right = G.port_first;
-    const float band = 5.0f * pu, stripe = 5.0f * pu, pitch = 11.0f * pu;
+    const float band = 8.0f * pu, stripe = 5.0f * pu, pitch = 11.0f * pu, rail = 3.0f * pu;
     for (int i = 0; i < 4; ++i) {
       // Stripe i ends one band (plus i pitches) in from the far end.
       const float d1 = band + (float)i * pitch, d0 = d1 + stripe;
       if (d0 > hatch_w) break;
       const float a = far_right ? hatch_x + hatch_w - d0 : hatch_x + d1;
-      theme::rect_m(dl, M, ImVec2(a, tag_top), ImVec2(a + stripe, G.bottom), tok::void_(alpha));
+      theme::rect_m(dl, M, ImVec2(a, tag_top), ImVec2(a + stripe, G.bottom - rail), tok::void_(alpha));
     }
   }
   const float tag_cap = theme::cap_height(port_t.font, port_t.px);
@@ -374,7 +396,10 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
     const bool outer_left = G.dir < 0;
     const float bx = outer_left ? tag_x0 - gap - block : tag_x0 + tag_w + gap;
     const theme::Ink ink = theme::ink_over_game(3.0f * pu, 3.0f * pu);
-    theme::draw_text(dl, lt, ImVec2(bx, std::round(G.bottom - 4.0f * pu)), tok::paper(alpha), "NANA", TextOpts{}, M, &ink,
+    // The label carries a 2u void outline, as the pause readout does (round 2, H23).
+    theme::Ink link = theme::ink_over_game(std::max(1.0f, 2.0f * pu), 0.0f);
+    link.shadow_col = 0;
+    theme::draw_text(dl, lt, ImVec2(bx, std::round(G.bottom - 4.0f * pu)), tok::paper(alpha), "NANA", TextOpts{}, M, &link,
                      true, false);
     theme::draw_text(dl, nt, ImVec2(bx + lw + 8.0f * pu, G.bottom), theme::damage_color((float)hp.nana_damage, alpha), nb,
                      no, M, &ink, true, false);
@@ -402,12 +427,14 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
     ImU32 fill = stamina ? theme::stamina_color(hp_now, hp_max, dalpha)
                                        : theme::damage_color((float)shown, dalpha);
     Affine G2 = M;
+    float punch_k = 1.0f;
     if (!respawning) {
       const float age = ps.hit_age;
       if (!mo::off() && age < mo::kMicro) fill = tok::paper(dalpha);          // 80 ms flash, digits only
       if (mo::full()) {
         // Punch: 1.16 to 1 over 140 ms on snap, anchored at the baseline on the inner edge.
         const float k = 1.0f + 0.16f * (1.0f - mo::snap(mo::clamp01(age / 0.140f)));
+        punch_k = k;
         const float sh = shake_offset(age) * ps.hit_mag * pu;
         const ImVec2 pivot(x_in, base_y);
         G2 = M.after(Affine::translate(sh, 0.0f)).after(Affine::scale_about(pivot, k, k));
@@ -424,7 +451,9 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
 
     // Delta chip in the notch above the percent sign (6.10): its left edge on the percent sign's
     // left edge, its bottom 8u above the sign's top, growing away from the digits. Plate space, so
-    // it shears with the plate; it never moves with the punch or the shake of the digits.
+    // it shears with the plate. Its corner follows the punch of the digit group (round 2, H25), so
+    // the 8u gap never closes; it never takes the shake. Drawn by draw_delta_chips, above plates.
+    ps.chip.on = false;
     if (pres.delta_chip && ps.chip_total > 0 && ps.chip_quiet < 0.70f + 0.16f && !respawning) {
       float ca = 1.0f, cy_off = 0.0f, cs = 1.0f;
       if (mo::off()) {
@@ -453,28 +482,36 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
         const ImFontGlyph* pg = theme::baked(d.pct.font, d.pct.px)->FindGlyph((ImWchar)d.suffix[0]);
         const float pct_left = d.pct_x + (pg ? pg->X0 : 0.0f);
         const float pct_top = base_y - theme::ascent(d.pct.font, d.pct.px) + (pg ? pg->Y0 : 0.0f);
-        const float cbot = pct_top - 8.0f * pu + cy_off;
-        const ImVec2 c0(pct_left, cbot - ch), c1(pct_left + cw, cbot);
+        // The corner on the scaled digit group: the punch scales about the baseline on the anchor.
+        const float ax = x_in + (pct_left - x_in) * punch_k;
+        const float ay = base_y + (pct_top - 8.0f * pu - base_y) * punch_k + cy_off;
+        const ImVec2 c0(ax, ay - ch), c1(ax + cw, ay);
         // Grows from its bottom-left corner (the corner nearest the digits).
-        const Affine CM = M.after(Affine::scale_about(ImVec2(c0.x, c1.y), cs, cs));
-        const float ring = 3.0f * pu;
-        theme::rect_m(dl, CM, ImVec2(c0.x - ring + ring, c0.y - ring + ring), ImVec2(c1.x + ring + ring, c1.y + ring + ring),
-                      tok::void_(tok::kHardShadow * ca * alpha));
-        theme::rect_m(dl, CM, ImVec2(c0.x - ring, c0.y - ring), ImVec2(c1.x + ring, c1.y + ring), tok::void_(ca * alpha));
-        theme::rect_m(dl, CM, c0, c1, tok::paper(ca * alpha));
-        const float cap = theme::cap_height(ct.font, ct.px);
-        theme::draw_text(dl, ct, ImVec2(c0.x + 10.0f * pu, std::round(c1.y - (ch - cap) * 0.5f)), tok::void_(ca * alpha), cb,
-                         TextOpts{}, CM, nullptr, true, false);
+        ps.chip.on = true;
+        ps.chip.m = M.after(Affine::scale_about(ImVec2(c0.x, c1.y), cs, cs));
+        ps.chip.c0 = c0;
+        ps.chip.c1 = c1;
+        ps.chip.alpha = ca * alpha;
+        ps.chip.pu = pu;
+        ps.chip.ch = ch;
+        std::snprintf(ps.chip.text, sizeof ps.chip.text, "%s", cb);
       }
     }
 
-    // The port-colour slash that crosses the plate once on a stock loss (200 ms).
-    if (!mo::off() && ps.slash_age < 0.200f && mo::full()) {
+    // The port-colour slash that crosses the digit group once on a stock loss (200 ms, round 2
+    // H21): from the plate's anchor edge to the group's far edge and no further, with a 3u void
+    // outline; over its last four frames it shortens to nothing from the bottom instead of fading.
+    if (ps.slash_age < 0.200f && mo::full()) {
       const float t = mo::swift(ps.slash_age / 0.200f);
       const float w = 14.0f * pu;
-      const float span = (dig_x1 - dig_x0) + 120.0f * pu;
-      const float sx0 = (G.dir < 0 ? dig_x1 + 40.0f * pu - t * span : dig_x0 - 40.0f * pu + t * span) - w * 0.5f;
-      theme::blade(dl, ImVec2(sx0, digits_top), ImVec2(sx0 + w, base_y + 6.0f * pu), theme::with_alpha(pc, alpha), base_y, M);
+      const float from = x_in, to = G.dir < 0 ? dig_x0 + w * 0.5f : dig_x1 - w * 0.5f;
+      const float cx = from + (to - from) * t;
+      const float y_top = digits_top, y_bot = base_y + 6.0f * pu;
+      const float keep = mo::clamp01((0.200f - ps.slash_age) / (4.0f / 60.0f));
+      const float yb = y_top + (y_bot - y_top) * keep;
+      if (yb > y_top + 0.5f)
+        theme::blade_outlined(dl, ImVec2(cx - w * 0.5f, y_top), ImVec2(cx + w * 0.5f, yb), theme::with_alpha(pc, alpha), 3.0f * pu,
+                              base_y, M);
     }
   }
 
@@ -505,11 +542,11 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
       const theme::Ink ink = theme::ink_over_game(3.0f * pu, 3.0f * pu);
       theme::draw_text(dl, ct, ImVec2(cx, std::round(row_cy + cap * 0.5f)), tok::paper(alpha), cb, co, M, &ink, true, false);
     } else {
-      const float gap_shift = ps.close_gap.x;   // 1 -> 0 after a loss
-      for (int i = 0; i < n; ++i) draw_stock_icon(dl, bank, hp, M(icon_center((float)i + gap_shift)), icon, pu * ss, alpha);
-      // The lost icon (the inner one) splits along the slant; its halves drift 14u apart and fade.
-      if (ps.split_age < 0.320f && ps.split_count > hp.stocks && !mo::off()) {
-        const ImVec2 c = M(icon_center(0.0f));
+      for (int i = 0; i < n; ++i) draw_stock_icon(dl, bank, hp, M(icon_center((float)i)), icon, pu * ss, alpha);
+      // The lost icon is the outermost one (round 2, H16): it splits along the slant where it stood,
+      // its halves drift 14u apart and fade over 320 ms, and no other icon moves.
+      if (ps.split_age < 0.320f && ps.split_count > hp.stocks && ps.split_count <= 5 && !mo::off()) {
+        const ImVec2 c = M(icon_center((float)(ps.split_count - 1)));
         if (mo::full()) {
           const float t = mo::swift(ps.split_age / 0.320f);
           const float a = (1.0f - ps.split_age / 0.320f) * alpha;
@@ -525,15 +562,18 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
     }
   }
 
-  // "LAST STOCK", once, above the plate for 600 ms.
+  // "LAST STOCK", once, above the plate for 600 ms (round 2, H24): paper with the 3u outline
+  // (danger would read as P1's colour), its bottom 8u above the stock row. A signal: at full
+  // strength on its first frame; only the exit fades.
   if (last_stock && ps.last_stock_age < 0.600f) {
     Type lt = theme::role(f, Role::LabelL, pu);
-    const float a = mo::off() ? 1.0f : std::min(mo::clamp01(ps.last_stock_age / 0.080f), mo::clamp01((0.600f - ps.last_stock_age) / 0.080f));
-    const theme::Ink ink = theme::ink_over_game(3.0f * pu, 0.0f);
+    const float a = mo::off() ? 1.0f : mo::clamp01((0.600f - ps.last_stock_age) / 0.080f);
+    theme::Ink ink = theme::ink_over_game(3.0f * pu, 0.0f);
+    ink.shadow_col = 0;
     const float lw = theme::text_width(lt.font, lt.px, "LAST STOCK", TextOpts{});
-    const float ly = std::round(row_cy - 20.0f * pu * ss - 12.0f * pu);
+    const float ly = std::round(row_cy - 20.0f * pu * ss - 8.0f * pu);
     const float lx = G.dir < 0 ? x_in - pad - lw : x_in + pad;
-    theme::draw_text(dl, lt, ImVec2(lx, ly), theme::with_alpha(pc, a * alpha), "LAST STOCK", TextOpts{}, M, &ink, true, false);
+    theme::draw_text(dl, lt, ImVec2(lx, ly), tok::paper(a * alpha), "LAST STOCK", TextOpts{}, M, &ink, true, false);
   }
 
   // Screen bounds of the plate (for HUD fade), sheared top included.
@@ -542,6 +582,24 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
   const float x_hi = std::max({tag_x0 + tag_w, dig_x1, G.dir < 0 ? x_in : x_in + 220.0f * pu});
   ps.bounds_min = ImVec2(x_lo, top);
   ps.bounds_max = ImVec2(x_hi + (G.bottom - top) * theme::kTanSlant, G.bottom);
+}
+
+// ---- Delta chips: their own pass, above every plate (6.10 layer order) ----
+inline void draw_delta_chips(ImDrawList* dl, const theme::Fonts& f, const HudState& st) {
+  for (int i = 0; i < 4; ++i) {
+    const PlateState::Chip& c = st.plate[i].chip;
+    if (!c.on || c.alpha <= 0.0f) continue;
+    const float pu = c.pu, ring = 3.0f * pu;
+    theme::rect_m(dl, c.m, ImVec2(c.c0.x + ring, c.c0.y + ring), ImVec2(c.c1.x + 2.0f * ring, c.c1.y + 2.0f * ring),
+                  tok::void_(tok::kHardShadow * c.alpha));
+    theme::rect_m(dl, c.m, ImVec2(c.c0.x - ring, c.c0.y - ring), ImVec2(c.c1.x + ring, c.c1.y + ring), tok::void_(c.alpha));
+    theme::rect_m(dl, c.m, c.c0, c.c1, tok::paper(c.alpha));
+    Type ct = theme::role(f, Role::Damage, pu, 30.0f);
+    ct.tracking = 0.02f * ct.em;
+    const float cap = theme::cap_height(ct.font, ct.px);
+    theme::draw_text(dl, ct, ImVec2(c.c0.x + 10.0f * pu, std::round(c.c1.y - (c.ch - cap) * 0.5f)), tok::void_(c.alpha), c.text,
+                     TextOpts{}, c.m, nullptr, true, false);
+  }
 }
 
 // ---- Timer: top centre, BC 700 68u in cells, centiseconds at 40u in mist, 3.5u outline ----
@@ -590,8 +648,11 @@ inline void draw_timer(ImDrawList* dl, const theme::Fonts& f, HudState& st, cons
 }
 
 // ---- Over-fighter tags and off-screen pointers ----
+// Two passes for the 6.10 layer order (round 2): `lenses` draws the off-screen lens rings and their
+// docked chips (the bottom layer), otherwise the over-fighter chips (above the lenses, under the
+// timer and the plates).
 inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRedesignedUiSnapshot& snap,
-                              const std::string (&online)[4], const theme::SwissGrid& g, float ws) {
+                              const std::string (&online)[4], const theme::SwissGrid& g, float ws, bool lenses = false) {
   const float u = g.u;
   const bool nick = (snap.hud_pref_flags & MU_RUI_HUD_PREF_PLAYER_NICKNAMES) != 0;
   int cpus = 0;
@@ -617,7 +678,9 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
     // One mark per off-screen fighter (H4): the game draws only its lens picture, and the ring and
     // the docked port chip are ours.
     const MuRuiHudPlayerExt* ext = snap.snapshot_version >= 4 ? &snap.hud_ext[i] : nullptr;
-    if (ext && ext->lens_r > 0.0f && std::isfinite(ext->lens_x) && std::isfinite(ext->lens_y)) {
+    const bool has_lens = ext && ext->lens_r > 0.0f && std::isfinite(ext->lens_x) && std::isfinite(ext->lens_y);
+    if (has_lens != lenses) continue;
+    if (has_lens) {
       float nx = 0.5f, ny = 0.5f;
       map_screen_coord(ext->lens_x, ext->lens_y, ws, nx, ny);
       const ImVec2 c(g.pic_min.x + nx * g.W, g.pic_min.y + ny * g.H);
@@ -626,15 +689,17 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
       // 3u void, 6u port colour, 3u void: the colour ring sits just outside the picture's rim.
       dl->AddCircle(c, r + band * 0.5f, tok::void_(), 48, band + 2.0f * edge);
       dl->AddCircle(c, r + band * 0.5f, pc, 48, band);
-      // The port chip docks under the ring (over it when the lens is on the bottom edge),
-      // overlapping the ring by 4u.
+      // The port chip docks on the ring, overlapping it by 4u, on the side away from the HUD
+      // (round 2): above it for a lens on the bottom edge or low in the frame, where the chip would
+      // otherwise reach into the HUD band (below y 800); under it everywhere else, which keeps it
+      // off the timer for a lens at the top.
       Type ct = theme::role(f, Role::Title, u, 20.0f);
       ct.font = theme::pick_font(f.bc800);
       ct.tracking = 0.04f * ct.em;
       const float tw = theme::text_width(ct.font, ct.px, plabel, TextOpts{});
       const float cw = tw + 20.0f * u, chh = 26.0f * u;
       const float outer = r + band + edge;
-      const bool above = ext->lens_edge == MU_RUI_EDGE_BOTTOM || c.y + outer + chh > g.pic_max.y - 8.0f * u;
+      const bool above = ext->lens_edge == MU_RUI_EDGE_BOTTOM || c.y + outer - 4.0f * u + chh > g.uy(800.0f);
       const float top = above ? c.y - outer + 4.0f * u - chh : c.y + outer - 4.0f * u;
       const ImVec2 b0(std::round(c.x - cw * 0.5f), std::round(top)), b1(b0.x + cw, b0.y + chh);
       theme::blade_outlined(dl, b0, b1, pc, ring);
@@ -731,24 +796,23 @@ inline void draw_plates(ImDrawList* dl, const theme::Fonts& f, assets::DiscAsset
     const PlateGeometry right{g.cx + 56.0f * u, bottom, +1, true, 1.0f};
     draw_plate(dl, f, bank, st.plate[ports[0]], snap, ports[0], left, online, pres, u);
     draw_plate(dl, f, bank, st.plate[ports[1]], snap, ports[1], right, online, pres, u);
-    // Set score (6.10): 14u diamonds stacked at the centre between the plates, one per game of the
-    // set, won games in the winner's port colour (P1's wins from the bottom, then P2's).
+    // Set score (6.10, round 2): 14u diamonds in two columns either side of the centre line, each
+    // with ceil(best_of / 2) slots filled bottom-up in that side's port colour as games are won,
+    // hollow (2u paper 40% outline) until then.
     if (snap.snapshot_version >= 4 && snap.set_best_of > 0) {
-      const int games = std::clamp((int)snap.set_best_of, 1, 9);
-      const int w0 = std::min((int)snap.hud_ext[ports[0]].set_games_won, games);
-      const int w1 = std::min((int)snap.hud_ext[ports[1]].set_games_won, games - w0);
+      const int slots = std::clamp(((int)snap.set_best_of + 1) / 2, 1, 5);
       const float d = 14.0f * u, pitch = 22.0f * u;
       const float y_bot = bottom - 17.0f * u;   // the tag row's middle
-      for (int k = 0; k < games; ++k) {
-        const ImVec2 c(g.cx + (bottom - (y_bot - pitch * k)) * theme::kTanSlant, y_bot - pitch * (float)k);
-        theme::diamond(dl, c, d + 6.0f * u, tok::void_());
-        int owner = -1;
-        if (k < w0) owner = ports[0];
-        else if (k < w0 + w1) owner = ports[1];
-        if (owner >= 0) theme::diamond(dl, c, d, theme::port_bright(owner, team_of(snap, snap.hud_players[owner]), false));
-        else {
-          theme::diamond(dl, c, d, tok::ink600());
-          theme::diamond_outline(dl, c, d - 2.0f * u, tok::haze(0.8f), std::max(1.0f, 1.5f * u));
+      for (int side = 0; side < 2; ++side) {
+        const int port = ports[side];
+        const int won = std::min((int)snap.hud_ext[port].set_games_won, slots);
+        const float dx = (side == 0 ? -1.0f : 1.0f) * 16.0f * u;
+        for (int k = 0; k < slots; ++k) {
+          const float y = y_bot - pitch * (float)k;
+          const ImVec2 c(g.cx + dx + (bottom - y) * theme::kTanSlant, y);
+          theme::diamond(dl, c, d + 6.0f * u, tok::void_());
+          if (k < won) theme::diamond(dl, c, d, theme::port_bright(port, team_of(snap, snap.hud_players[port]), false));
+          else theme::diamond_outline(dl, c, d - 2.0f * u, tok::paper(0.4f), std::max(1.0f, 2.0f * u));
         }
       }
     }
