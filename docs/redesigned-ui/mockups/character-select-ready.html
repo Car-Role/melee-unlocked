@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Character Select, Ready to Fight</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_select.css">
+</head>
+<!-- Same markup as character-select.html; only the <body> class differs. Keep the three files in sync. -->
+<body class="s-ready">
+<div class="stage">
+  <div class="bg"></div><div class="bp-grid" style="opacity:.5"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="hdr">
+    <div class="seg"><span class="on">Singles</span><span>Teams</span></div>
+    <div class="rules">
+      <span class="label k">Rules</span>
+      <span class="v">4 Stock</span><i class="sep"></i><span class="v">8:00</span><i class="sep"></i><span class="v">Items Off</span><i class="sep"></i><span class="v c-haze">UCF 0.84</span>
+      <span class="adj label"><b class="gc lr">L</b><b class="gc lr">R</b><span>Adjust</span></span>
+    </div>
+    <div class="back"><b class="gc b">B</b>BACK</div>
+  </div>
+
+  <!-- 9 / 9 / 7 + Random, in vanilla positions. Tile art is a neutral stand-in: the real icons come from the player's disc. -->
+  <div class="roster">
+    <div class="rrow">
+      <div class="t"><i class="art ph"></i><b>Dr. Mario</b></div><div class="t"><i class="art ph"></i><b>Mario</b></div>
+      <div class="t"><i class="art ph"></i><b>Luigi</b></div><div class="t"><i class="art ph"></i><b>Bowser</b></div>
+      <div class="t"><i class="art ph"></i><b>Peach</b></div><div class="t"><i class="art ph"></i><b>Yoshi</b></div>
+      <div class="t"><i class="art ph"></i><b>DK</b></div><div class="t"><i class="art ph"></i><b>C. Falcon</b></div>
+      <div class="t"><i class="art ph"></i><b>Ganondorf</b></div>
+    </div>
+    <div class="rrow">
+      <div class="t"><i class="art ph"></i><b>Falco</b></div><div class="t taken p1"><i class="art ph"></i><b>Fox</b></div>
+      <div class="t"><i class="art ph"></i><b>Ness</b></div><div class="t"><i class="art ph"></i><b>Ice Climbers</b></div>
+      <div class="t"><i class="art ph"></i><b>Kirby</b></div><div class="t"><i class="art ph"></i><b>Samus</b></div>
+      <div class="t"><i class="art ph"></i><b>Zelda</b></div><div class="t"><i class="art ph"></i><b>Link</b></div>
+      <div class="t"><i class="art ph"></i><b>Young Link</b></div>
+    </div>
+    <div class="rrow r3">
+      <div class="t"><i class="art ph"></i><b>Pichu</b></div><div class="t"><i class="art ph"></i><b>Pikachu</b></div>
+      <div class="t taken pcpu"><i class="art ph"></i><b>Jigglypuff</b></div><div class="t"><i class="art ph"></i><b>Mewtwo</b></div>
+      <div class="t"><i class="art ph"></i><b class="fit">Mr. Game &amp; Watch</b></div><div class="t hov p2"><i class="art ph"></i><b>Marth</b></div>
+      <div class="t"><i class="art ph"></i><b>Roy</b></div><div class="t rnd"><i class="art"></i><span class="q">?</span><b>Random</b></div>
+    </div>
+  </div>
+
+  <!-- coins and cursors live in the game's own cursor space; the overlay only re-skins them -->
+  <div class="coin p1 at" style="--c:1;--r:1;--fx:.24;--fy:.13">P1</div>
+  <div class="cur p1 at" data-p="P1" style="--c:1;--r:1;--fx:.60;--fy:.34"><i></i></div>
+  <div class="coin pcpu at r3s" style="--c:2;--r:2;--fx:.36;--fy:.11">CPU</div>
+  <div class="coin p2 at r3s not-ready" style="--c:5;--r:2;--fx:.16;--fy:-.07">P2</div>
+  <div class="cur p2 at r3s not-ready" data-p="P2" style="--c:5;--r:2;--fx:.43;--fy:.25"><i></i></div>
+  <div class="coin p2 at r3s only-ready" style="--c:5;--r:2;--fx:.24;--fy:.13">P2</div>
+  <div class="cur p2 at r3s only-ready" data-p="P2" style="--c:5;--r:2;--fx:.60;--fy:.34"><i></i></div>
+
+  <div class="seam mono"><span><b>02 / 03</b> LOCKED IN</span><i></i><span>WAITING FOR P2</span></div>
+
+  <div class="rtf">
+    <span class="rib"><i class="p1"></i><i class="p2"></i><i class="pcpu"></i></span>
+    <span class="w">Ready to Fight</span>
+    <span class="ps">PRESS <b class="gc st">START</b></span>
+  </div>
+
+  <div class="doors">
+    <div class="door p1">
+      <div class="top"><span class="chip p1">P1</span><span class="kind">HMN</span><span class="pips"><i></i><i class="on"></i><i></i><i></i></span></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">1</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
+        <div class="cname"><small>STAR FOX</small>Fox</div></div>
+      <div class="bot"><span class="tagn">Carl</span><span class="st ok mono">LOCKED</span></div>
+    </div>
+    <div class="door p2 choosing">
+      <div class="top"><span class="chip p2">P2</span><span class="kind">HMN</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">2</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
+        <div class="cname"><small>FIRE EMBLEM</small>Marth</div></div>
+      <div class="bot"><span class="tagn">Nova</span><span class="st mono not-ready">CHOOSING</span><span class="st ok mono only-ready">LOCKED</span></div>
+    </div>
+    <div class="door pcpu">
+      <div class="top"><span class="chip cpu">P3</span><span class="kind">CPU</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">3</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
+        <div class="cname fit"><small>POKEMON</small>Jigglypuff</div></div>
+      <div class="bot"><span class="label c-haze">LEVEL</span><span class="lv"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>
+        <span class="h2">9</span><span class="st ok mono short">LOCKED</span></div>
+    </div>
+    <div class="door open">
+      <div class="top"><span class="chip ghost">P4</span><span class="kind" style="color:var(--haze)">N/A</span></div>
+      <div class="field"><div class="num">4</div><div class="join"><div class="h2 sk" style="color:var(--mist)">Open Slot</div><div class="mono" style="margin-top:10px"><span>SELECT N/A TO ADD </span><span>A PLAYER OR A CPU</span></div></div></div>
+      <div class="bot"><span class="st mono">EMPTY</span></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Pick up / Place</span>
+    <span class="hint"><b class="gc b">B</b>Take back</span>
+    <span class="hint"><b class="gc x">X</b><b class="gc y">Y</b>Costume</span>
+    <span class="hint"><b class="gc z">Z</b>Name</span>
+    <span class="sp"></span>
+    <span class="hint not-ready" style="color:var(--haze)">Waiting for P2</span>
+    <span class="hint only-ready"><b class="gc st">START</b>Fight</span>
+  </div>
+</div>
+<div class="note">CHARACTER SELECT, READY TO FIGHT · DIRECTION 6.5 · style frame, not a game capture · tile icons and door portraits are neutral stand-ins; the game decodes the real art from the player's disc at runtime</div>
+<script src="_stage.js"></script>
+</body>
+</html>

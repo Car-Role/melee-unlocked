@@ -194,10 +194,10 @@ Rules:
 
 - **Blueprint grid**: 64u cells in `ink-500` at 22%, every fourth line in `blueprint` at 20%. Static. On every menu-class backdrop at 35 to 55% layer opacity.
 - **Perspective floor**: a 128u grid, `blueprint` at 42%, pitched 58 degrees, fading out by 82% of its height, drifting toward the viewer at 9u per second. Menu tree only.
-- **Wireframe ring**: concentric circles and a crosshair, `blueprint`, 1.5u, 32% opacity, rotating 4 degrees per second. Menu tree only.
+- **Stage mark** (the wireframe ring; mockup round 1): concentric circles and a crosshair, `blueprint`, 50% opacity, rotating 4 degrees per second, **lying on the perspective floor** (same pitch, same vanishing point) under the preview of 6.3. It is drawn in floor space, 500u across with 3u and 5u strokes, so it lands on screen as an ellipse about 350u wide. Upright behind the text it cut through every line of the peek panel; on the floor it reads as the mark the preview stands on. Menu tree only.
 - **Halftone**: `void` dots at 55%, 10u pitch, dot radius 28% of pitch, masked by a gradient. Only on port-colour fields. It adds print texture and hides the softness of upscaled disc portraits.
 - **Hatch**: 6u `void` stripes on a 13u pitch, leaning with the slant. Means "limited": last stock, locked, empty slot.
-- **Ghost type**: a word or numeral at 300 to 1200u, outlined 2u in `blueprint` at 16 to 20%, or filled `void` at 16 to 20% on a port field.
+- **Ghost type**: a word or numeral at 300 to 1200u, outlined 2u in `blueprint` at 16 to 24%, or filled `void` at 16 to 20% on a port field. Ghost type never sits behind body text or a table (mockup round 1).
 
 ### 3.7 Glyphs
 
@@ -316,16 +316,24 @@ Each entry gives layout, hierarchy, states and the signature. Style frames are n
 ### 6.1 Loading and transitions
 
 - Between screens: the `void` blade sweep of 4.4. No logo, no spinner.
-- Stage load after confirm (`sss_loading`): the chosen card's name plate expands along the slant to a full-width `ink-900` band at the card's height; left, the stage name in `display-xl`; right, `mono` "LOADING" with a 320u indeterminate scan bar (`signal`, 26% wide, 1.4 s, `swift`). The band is replaced by the READY banner without a gap.
+- Stage load after confirm (`sss_loading`). Frame: `mockups/loading.html`. Mockup round 1 moved the band: it used to sit at the chosen card's height and then jump to the READY banner's position; it is now **the READY band itself** (6.9: 200u high at y 440, full width plus bleed, `ink-900` 90%, 2u `paper` edges, the same port-colour end-caps), so from confirm to GO one object stays put and only its words change.
+  - On confirm the stage-select content (hero block, schematic, cards, tools, footer) leaves in 80 ms; the full-bleed preview of the chosen stage stays, under a `void` 58% scrim and the grid. The band wipes in from the left (`base`, `snap`), its moving edge on the slant.
+  - In the band, left at x 196: the stage name in `display-xl` 150u, `paper`, (12, 12) shadow. Right, ending at x 1724: `mono` "LOADING STAGE" with the legality word at the far end of the line, and under it a 320u, 8u-high indeterminate scan bar (`signal`, 26% wide, 1.4 s, `swift`) on an `ink-600` track.
+  - Above the band, at the 110u margins: each side's name tag (port chip, tag in `title` 24u, character in `label`), on `ink-900` with a (6, 6) shadow. 1v1 shows P1 left and P2 right; other modes show the tags in port order from the left. Under the band, one `mono` line: mode left, rules right.
+  - When the game reports the stage ready the name and the loader are replaced by "READY" on the same frame; the band does not move, resize or re-wipe.
 - Anything longer than 400 ms must show the scan bar and a noun ("LOADING STAGE", "CONNECTING"). A bare spinner is never enough.
 
 ### 6.2 Title
 
-- The game's own title scene keeps rendering. The overlay adds only type.
-- Bottom centre, baseline at 880u: "PRESS START" in `title` 34u, tracking 0.3em, `paper`, outlined 3u, with a 220u `signal` rule 14u below.
-- Bottom left `mono`: "MELEE UNLOCKED" and the version. Bottom right `mono`: online state diamond and tag.
-- States: idle (rule scans left to right every 3 s, `swift` 600 ms); pressed (prompt flashes `paper` for `micro`, then exit sweep); intro movie playing (`title_intro_active`): overlay hidden.
-- Signature: none beyond the sweep. The title belongs to the game.
+Frame: `mockups/title.html`. Mockup round 1 replaced the outlined 34u prompt and its 220u rule with one lower third: thin outlined type over the game's brightest scene was the weakest thing in the set, and a solid plate needs no outline.
+
+- The game's own title scene keeps rendering. The overlay adds one lower third and nothing else: no grid, no registration marks, nothing thin over the scene.
+- Band: full width, y 830 to 874 (44u), `ink-900` 92%, 1u `paper` 10% top line, (0, 6) `void` 55% shadow. Left at x 64, `mono`: "MELEE UNLOCKED" in `paper`, an 18u rule, the version in `haze`. Right, ending at x 1856, `mono`: online diamond and state in `paper`, the tag in `haze`.
+- Plate: the signal plate of 6.3 (same blade, same two `signal-ink` bars, same (10, 10) `signal-deep` shadow), 600 x 104u, centred at y 800 to 904, so it breaks out of the band by 30u above and below. "PRESS START" in BC 800 68u, tracking 0.06em, `signal-ink`.
+- The bottom 150u of the picture are never covered: the game's own copyright line stays readable.
+- States: idle (every 3 s a 40u `paper` 35% bar crosses the plate along the slant, `swift` 600 ms, clipped to the plate); pressed (plate flashes `paper` for `micro`, then exit sweep); intro movie playing (`title_intro_active`): overlay hidden.
+- Signature: the plate. It is the first thing the player sees and the object that selects every menu row afterwards. The rest of the title belongs to the game.
+- 4:3: the plate is 520u wide; the band's right text drops the tag.
 
 ### 6.3 Main menu tree
 
@@ -337,12 +345,12 @@ Layout:
 - Eyebrow at (64, 196): 56u `signal` rule and the menu's name in `label-l`.
 - List from y 240, rows 112u (100u when the menu has more than six rows, 84u for eight). Each row: `mono` index at x 64, name at x 132.
 - Selection plate: one `signal` blade, 900u wide from x -80, row height, with a (10, 10) `signal-deep` shadow and two `signal-ink` bars (10u and 4u) near its right end.
-- Peek panel at (980, 236), 876u wide: `mono` position ("02 / 05") in `signal`, title in `heading` 48u, description in `body` (max 560u), a rule (120u `paper` then `paper` 14%), then the destination's own rows in two columns of `title` 26u with letter indices. For a leaf item the list is replaced by its current value or a one-line summary.
-- Next-screen wireframe at the right of the peek panel: a 300 x 380u blueprint drawing of the destination (roster grid and doors for VS, a list for menus, a reticle and strip for stage select), tilted 24 degrees toward the list, captioned "NEXT SCREEN" vertically. This is the vanilla menu's preview panel, redrawn.
-- Ghost word: the selected item's short name outlined at 620u, right-aligned, behind everything.
+- Peek panel at (980, 236), 876u wide, stacked top to bottom on the plain grid (nothing but the grid is ever behind it): `mono` position ("02 / 05") in `signal`; title in `heading` 48u; description in `body` (max 560u); a rule (120u `paper` then `paper` 14%); then the destination's own rows in two columns of `title` 26u with letter indices, filled column by column, three rows of 50u. For a leaf item the list is replaced by its current value or a one-line summary. The text block ends by y 580.
+- Preview (the next-screen wireframe; mockup round 1): a 568 x 320u blueprint miniature of the destination, in the picture's own 16:9 shape, at (1270, 632), standing on the stage mark (3.6) on the floor. `ink-900` 78% fill, 2u `blueprint` border, (14, 14) hard shadow, turned 22 degrees about its right edge so its left edge recedes toward the floor's vanishing point. Inside: the destination drawn in 1.5u `blueprint` (header bar, roster grid and doors for VS with two doors in P1 and P2 colour; a list for menus; a reticle and strip for stage select). Caption on one `mono` line above it, y 600: "FIG. 02" in `blueprint`, the row's name in `mist`, a 1u rule, "PREVIEW". This is the vanilla menu's preview panel, redrawn. It was a 300 x 380u portrait panel beside the text with a vertical caption; drawn, that left the lower third of the screen empty and put a portrait frame around a landscape screen.
+- Ghost word: the selected item's short name outlined at 580u (24%), top at y 548, right edge at x 1480, behind everything: it fills the gap between the list and the preview and its last letters tuck behind the preview. It never passes behind the peek text (mockup round 1; it was 620u, right-aligned to the frame, and ran through the description).
 - Footer: prompts left, current rules summary in `mono` right.
 
-Hierarchy: selected row, then peek title and description, then other rows, then everything else.
+Hierarchy: selected row, then peek title and description, then other rows, then the preview, then everything else.
 
 States:
 
@@ -357,25 +365,25 @@ States:
 
 Signature: the plate. It is one object for the life of the screen; it wipes in once, then only ever travels.
 
-4:3: the peek panel moves to x 820 with a 556u width, loses the wireframe, and the ghost word shrinks to 420u.
+4:3: the peek panel moves to x 820 with a 556u width; the preview and the stage mark are not drawn; the ghost word shrinks to 420u and sits under the peek text, right edge at the margin.
 
 ### 6.4 Online menus, sign-in, search status, chat
 
 Frame: `mockups/online.html`.
 
-- Same skeleton as 6.3. Above the list, a two-segment blade tab for the service page (`menu_online_page`), with "L R Switch service". The tab sits at y 186 (52u high), so the list starts at y 272 with 100u rows and an 82u selected name. The active segment is `paper` with `void` text; switching slides the list out and in along x by 28u, `fast`.
+- Same skeleton as 6.3, without the ghost word, the preview and the floor: the player card and the console take the right half, and line art behind them only made noise (mockup round 1). Above the list, a two-segment blade tab for the service page (`menu_online_page`), with "L R Switch service". The tab sits at y 186 (52u high), so the list starts at y 272 with 100u rows and an 82u selected name. The active segment is `paper` with `void` text; switching slides the list out and in along x by 28u, `fast`.
 - Rows come from `menu_row_labels`; descriptions from `menu_row_descs` under the list in `body`.
-- Player card at (1010, 196), 846u wide: avatar stand-in (150u, slanted mask), tag in `display-xl` 120u, connect code in `mono-l` with the online diamond. Below a rule: rank name and rating in `display` 84u, last delta in an `ok` or `danger` blade, a 10u progress track to the next rank with a `signal` marker, then four facts (ping, input delay, sets today, region) in `mono` over `heading`.
+- Player card: a plate at (1010, 150), 846 x 550u, `ink-800` 92% with the 1u inner top line and a (10, 10) shadow, 32u padding (mockup round 1: it was loose type on the backdrop from y 196). Inside: avatar stand-in (150u, slanted mask), tag in `display-xl` 120u, connect code in `mono-l` with the online diamond. Below a rule: rank name and rating in `display` 84u, last delta in an `ok` or `danger` blade, a 10u progress track to the next rank with a `signal` marker, then four facts (ping, input delay, sets today, region) in `mono` over `heading`.
 - Signed out: the card is replaced by one plate, "SIGN IN TO PLAY ONLINE", the notice text and the prompt that opens sign-in. Rows needing sign-in are disabled.
 - Matchmaking console at (1010, 790), 846 x 150u, `ink-800` 94% with a 6u `signal` left edge. Line 1: state word in `display` 54u ("SEARCHING", "OPPONENT FOUND", "CONNECTING", "CONNECTION LOST") and elapsed time in `signal`; "B Cancel" right. Line 2: an 8u scan bar. Line 3: four steps in `mono`, the current one in `signal`.
-  - Found: edge and bar turn `ok`; the state word is replaced by the opponent's tag sliding in from the right (`base`), with their rank beside it. This is the online signature.
+  - Found (the frame shows this state): edge and bar turn `ok` and the bar fills. The console grows upward to 846 x 216u (top at y 724; `spring-heavy`; the bottom edge does not move) so the opponent gets a line of their own. Line 1, `mono`: `ok` diamond and "OPPONENT FOUND", then "IN 0:14" in `haze`; "B Cancel" right. Line 2: "VS" in BC 900 40u `haze`, the opponent's tag in BC 800 100u sliding in from the right (`base`), then their rank in an inverted `paper` blade with the rating in `title` 30u and their connect code in `mono-l` under it; at the right end "PING TO OPPONENT" in `mono` over the value in `heading` 38u, coloured by threshold with the unit printed. Line 3: the full `ok` bar. Line 4: the four steps, finished ones in `paper`, the current one in `signal`. This is the online signature. (Mockup round 1: at 150u the tag had to share a 54u line with the timer and the cancel prompt.)
   - Error: edge turns `danger`; the bar empties; the status text from `css_online_status` is shown in full, never truncated.
 - Chat (`css_online_chat`): each line is a toast (6.14) with the sender's port chip. The last three stack upward from the console.
 - The same console is used on the online character select (6.6).
 
 ### 6.5 Character select
 
-Frames: `mockups/character-select.html`, `#ready`.
+Frames: `mockups/character-select.html`, `mockups/character-select-ready.html`, `mockups/character-select-43.html`.
 
 **Geometry decision.** The roster keeps vanilla topology (9 / 9 / 7 plus Random) and vanilla cursor-space positions; doors sit below in vanilla order with vanilla hit zones. The draft's 2x13 strip is retired. Reasons: players reach their main by a timed flick, so cursor-space positions are muscle memory; the 9-wide grid gives targets about 2.6 times the area of the 13-wide strip; and hit-testing goes back to the game's own tables, which removes a class of online-CSS risk. The overlay maps cursor space to the screen with one affine transform, so it may stretch the vanilla layout to fill 16:9, but it may not rearrange it. See section 7 for the rects the game should publish, and section 10 for the sign-off this needs.
 
@@ -392,7 +400,7 @@ Layout (16:9 targets; the published rects are the truth, expect a few percent of
   - Field 304u: port gradient (bright to deep, 168 degrees), halftone, ghost port numeral at 300u, portrait at right (232 x 304u, slanted left edge), series in `label` and character name in `display-m` 78u at bottom left with a (5, 5) shadow.
   - Bottom bar 54u, `ink-900`, 3u port-colour top edge: name tag in `title` 28u with a caret; state at right in `mono`.
 - Coins: 52u discs in port colour, `void` label, 4u `void` ring, 3u inner `paper` ring at 55%. Drawn at the snapshot's puck position.
-- Cursors: an original arrow in `paper` with a `void` outline and a slanted port chip at its tail. Drawn at the snapshot's hand position, tip on the hotspot. No glove.
+- Cursors: an original arrow in `paper` with a `void` outline and a slanted port chip at its tail. Drawn at the snapshot's hand position, tip on the hotspot. No glove. The chip sits beside the tail, its top left corner (40, 32)u from the tip, not under it: under the tail it covered the name bar of the tile being pointed at (mockup round 1).
 - Footer prompts: A pick up / place, B take back, X Y costume, Z name; right side shows what the screen is waiting for, or "START Fight".
 
 States:
@@ -408,11 +416,11 @@ States:
 - Online, 1-P and training variants: `css_door_count` doors at the left; remaining width belongs to the online console (6.6) or, for 1-P modes, a plate with stock and difficulty controls drawn like the rules blade.
 - MEX builds (`css_is_mex`): vanilla, whole screen.
 
-READY TO FIGHT (`css_ready_to_fight`): a `signal` blade 58u high across the full width in the seam, with a (0, 6) `signal-deep` shadow; a ribbon of 26u stripes in each locked port's colour at its left, "READY TO FIGHT" in BC 900 54u `signal-ink`, "PRESS START" at the right. It wipes in from the left (`base`, `snap`); the roster drops to 55% opacity on the same frame. It covers no tile and no door control. START works from frame 0.
+READY TO FIGHT (`css_ready_to_fight`): a `signal` blade 50u high (y 544 to 594) across the full width in the seam, with a (0, 6) `signal-deep` shadow, so blade and shadow fill the 56u seam exactly (mockup round 1: at 58u the blade and its shadow ran 8u into the doors' top bars); a ribbon of 26u stripes in each locked port's colour at its left, "READY TO FIGHT" in BC 900 54u `signal-ink`, "PRESS START" at the right. It wipes in from the left (`base`, `snap`); the roster drops to 55% opacity on the same frame. It covers no tile and no door control. START works from frame 0.
 
 Signature: the doors. Port colour is used at full strength here and nowhere else in the menus.
 
-4:3: tiles about 139u wide, doors about 318u; the character name fits by shrinking.
+4:3 (frame: `mockups/character-select-43.html`): 60u margins; tiles 140u wide with 7u gaps (an even width keeps the sheared edges on pixels), third row inset 74u; doors 318u with 16u gaps; the header's rules blade drops the word "Adjust" and keeps the L and R glyphs; long tile names and door names fit by shrinking ("MR. GAME & WATCH" at 16u, "JIGGLYPUFF" at 62u); the CPU bar keeps its `ok` diamond and drops the word "LOCKED"; the door portrait keeps its size and moves to the door's right edge.
 
 ### 6.6 Online character select
 
@@ -435,7 +443,7 @@ Layout:
 - Schematic at (1090, 132), 720 x 410u: `ink-900` 72%, 1u `blueprint` border. Inside: quarter grid; blast zone as a dashed `danger` rectangle; the stage body in 3u `paper` with a `blueprint` 18% fill; platforms in 4u `signal`; ledges as `paper` dots; dimension lines and values in `mono` `haze`. One world unit maps to a fixed number of u for every stage, so stages can be compared by eye.
 - Group headers at y 572 in `mono`: RANDOM, STARTERS, COUNTERPICK.
 - Legal strip y 598 to 784: seven cards of 228 x 186u, 12u gaps, 28u between groups. A card is a blade with a 146u preview and a 40u name bar (`title` 24u).
-- "ALL STAGES" header at y 806; below, two rows of 132 x 66u blades (12 and 11, second row inset 70u), 10u gaps, at 86% opacity.
+- "ALL STAGES" header at y 806; below, two rows of 132 x 66u blades (12 and 11, second row inset 70u), 10u gaps. Their previews are drawn at 60% brightness and 55% saturation and return to full on hover, so the legal strip is the only bright row on the screen (mockup round 1: at 86% opacity the second-class stages were as loud as the legal ones).
 - Cursor: a 56u reticle, `paper` cross with a `signal` ring, outlined, drawn at the snapshot position.
 - Footer prompts; right `mono` summary of rules and characters.
 
@@ -449,7 +457,7 @@ States:
 - Frozen Stadium (`sss_frozen_stadium`): a `frost` "FROZEN" chip on the card; the tool blade takes a 2u `frost` border.
 - No hover (`sss_hover_valid == 0`): hero block shows "SELECT A STAGE" and the schematic shows only the grid.
 - Random hovered: hero name "RANDOM"; the schematic cycles the legal stages' outlines every 400 ms with no tween.
-- Confirmed (`sss_confirmed`): the card flashes `paper` (`micro`), the other cards drop to 34%, then the load band of 6.1.
+- Confirmed (`sss_confirmed`): the card flashes `paper` (`micro`), then everything but the full-bleed preview leaves in 80 ms and the load band of 6.1 wipes in.
 - Online: a chip under the tools says whose pick it is, with the remaining time in tabular cells when the game provides it.
 - MEX builds: vanilla.
 

@@ -79,11 +79,17 @@
   /* ---------- everything else: compact grid ---------- */
   .extras { position: absolute; left: 110px; top: 836px; width: 1700px; }
   .erow { display: flex; gap: 10px; margin-bottom: 10px; } .erow.r2 { margin-left: 70px; }
-  .e { position: relative; width: 132px; height: 66px; transform: skewX(var(--slant)); overflow: hidden; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); opacity: 0.86; }
+  .e { position: relative; width: 132px; height: 66px; transform: skewX(var(--slant)); overflow: hidden; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); }
   .e .th { position: absolute; left: -10px; right: -10px; top: 0; bottom: 0; transform: skewX(var(--unslant)); }
+  .e .th { filter: saturate(0.55) brightness(0.6); }   /* the rest of the list stays quiet: the legal strip is the bright row */
   .e .th::after { bottom: 18px; height: 6px; border-top-width: 2px; }
   .e.lockd .th { background: var(--ink-800); } .e.lockd .th::after { display: none; }
   .e.lockd::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(100deg, transparent 0 8px, rgba(57,64,122,0.5) 8px 10px); }
+
+  /* select screens share one 110u margin: breadcrumb, hero, strip and footer */
+  .crumb { left: 110px; } .footer { left: 110px; right: 110px; bottom: 20px; }
+  .c .ph-tag { right: 26px; top: 8px; color: rgba(5,6,15,0.6); z-index: 1; } .c .ph-tag.lt { color: rgba(244,246,255,0.45); }
+  .bd-tag { left: 50%; top: 46px; transform: translateX(-50%); color: rgba(244,246,255,0.4); }
 
   /* cursor reticle (system focus = signal) */
   .ret { position: absolute; left: 690px; top: 640px; width: 56px; height: 56px; z-index: 8; animation: ret 2.4s var(--e-swift) infinite alternate; }
@@ -100,6 +106,7 @@
   <div class="grade"></div>
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
 
+  <span class="ph-tag bd-tag">BACKDROP · STAGE PREVIEW FROM DISC, UPSCALED AND GRADED</span>
   <div class="crumb mono"><b>VS. MODE</b><i></i>MELEE<i></i>STAGE SELECT</div>
   <div class="tools">
     <div class="tool"><b class="gc x">X</b>Strike</div>
@@ -119,7 +126,7 @@
   </div>
 
   <div class="schem">
-    <span class="cap mono">SCHEMATIC / COLLISION</span><span class="cap2 mono">1 UNIT = 1.6 PX</span>
+    <span class="cap mono">SCHEMATIC / COLLISION</span><span class="cap2 mono">1 UNIT = 1.6 U</span>
     <svg viewBox="0 0 720 410" fill="none">
       <g stroke="#39407A" stroke-width="1"><path d="M0 102.5H720M0 205H720M0 307.5H720M180 0V410M360 0V410M540 0V410"/></g>
       <!-- blast zone -->
@@ -129,9 +136,9 @@
       <!-- platforms -->
       <path class="draw" d="M268 219H328M392 219H452M330 176H390" stroke="#FFD60A" stroke-width="4"/>
       <!-- dimension lines -->
-      <g stroke="#8E97C9" stroke-width="1"><path d="M251 352V386M469 352V386M251 378H469"/><path d="M500 262H540M500 219H540M520 219V262"/></g>
+      <g stroke="#8E97C9" stroke-width="1"><path d="M251 330V356M469 330V356M251 346H469"/><path d="M500 262H540M500 219H540M520 219V262"/></g>
       <g fill="#8E97C9" font-family="JetBrains Mono" font-size="12" letter-spacing="1">
-        <text x="330" y="398">136.8</text><text x="548" y="245">27.2</text><text x="52" y="64" fill="#FF3D57">BLAST ZONE</text>
+        <text x="340" y="364">136.8</text><text x="548" y="245">27.2</text><text x="52" y="64" fill="#FF3D57">BLAST ZONE</text>
         <text x="318" y="166" fill="#FFD60A">54.4</text>
       </g>
       <g fill="#F4F6FF"><circle cx="251" cy="262" r="5"/><circle cx="469" cy="262" r="5"/></g>
@@ -143,10 +150,10 @@
   <div class="ghdr mono" style="left:1594px;width:216px"><b>COUNTERPICK</b><i></i></div>
   <div class="strip">
     <div class="c rnd gap"><i class="th"></i><span class="q">?</span><div class="nm">Random<span class="mono">LEGAL ONLY</span></div></div>
-    <div class="c"><i class="th s2"></i><div class="nm">Final Destination</div></div>
+    <div class="c"><i class="th s2"></i><span class="ph-tag lt">PREVIEW · DISC</span><div class="nm">Final Destination</div></div>
     <div class="c hov"><i class="th s1"></i><div class="nm">Battlefield<b class="gc a" style="width:24px;height:24px;font-size:13px;background:var(--signal-ink);color:var(--signal)">A</b></div></div>
-    <div class="c"><i class="th s3"></i><div class="nm">Yoshi's Story</div></div>
-    <div class="c"><i class="th s4"></i><div class="nm">Dream Land</div></div>
+    <div class="c"><i class="th s3"></i><span class="ph-tag">PREVIEW · DISC</span><div class="nm">Yoshi's Story</div></div>
+    <div class="c"><i class="th s4"></i><span class="ph-tag">PREVIEW · DISC</span><div class="nm">Dream Land</div></div>
     <div class="c gap struck"><i class="th s5"></i><span class="badge dng">STRUCK</span><div class="nm">Fountain of Dreams</div></div>
     <div class="c" style="margin-right:0"><i class="th s6"></i><span class="badge frost">FROZEN</span><div class="nm">Pokemon Stadium</div></div>
   </div>
@@ -166,7 +173,7 @@
     </div>
   </div>
 
-  <div class="footer" style="bottom:20px">
+  <div class="footer">
     <span class="hint"><b class="gc a">A</b>Select</span>
     <span class="hint"><b class="gc b">B</b>Back</span>
     <span class="hint"><b class="gc x">X</b>Strike</span>
@@ -175,6 +182,7 @@
     <span class="mono c-haze">4 STOCK · 8:00 · P1 FOX VS P2 MARTH</span>
   </div>
 </div>
+<div class="note">STAGE SELECT · DIRECTION 6.7 · style frame, not a game capture · stage previews are neutral stand-ins (a gradient and a platform bar); the game decodes the real previews from the player's disc · schematic numbers are illustrative</div>
 <script src="_stage.js"></script>
 </body>
 </html>

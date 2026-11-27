@@ -3,7 +3,16 @@
  * Canvas is always 1920x1080; 1 CSS px == 1 "u" (u = picture_height / 1080).
  * Upright fonts are sheared with skewX(-10deg): this mirrors the engine plan (vertex shear), so type
  * and panel edges are exactly parallel. */
-@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap');
+/* The three bundled families, loaded from the same TTFs the game ships (no network). Upright cuts only. */
+@font-face { font-family: 'Barlow Condensed'; font-weight: 600; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/BarlowCondensed-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 700; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/BarlowCondensed-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 800; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/BarlowCondensed-ExtraBold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow Condensed'; font-weight: 900; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/BarlowCondensed-Black.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow'; font-weight: 500; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow'; font-weight: 600; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-SemiBold.ttf') format('truetype'); }
+@font-face { font-family: 'Barlow'; font-weight: 700; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/Barlow-Bold.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 500; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/JetBrainsMono-Medium.ttf') format('truetype'); }
+@font-face { font-family: 'JetBrains Mono'; font-weight: 700; font-style: normal; font-display: block; src: url('../../../port/runtime/gx/ui_sources/redesigned/assets/fonts/JetBrainsMono-Bold.ttf') format('truetype'); }
 
 :root {
   /* ink (indigo-biased neutrals) */
@@ -52,7 +61,7 @@ html, body { height: 100%; background: #000; overflow: hidden; }
 body { font-family: 'Barlow', sans-serif; color: var(--paper); -webkit-font-smoothing: antialiased; }
 
 .stage {
-  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;
+  position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;   /* 4:3 frames set width: 1440px */
   transform-origin: 0 0; overflow: hidden; background: var(--ink-900);
 }
 
@@ -148,6 +157,14 @@ body { font-family: 'Barlow', sans-serif; color: var(--paper); -webkit-font-smoo
 .stock { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); position: relative;
   box-shadow: 0 0 0 3px var(--void), 4px 4px 0 3px rgba(5,6,15,0.5); }
 .stock::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--ink-600); }
+
+/* caption strip: sits under the frame, outside it, and is hidden in captures (?shot). Not part of the design. */
+.note { position: fixed; left: 0; right: 0; bottom: 0; height: 28px; z-index: 98; background: #000; color: #8a8fa8; padding: 0 12px;
+  font: 500 11px/28px 'JetBrains Mono', monospace; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+html.shot .note { display: none; }
+
+/* placeholder marking: a small annotation on stand-in art (the real art is decoded from the player's disc at runtime) */
+.ph-tag { position: absolute; font: 500 10px/12px 'JetBrains Mono', monospace; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(244,246,255,0.5); white-space: nowrap; }
 
 /* dev toolbar (outside the 1920x1080 frame; not part of the design) */
 .dev { position: fixed; left: 8px; bottom: 8px; z-index: 99; display: flex; gap: 6px; font: 500 11px/1 'JetBrains Mono', monospace; }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Title</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  /* ---- stand-in for the game's own title scene (logo, 3D background, copyright line). Not part of the design. ---- */
+  .scene { position: absolute; inset: 0; background:
+      repeating-linear-gradient(100deg, transparent 0 21px, rgba(142,151,201,0.07) 21px 22px),
+      radial-gradient(ellipse 60% 55% at 50% 38%, #2a2f55 0%, #171a36 48%, #0b0d1c 100%); }
+  .slot { position: absolute; box-shadow: inset 0 0 0 1px rgba(142,151,201,0.45); display: grid; place-items: center; text-align: center; }
+  .slot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .slot .ph-tag { position: relative; background: #171a36; padding: 8px 14px; font-size: 13px; line-height: 20px; color: rgba(197,203,234,0.8); white-space: normal; }
+  .slot.logo { left: 480px; top: 150px; width: 960px; height: 470px; }
+  .slot.copy { left: 660px; top: 984px; width: 600px; height: 40px; }
+  .slot.copy .ph-tag { padding: 0 10px; font-size: 11px; background: transparent; }
+
+  /* ---- the overlay: one lower third. Everything in it is solid, so it reads over any frame of the scene. ---- */
+  .band { position: absolute; left: 0; right: 0; top: 830px; height: 44px; background: rgba(10,12,28,0.92);
+    box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), 0 6px 0 rgba(5,6,15,0.55); display: flex; align-items: center; padding: 0 64px; color: var(--haze);
+    animation: bandin var(--t-base) var(--e-snap) both; }
+  @keyframes bandin { from { clip-path: inset(0 100% -10px 0); } to { clip-path: inset(0 0 -10px 0); } }
+  .band b { color: var(--paper); font-weight: 500; }
+  .band .l { display: flex; gap: 14px; align-items: center; }
+  .band .l i { width: 18px; height: 1px; background: var(--ink-500); display: block; }
+  .band .r { margin-left: auto; display: flex; gap: 22px; align-items: center; }
+  /* the signal plate: the same object that becomes the menu's selection plate */
+  .plate { position: absolute; left: 660px; top: 800px; width: 600px; height: 104px; background: var(--signal); transform: skewX(var(--slant));
+    box-shadow: 10px 10px 0 var(--signal-deep); display: grid; place-items: center;
+    animation: platein var(--t-base) var(--e-snap) both; animation-delay: 60ms; transform-origin: 0 50%; }
+  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
+  .plate::after { content: ''; position: absolute; right: 22px; top: 0; bottom: 0; width: 10px; background: var(--signal-ink); }
+  .plate::before { content: ''; position: absolute; right: 42px; top: 0; bottom: 0; width: 4px; background: var(--signal-ink); }
+  .plate span { font: 800 68px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--signal-ink); margin-right: 30px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="scene"></div>
+  <div class="slot logo">
+    <svg viewBox="0 0 960 470" preserveAspectRatio="none" fill="none" stroke="rgba(142,151,201,0.22)" stroke-width="1"><path d="M0 0L960 470M960 0L0 470"/></svg>
+    <span class="ph-tag">STAND-IN · THE GAME'S OWN TITLE SCENE<br>LOGO AND 3D BACKGROUND ARE RENDERED BY THE GAME FROM THE PLAYER'S DISC</span>
+  </div>
+  <div class="slot copy"><span class="ph-tag">STAND-IN · THE GAME'S COPYRIGHT LINE, LEFT UNCOVERED</span></div>
+
+  <div class="band mono">
+    <span class="l"><b>MELEE UNLOCKED</b><i></i>V1.0.30</span>
+    <span class="r"><span><span class="dot"></span><b>ONLINE</b></span><span>CARL#123</span></span>
+  </div>
+  <div class="plate"><span>Press Start</span></div>
+</div>
+<div class="note">TITLE · DIRECTION 6.2 · style frame, not a game capture · the hatched field and the two outlined slots stand in for the game's own title scene, which keeps rendering from the player's disc</div>
+<script src="_stage.js"></script>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Loading</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  /* the chosen stage's preview, full-bleed. Stand-in: the real preview is decoded from the disc, upscaled bilinear on
+     purpose and graded (3.8). It is what stage select was already showing, so nothing behind the band changes. */
+  .hero-art { position: absolute; inset: 0; background:
+      radial-gradient(ellipse 60% 40% at 62% 30%, rgba(190,150,255,0.85), transparent 70%),
+      radial-gradient(ellipse 50% 30% at 30% 62%, rgba(80,210,255,0.55), transparent 70%),
+      linear-gradient(#141a55, #4a2fa0 58%, #161c50); }
+  .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); }
+  .bd-tag { left: 50%; top: 46px; transform: translateX(-50%); color: rgba(244,246,255,0.4); }
+
+  .p1 { --pc: var(--p1); } .p2 { --pc: var(--p2); }
+
+  /* ---- the band: the READY band's own geometry (6.9), so loading hands over to READY without anything moving ---- */
+  .band { position: absolute; left: -80px; right: -80px; top: 440px; height: 200px; transform: skewX(var(--slant)); background: rgba(10,12,28,0.90);
+    border-top: 2px solid var(--paper); border-bottom: 2px solid var(--paper); animation: bandin var(--t-base) var(--e-snap) both; }
+  @keyframes bandin { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  /* end-caps exactly as hud.html#ready draws them: 1v1 = P1 left, P2 right */
+  .band::before, .band::after { content: ''; position: absolute; top: 0; bottom: 0; width: 220px; }
+  .band::before { left: 0; background: linear-gradient(90deg, var(--p1) 0 60%, transparent 60% 68%, var(--p1) 68% 76%, transparent 76%); }
+  .band::after { right: 0; background: linear-gradient(270deg, var(--p2) 0 60%, transparent 60% 68%, var(--p2) 68% 76%, transparent 76%); }
+  .name { position: absolute; left: 196px; top: 480px; font: 800 150px/0.82 'Barlow Condensed'; letter-spacing: -0.01em; text-transform: uppercase; white-space: nowrap;
+    transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); animation: namein var(--t-base) var(--e-snap) both; animation-delay: 48ms; }
+  @keyframes namein { from { opacity: 0; transform: skewX(var(--slant)) translateX(-28px); } }
+  .ld { position: absolute; right: 196px; top: 520px; width: 320px; }
+  .ld .mono { display: flex; justify-content: space-between; color: var(--haze); } .ld .mono b { color: var(--paper); font-weight: 500; }
+  .ld .scan { margin-top: 14px; height: 8px; background: var(--ink-600); position: relative; overflow: hidden; transform: skewX(var(--slant)); }
+  .ld .scan i { position: absolute; top: 0; bottom: 0; left: 44%; width: 26%; background: var(--signal); animation: scan 1.4s var(--e-swift) infinite; }
+  @keyframes scan { from { left: -26%; } to { left: 100%; } }
+  html.shot .ld .scan i { animation: none; }
+
+  /* ---- who is about to play: the match's own name tags, already in their HUD colours ---- */
+  .who { position: absolute; top: 392px; display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 14px 0 0; background: var(--ink-900);
+    box-shadow: 6px 6px 0 rgba(5,6,15,0.55); }
+  .who.l { left: 110px; } .who.r { right: 110px; flex-direction: row-reverse; padding: 0 0 0 14px; }
+  .who .chip { height: 32px; transform: none; font-size: 22px; }
+  .who b { font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase; }
+  .who span.c { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); }
+  .rules { position: absolute; left: 110px; right: 110px; top: 664px; display: flex; justify-content: space-between; color: var(--haze); }
+  .rules b { color: var(--paper); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="hero-art"></div>
+  <div class="bp-grid" style="opacity:.35"></div>
+  <div class="scrim"></div>
+  <span class="ph-tag bd-tag">BACKDROP · STAGE PREVIEW FROM DISC, UPSCALED AND GRADED</span>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="who l"><span class="chip p1">P1</span><b>Carl</b><span class="c">Fox</span></div>
+  <div class="who r"><span class="chip p2">P2</span><b>Nova</b><span class="c">Marth</span></div>
+
+  <div class="band"></div>
+  <div class="name">Battlefield</div>
+  <div class="ld">
+    <div class="mono"><b>LOADING STAGE</b><span>STARTER</span></div>
+    <div class="scan"><i></i></div>
+  </div>
+
+  <div class="rules mono"><span><b>VS. MODE</b> · MELEE</span><span>4 STOCK · 8:00 · ITEMS OFF</span></div>
+</div>
+<div class="note">LOADING BAND · DIRECTION 6.1 · style frame, not a game capture · the backdrop is a neutral stand-in for the chosen stage's preview, which the game decodes from the player's disc</div>
+<script src="_stage.js"></script>
+</body>
+</html>

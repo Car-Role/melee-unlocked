@@ -5,109 +5,7 @@
 <title>Main Stage / Character Select</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
-<style>
-  .bg { position: absolute; inset: 0; background: radial-gradient(ellipse 90% 70% at 50% 30%, #171c56 0%, #0d1130 46%, var(--ink-900) 80%); }
-  .p1 { --pc: var(--p1); --pcd: var(--p1d); } .p2 { --pc: var(--p2); --pcd: var(--p2d); }
-  .p3 { --pc: var(--p3); --pcd: var(--p3d); } .p4 { --pc: var(--p4); --pcd: var(--p4d); } .pcpu { --pc: var(--cpu); --pcd: var(--cpud); }
-
-  /* ---------- header: same three hit zones as vanilla (mode / rules / back) ---------- */
-  .hdr { position: absolute; left: 110px; right: 110px; top: 40px; height: 76px; display: flex; align-items: stretch; gap: 16px; }
-  .hdr .mode { width: 430px; display: flex; flex-direction: column; justify-content: center; }
-  .hdr .mode .h { font: 800 60px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
-  .seg { display: inline-flex; transform: skewX(var(--slant)); height: 76px; }
-  .seg span { display: flex; align-items: center; padding: 0 26px; font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase;
-    color: var(--haze); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); }
-  .seg span.on { background: var(--paper); color: var(--void); box-shadow: none; }
-  .rules { flex: 1; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; padding: 0 30px; gap: 26px; }
-  .rules .k { color: var(--haze); } .rules .v { font: 700 34px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
-  .rules .sep { width: 1px; height: 30px; background: var(--ink-500); }
-  .rules .lr { margin-left: auto; display: flex; gap: 8px; align-items: center; color: var(--haze); }
-  .back { width: 170px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; justify-content: center; gap: 12px;
-    font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.06em; color: var(--mist); }
-
-  /* ---------- roster: vanilla topology 9 / 9 / 7+random, vanilla cursor geometry ---------- */
-  .roster { position: absolute; left: 110px; top: 140px; width: 1700px; }
-  .rrow { display: flex; gap: 10px; margin-bottom: 10px; }
-  .rrow.r3 { margin-left: 95px; }
-  .t { position: relative; width: 180px; height: 128px; transform: skewX(var(--slant)); background: var(--ink-800); overflow: hidden;
-    box-shadow: inset 0 0 0 1px var(--ink-500); animation: tin var(--t-base) var(--e-snap) both; }
-  .rrow:nth-child(1) .t { animation-delay: 0ms; } .rrow:nth-child(2) .t { animation-delay: 24ms; } .rrow:nth-child(3) .t { animation-delay: 48ms; }
-  @keyframes tin { from { opacity: 0; transform: skewX(var(--slant)) translateY(14px); } }
-  .t .art { position: absolute; left: -12px; right: -12px; top: 0; bottom: 30px; transform: skewX(var(--unslant)); }
-  .t b { position: absolute; left: 0; right: 0; bottom: 0; height: 30px; padding: 0 14px; background: rgba(5,6,15,0.82); display: flex; align-items: center;
-    font: 700 19px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mist); white-space: nowrap; }
-  .t.hov { box-shadow: inset 0 0 0 4px var(--pc); transform: skewX(var(--slant)) translateY(-6px); z-index: 3; }
-  .t.hov b { background: var(--pc); color: var(--void); }
-  .t.hov::after { content: ''; position: absolute; inset: 0; box-shadow: 8px 8px 0 rgba(5,6,15,0.55); }
-  .t.lock b { color: var(--paper); }
-  .t.taken { box-shadow: inset 0 0 0 3px var(--pc); }
-  .t.rnd .art { background: repeating-linear-gradient(100deg, #1b2050 0 12px, #141840 12px 24px); }
-  .t.rnd .q { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font: 900 76px/1 'Barlow Condensed'; color: var(--haze); }
-
-  /* the coin (Melee DNA): a physical token that sits on the chosen tile */
-  .coin { position: absolute; width: 52px; height: 52px; border-radius: 50%; background: var(--pc); z-index: 6; display: grid; place-items: center;
-    font: 800 24px/1 'Barlow Condensed'; color: var(--void); box-shadow: 0 0 0 4px var(--void), inset 0 0 0 3px rgba(244,246,255,0.55), 6px 6px 0 4px rgba(5,6,15,0.45); }
-  .coin.drop { animation: drop 2.6s var(--e-punch) infinite; }
-  @keyframes drop { 0%, 60% { transform: translate(28px, -44px) scale(1.12); } 66% { transform: translate(0, 0) scale(0.92); } 70%, 100% { transform: none; } }
-  /* the cursor: original vector pointer, replaces the glove */
-  .cur { position: absolute; z-index: 7; width: 0; height: 0; }
-  .cur::before { content: ''; position: absolute; left: -5px; top: -6px; width: 56px; height: 68px; background: var(--void);
-    clip-path: polygon(0 0, 100% 62%, 56% 68%, 80% 100%, 54% 100%, 34% 76%, 0 100%); }
-  .cur i { position: absolute; left: 0; top: 0; width: 44px; height: 54px; background: var(--paper);
-    clip-path: polygon(0 0, 100% 62%, 52% 66%, 76% 100%, 58% 100%, 36% 72%, 0 100%); }
-  .cur::after { content: attr(data-p); position: absolute; left: 36px; top: 50px; padding: 0 9px; height: 26px; background: var(--pc); color: var(--void);
-    font: 800 20px/26px 'Barlow Condensed'; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px var(--void); }
-  .cur.move { animation: cmove 2.6s var(--e-swift) infinite; }
-  @keyframes cmove { 0%, 60% { transform: translate(28px, -44px); } 66%, 100% { transform: none; } }
-
-  /* ---------- doors ---------- */
-  .doors { position: absolute; left: 110px; top: 600px; width: 1700px; display: flex; gap: 20px; }
-  .door { position: relative; flex: 1; height: 404px; overflow: hidden; background: var(--ink-800); animation: din var(--t-slow) var(--e-snap) both; }
-  .door:nth-child(2) { animation-delay: 24ms; } .door:nth-child(3) { animation-delay: 48ms; } .door:nth-child(4) { animation-delay: 72ms; }
-  @keyframes din { from { opacity: 0; transform: translateY(36px); } }
-  .door .field { position: absolute; left: 0; right: 0; top: 46px; bottom: 54px; background: linear-gradient(168deg, var(--pc) 0%, var(--pcd) 82%); overflow: hidden; }
-  .door .field .ht { position: absolute; inset: 0; opacity: 0.5; -webkit-mask-image: linear-gradient(100deg, transparent 20%, #000 90%); mask-image: linear-gradient(100deg, transparent 20%, #000 90%); }
-  .door .field .num { position: absolute; left: 6px; top: -34px; font: 900 300px/1 'Barlow Condensed'; color: rgba(5,6,15,0.20); transform: skewX(var(--slant)); letter-spacing: -0.03em; }
-  .door .csp { position: absolute; right: 18px; bottom: 0; width: 232px; height: 304px; clip-path: polygon(14% 0, 100% 0, 100% 100%, 0 100%); background: linear-gradient(160deg, rgba(5,6,15,0.10), rgba(5,6,15,0.45)); }
-  .door .csp::before { background: rgba(5,6,15,0.42); } .door .csp::after { background: rgba(5,6,15,0.42); }
-  .door .cname { position: absolute; left: 22px; bottom: 16px; font: 800 78px/0.84 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant)); transform-origin: 0 100%;
-    text-shadow: 5px 5px 0 rgba(5,6,15,0.55); letter-spacing: 0.005em; }
-  .door .cname small { display: block; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: rgba(5,6,15,0.78); text-shadow: none; margin-bottom: 8px; transform: skewX(var(--unslant)); }
-  .door .top { position: absolute; left: 0; right: 0; top: 0; height: 46px; background: var(--ink-900); display: flex; align-items: center; gap: 10px; padding: 0 14px; }
-  .door .top .kind { font: 700 20px/1 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); display: flex; align-items: center; gap: 8px; }
-  .door .top .kind::after { content: ''; border: 5px solid transparent; border-top: 6px solid var(--haze); margin-top: 6px; }
-  .door .top .pips { margin-left: auto; display: flex; gap: 5px; align-items: center; }
-  .door .top .pips i { width: 16px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); }
-  .door .top .pips i.on { background: var(--paper); }
-  .door .bot { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; background: var(--ink-900); display: flex; align-items: center; padding: 0 16px; gap: 12px; border-top: 3px solid var(--pc); }
-  .door .bot .tagn { font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; display: flex; gap: 8px; align-items: center; }
-  .door .bot .tagn::after { content: ''; border: 5px solid transparent; border-top: 6px solid var(--haze); margin-top: 6px; }
-  .door .bot .st { margin-left: auto; color: var(--haze); display: flex; align-items: center; gap: 8px; }
-  .door .bot .st.ok { color: var(--ok); } .door .bot .st.ok::before { content: ''; width: 8px; height: 8px; background: var(--ok); transform: rotate(45deg); }
-  .lv { display: flex; gap: 3px; align-items: center; } .lv i { width: 12px; height: 18px; background: var(--ink-600); transform: skewX(var(--slant)); } .lv i.on { background: var(--paper); }
-  .door.open .field { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-500); background-image: repeating-linear-gradient(100deg, transparent 0 22px, rgba(57,64,122,0.22) 22px 23px); }
-  .door.open .field .num { color: rgba(142,151,201,0.14); }
-  .door.open .join { position: absolute; left: 0; right: 0; top: 190px; text-align: center; color: var(--haze); }
-  .door.open .bot { border-top-color: var(--ink-600); }
-  .door.choosing .csp { opacity: 0.55; }
-
-  /* ---------- READY TO FIGHT: sits in the seam between roster and doors; never covers a character ---------- */
-  .rtf { display: none; position: absolute; left: -60px; right: -60px; top: 544px; height: 58px; z-index: 9; transform: skewX(var(--slant));
-    background: var(--signal); box-shadow: 0 6px 0 var(--signal-deep); align-items: center; padding: 0 180px; gap: 28px; animation: rtf var(--t-base) var(--e-snap) both; transform-origin: 0 50%; }
-  @keyframes rtf { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 -20px 0); } }
-  .rtf .w { font: 900 54px/1 'Barlow Condensed'; letter-spacing: 0.04em; color: var(--signal-ink); text-transform: uppercase; }
-  .rtf .rib { display: flex; height: 100%; } .rtf .rib i { width: 26px; height: 100%; background: var(--pc); box-shadow: inset -6px 0 0 var(--signal-ink); }
-  .rtf .ps { margin-left: auto; display: flex; align-items: center; gap: 14px; font: 700 22px/1 'Barlow'; letter-spacing: 0.16em; color: var(--signal-ink); }
-  .rtf .ps .gc.st { border-color: var(--signal-ink); color: var(--signal-ink); height: 30px; font-size: 14px; }
-  .seam { position: absolute; left: 110px; right: 110px; top: 562px; height: 20px; display: flex; align-items: center; gap: 18px; color: var(--haze); }
-  .seam i { flex: 1; height: 1px; background: rgba(244,246,255,0.14); } .seam b { color: var(--paper); font-weight: 500; }
-  body.s-ready .seam { display: none; }
-  body.s-ready .rtf { display: flex; }
-  body.s-ready .roster { opacity: 0.55; }
-  body.s-ready .cur, body.s-ready .coin.drop { animation: none; }
-  .only-ready { display: none !important; } body.s-ready .only-ready { display: flex !important; } body.s-ready .not-ready { display: none !important; }
-  body.s-ready .door.choosing .csp { opacity: 1; }
-</style>
+<link rel="stylesheet" href="_select.css">
 </head>
 <body>
 <div class="stage">
@@ -119,11 +17,12 @@
     <div class="rules">
       <span class="label k">Rules</span>
       <span class="v">4 Stock</span><i class="sep"></i><span class="v">8:00</span><i class="sep"></i><span class="v">Items Off</span><i class="sep"></i><span class="v c-haze">UCF 0.84</span>
-      <span class="lr label"><b class="gc lr">L</b><b class="gc lr">R</b> Adjust</span>
+      <span class="adj label"><b class="gc lr">L</b><b class="gc lr">R</b><span>Adjust</span></span>
     </div>
     <div class="back"><b class="gc b">B</b>BACK</div>
   </div>
 
+  <!-- 9 / 9 / 7 + Random, in vanilla positions. Tile art is a neutral stand-in: the real icons come from the player's disc. -->
   <div class="roster">
     <div class="rrow">
       <div class="t"><i class="art ph"></i><b>Dr. Mario</b></div><div class="t"><i class="art ph"></i><b>Mario</b></div>
@@ -133,7 +32,7 @@
       <div class="t"><i class="art ph"></i><b>Ganondorf</b></div>
     </div>
     <div class="rrow">
-      <div class="t"><i class="art ph"></i><b>Falco</b></div><div class="t taken lock p1"><i class="art ph"></i><b>Fox</b></div>
+      <div class="t"><i class="art ph"></i><b>Falco</b></div><div class="t taken p1"><i class="art ph"></i><b>Fox</b></div>
       <div class="t"><i class="art ph"></i><b>Ness</b></div><div class="t"><i class="art ph"></i><b>Ice Climbers</b></div>
       <div class="t"><i class="art ph"></i><b>Kirby</b></div><div class="t"><i class="art ph"></i><b>Samus</b></div>
       <div class="t"><i class="art ph"></i><b>Zelda</b></div><div class="t"><i class="art ph"></i><b>Link</b></div>
@@ -141,18 +40,20 @@
     </div>
     <div class="rrow r3">
       <div class="t"><i class="art ph"></i><b>Pichu</b></div><div class="t"><i class="art ph"></i><b>Pikachu</b></div>
-      <div class="t taken lock pcpu"><i class="art ph"></i><b>Jigglypuff</b></div><div class="t"><i class="art ph"></i><b>Mewtwo</b></div>
-      <div class="t"><i class="art ph"></i><b>Mr. Game &amp; Watch</b></div><div class="t hov p2"><i class="art ph"></i><b>Marth</b></div>
+      <div class="t taken pcpu"><i class="art ph"></i><b>Jigglypuff</b></div><div class="t"><i class="art ph"></i><b>Mewtwo</b></div>
+      <div class="t"><i class="art ph"></i><b class="fit">Mr. Game &amp; Watch</b></div><div class="t hov p2"><i class="art ph"></i><b>Marth</b></div>
       <div class="t"><i class="art ph"></i><b>Roy</b></div><div class="t rnd"><i class="art"></i><span class="q">?</span><b>Random</b></div>
     </div>
   </div>
 
-  <!-- coins + cursors live in the game's own CSS world space; the overlay only re-skins them -->
-  <div class="coin p1" style="left:392px;top:292px">P1</div>
-  <div class="coin pcpu" style="left:676px;top:430px">CPU</div>
-  <div class="coin p2 drop" style="left:1246px;top:432px">P2</div>
-  <div class="cur p2 move" data-p="P2" style="left:1290px;top:468px"><i></i></div>
-  <div class="cur p1" data-p="P1" style="left:330px;top:706px"><i></i></div>
+  <!-- coins and cursors live in the game's own cursor space; the overlay only re-skins them -->
+  <div class="coin p1 at" style="--c:1;--r:1;--fx:.24;--fy:.13">P1</div>
+  <div class="cur p1 at" data-p="P1" style="--c:1;--r:1;--fx:.60;--fy:.34"><i></i></div>
+  <div class="coin pcpu at r3s" style="--c:2;--r:2;--fx:.36;--fy:.11">CPU</div>
+  <div class="coin p2 at r3s not-ready" style="--c:5;--r:2;--fx:.16;--fy:-.07">P2</div>
+  <div class="cur p2 at r3s not-ready" data-p="P2" style="--c:5;--r:2;--fx:.43;--fy:.25"><i></i></div>
+  <div class="coin p2 at r3s only-ready" style="--c:5;--r:2;--fx:.24;--fy:.13">P2</div>
+  <div class="cur p2 at r3s only-ready" data-p="P2" style="--c:5;--r:2;--fx:.60;--fy:.34"><i></i></div>
 
   <div class="seam mono"><span><b>02 / 03</b> LOCKED IN</span><i></i><span>WAITING FOR P2</span></div>
 
@@ -165,31 +66,31 @@
   <div class="doors">
     <div class="door p1">
       <div class="top"><span class="chip p1">P1</span><span class="kind">HMN</span><span class="pips"><i></i><i class="on"></i><i></i><i></i></span></div>
-      <div class="field"><div class="ht halftone"></div><div class="num">1</div><div class="csp ph"></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">1</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
         <div class="cname"><small>STAR FOX</small>Fox</div></div>
       <div class="bot"><span class="tagn">Carl</span><span class="st ok mono">LOCKED</span></div>
     </div>
     <div class="door p2 choosing">
       <div class="top"><span class="chip p2">P2</span><span class="kind">HMN</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
-      <div class="field"><div class="ht halftone"></div><div class="num">2</div><div class="csp ph"></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">2</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
         <div class="cname"><small>FIRE EMBLEM</small>Marth</div></div>
-      <div class="bot"><span class="tagn">Mang0</span><span class="st mono not-ready">CHOOSING</span><span class="st ok mono only-ready">LOCKED</span></div>
+      <div class="bot"><span class="tagn">Nova</span><span class="st mono not-ready">CHOOSING</span><span class="st ok mono only-ready">LOCKED</span></div>
     </div>
     <div class="door pcpu">
       <div class="top"><span class="chip cpu">P3</span><span class="kind">CPU</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
-      <div class="field"><div class="ht halftone"></div><div class="num">3</div><div class="csp ph"></div>
-        <div class="cname"><small>POKEMON</small>Jigglypuff</div></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">3</div><div class="csp ph"><span class="ph-tag">PORTRAIT · DISC</span></div>
+        <div class="cname fit"><small>POKEMON</small>Jigglypuff</div></div>
       <div class="bot"><span class="label c-haze">LEVEL</span><span class="lv"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>
-        <span class="h2">9</span><span class="st ok mono">LOCKED</span></div>
+        <span class="h2">9</span><span class="st ok mono short">LOCKED</span></div>
     </div>
     <div class="door open">
       <div class="top"><span class="chip ghost">P4</span><span class="kind" style="color:var(--haze)">N/A</span></div>
-      <div class="field"><div class="num">4</div><div class="join"><div class="h2 sk" style="color:var(--mist)">Open Slot</div><div class="mono" style="margin-top:10px">CLICK N/A TO ADD HMN / CPU</div></div></div>
+      <div class="field"><div class="num">4</div><div class="join"><div class="h2 sk" style="color:var(--mist)">Open Slot</div><div class="mono" style="margin-top:10px"><span>SELECT N/A TO ADD </span><span>A PLAYER OR A CPU</span></div></div></div>
       <div class="bot"><span class="st mono">EMPTY</span></div>
     </div>
   </div>
 
-  <div class="footer" style="bottom:20px">
+  <div class="footer">
     <span class="hint"><b class="gc a">A</b>Pick up / Place</span>
     <span class="hint"><b class="gc b">B</b>Take back</span>
     <span class="hint"><b class="gc x">X</b><b class="gc y">Y</b>Costume</span>
@@ -199,7 +100,7 @@
     <span class="hint only-ready"><b class="gc st">START</b>Fight</span>
   </div>
 </div>
-<div class="dev"><a href="#">choosing</a><a href="#ready">ready to fight</a></div>
+<div class="note">CHARACTER SELECT · DIRECTION 6.5 · style frame, not a game capture · tile icons and door portraits are neutral stand-ins; the game decodes the real art from the player's disc at runtime</div>
 <script src="_stage.js"></script>
 </body>
 </html>
