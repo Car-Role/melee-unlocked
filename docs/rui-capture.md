@@ -123,7 +123,9 @@ Captured in both modes:
   the pause with no pauser, P2, a CPU, teams, Z retry, camera locked, Z held, four players,
   columns, three-digit damage and on Fountain of Dreams.
 - Review round 3: Fox Fire Foxes out of the top of the frame over its centre (`hud_lens_top`,
-  `burst_hud_lens_top`, route `offtop`): the lens clamped clear of the timer. Any match route can
+  `burst_hud_lens_top`, route `offtop`): the lens clamped clear of the timer. Four idle humans with
+  P4 falling below the bottom edge (`hud_lens_four`, `burst_hud_lens_four`): the lens clamped above
+  the HUD band, at any aspect. Any match route can
   be moved to another stage with `+stg_<stage>`.
 
 ## Known gaps

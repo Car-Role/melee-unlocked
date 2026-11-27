@@ -646,6 +646,8 @@ SHOTS += [
     ("stage_fod", "nana", "match", "fod+ov:nana", "02:02", 320, "still", "Nana percent on Fountain of Dreams (the label's outline on a bright floor)"),
     ("hud", "lens_top", "match", "offtop", "ev:off>=6", 4, "still", "Fox above the top of the frame near its centre: the lens clear of the timer (H26)"),
     ("burst_hud", "lens_top", "match", "offtop", "ev:off>=6", -2, "burst", "The lens arriving on the top edge near the timer"),
+    ("hud", "lens_four", "match", "walkoff4", "ev:off>=12", 8, "still", "Four players: P4 below the bottom edge, its lens clear of the plates (H26)"),
+    ("burst_hud", "lens_four", "match", "walkoff4", "ev:off>=12", -2, "burst", "Four players: P4's lens arriving on the bottom edge"),
     ("burst_pause", "open_fod", "match", "fod+pause", "ev:pause", -2, "burst", "Pause open on Fountain of Dreams (words over a bright picture)"),
     ("burst_pause", "close_fod", "match", "fod+pause+close", "ev:unpause", -2, "burst", "Pause close on Fountain of Dreams"),
     ("hud", "training_live", "training", "live", "abs", 2000, "still", "Training, nobody paused: both plates live (H20)"),
