@@ -746,7 +746,10 @@ static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
             int n = 0;
             if (d >= 100) out[n++] = (char) ('0' + d / 100);
             if (d >= 10) out[n++] = (char) ('0' + (d / 10) % 10);
-            out[n++] = (char) ('0' + d % 10);   /* the game prints the number alone */
+            out[n++] = (char) ('0' + d % 10);
+            /* The game prints the number alone; damage carries its sign everywhere in this UI
+             * (review round 3, ruling 3). The overlay draws it at 0.6 of the value's size. */
+            out[n++] = '%';
             out[n] = '\0';
             break;
         }

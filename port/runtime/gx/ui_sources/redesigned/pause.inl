@@ -217,9 +217,22 @@ inline void draw_training_rows(ImDrawList* dl, const theme::Fonts& f, PauseState
     Type vt = theme::role(f, Role::Title, u, 32.0f);
     vt.font = theme::pick_font(f.bc800);
     vt.tracking = 0.01f * vt.em;
+    TextOpts vo;
+    vo.tracking = vt.tracking;   // measured as drawn
+    // A damage value carries its sign at 0.6 of the value's size, on the value's baseline
+    // (round 3, ruling 3): "0%" to "999%".
+    Type sgn = theme::role(f, Role::Title, u, 32.0f * 0.6f);
+    sgn.font = vt.font;
+    sgn.tracking = 0.0f;
+    const size_t vlen = std::strlen(value);
+    const bool sign = !action && vlen > 1 && value[vlen - 1] == '%';
+    if (sign) value[vlen - 1] = '\0';
+    const float sign_gap = 2.0f * u;
+    const float value_w = theme::text_width(vt.font, vt.px, value, vo);
+    const float sign_w = sign ? sign_gap + theme::text_width(sgn.font, sgn.px, "%", TextOpts{}) : 0.0f;
     const float arrow_h = 14.0f * u, arrow_w = 8.0f * u, pad = 12.0f * u;
     float vw = 0.0f;
-    if (!action && value[0]) vw = theme::text_width(vt.font, vt.px, value, TextOpts{}) + 2.0f * (arrow_w + pad);
+    if (!action && value[0]) vw = value_w + sign_w + 2.0f * (arrow_w + pad);
     else if (sel) vw = theme::glyph_width(f, theme::Glyph::A, u * K.gs);
     Type nt = sel ? theme::role(f, Role::DisplayL, u, 56.0f * K.s) : theme::role(f, Role::DisplayM, u, 46.0f * K.s);
     nt.tracking = 0.0f;
@@ -240,7 +253,9 @@ inline void draw_training_rows(ImDrawList* dl, const theme::Fonts& f, PauseState
         arrow(x0, -1.0f);
         arrow(rx, 1.0f);
         const float cap = theme::cap_height(vt.font, vt.px);
-        theme::draw_text(dl, vt, ImVec2(std::round(x0 + arrow_w + pad), std::round(mid + cap * 0.5f)), vc, value);
+        const float vx = std::round(x0 + arrow_w + pad), vbase = std::round(mid + cap * 0.5f);
+        theme::draw_text(dl, vt, ImVec2(vx, vbase), vc, value, vo);
+        if (sign) theme::draw_text(dl, sgn, ImVec2(std::round(vx + value_w + sign_gap), vbase), vc, "%");
       }
       theme::draw_text(dl, nf, ImVec2(std::round(cx + slide + dx), std::round(mid + ncap * 0.5f)),
                        on_plate ? tok::void_(ra) : tok::mist(ra), fitted);

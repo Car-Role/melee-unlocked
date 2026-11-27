@@ -1167,7 +1167,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     tr.training_row_is_action = (1u << 6) | (1u << 7);
     // The game's words (sourceport/game/shim/mu_redesigned_ui.c, docs/redesigned-ui/training-wording.md).
     const char* kRows[8][2] = {{"SPEED", "1/2"}, {"ITEM", "MOTION-SENSOR BOMB"}, {"NO. OF CPUS", "1"}, {"CPU", "JUMP"},
-                               {"CPU DAMAGE", "42"}, {"CAMERA", "NORMAL"}, {"RESET", ""}, {"FINISH", ""}};
+                               {"CPU DAMAGE", "42%"}, {"CAMERA", "NORMAL"}, {"RESET", ""}, {"FINISH", ""}};
     for (int i = 0; i < 8; ++i) {
       std::snprintf(tr.training_labels[i], sizeof tr.training_labels[i], "%s", kRows[i][0]);
       std::snprintf(tr.training_values[i], sizeof tr.training_values[i], "%s", kRows[i][1]);
