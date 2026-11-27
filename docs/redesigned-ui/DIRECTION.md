@@ -269,6 +269,8 @@ A three-way setting in F1 Settings > Customize > Redesigned UI: **Motion: Full /
 
 - Reduced: no shake, no overshoot, no parallax or ambient motion, no travel; every transition becomes an 80 ms opacity change. Hit feedback keeps only the 80 ms flash.
 - Off: everything is instant.
+- Round 2: in Reduced and Off, anything that carries a signal or a value (GO!, GAME!, TIME!, SUDDEN DEATH, a damage value, a selected row) is at full opacity on its frame 0. The 80 ms opacity change is for decoration and for exits only.
+- Round 2, all modes: when a cursor plate travels across rows, each row's text is drawn in the plate's style inside the plate's current rect and in its resting style outside it (two clipped draws). Text never takes the plate's colours before the plate is under it.
 - Always, in every mode: no full-screen flash; no element larger than 5% of the frame changes luminance more than three times a second; hit flash is confined to the digits.
 
 ---
@@ -461,9 +463,9 @@ These are drawn natively today by `mu_ranked_setup.c`, `mu_ranked_reveal.c`, `mu
 
 Frames: `mockups/hud.html#ready`, `#go`, `#intro`. Driven by `match_banner` and `match_banner_frame`; timings below are in game frames at 60 Hz. Hidden entirely when `MU_RUI_HUD_PREF_NO_GO_TEXT` is set.
 
-- **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands.
+- **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands. The moving edge of every wipe leans 10 degrees like the blades; no wipe cuts on a vertical (round 2).
 - **GO!**: `display-xxl` 400u, `signal`, 14u `void` outline, (14, 14) shadow. The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). Both scale with the type (4:3: 320u type, 11u outline, (11, 11) shadow). Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
-- **GAME!**: same construction in `paper`, with a 12u underline in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, 16u below the baseline, as wide as the word. Holds as long as the game holds.
+- **GAME!**: same construction in `paper`, with a 16u underline (13u at the 4:3 size; round 2, was 12u) in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, 16u below the baseline, as wide as the word. Round 2: a tag-style chip, 44u high and outlined, is docked at the underline's left end with the winner's port label ("P1", "CP3", or the team name), because colour alone fails the grayscale test of principle 3. Holds as long as the game holds.
 - **TIME!**: as GAME!, without an underline and with nothing beneath it. (Round 1 removed the 96u timer digits: at TIME! they can only read 00:00.00, and the timer at the top already says so.)
 - **SUDDEN DEATH**: the READY band in `danger` with hatch end-caps; text `paper`.
 - **COMPLETE / FAILURE** (1-P): the READY band with `ok` or `danger` end-caps.
@@ -488,6 +490,8 @@ Frames: `mockups/hud.html`, `#bright`, `#four bright`.
 
 No panel, card or scrim sits behind a plate.
 
+**Layer order over the game** (round 2), bottom to top: lens rings and their docked chips, over-fighter chips, timer, plates, delta chips, banners, pause. A chip never covers the timer or a plate.
+
 **Timer.** Top centre, baseline area at y 30 to 98: BC 700 68u in cells, centiseconds at 40u in `mist`, 3.5u outline, sheared. Hidden when `timer_hidden` or not `timer_enabled`. Hours shown when `timer_shows_hours`. Under 60 s: fill `warn`. Under 10 s: fill `danger`, and each second the digits tick from scale 1.12 to 1 over `fast`. Counting-up timers never change colour.
 
 **Hit feedback.** On the frame the published damage rises:
@@ -501,9 +505,9 @@ No panel, card or scrim sits behind a plate.
 
 When damage falls (healing, respawn) the value just changes.
 
-**Stock loss.** The lost icon splits along the slant; its halves drift 14u apart and fade over 320 ms. Remaining icons close the gap with `spring-ui`. A port-colour slash crosses the plate once (200 ms). The digits switch to "0%" at 28% opacity while `is_ko_respawning`, and return to full opacity on the frame the fighter is live.
+**Stock loss.** The lost icon is the one furthest from the plate's anchor edge, so no other icon moves (round 2: the closing of the gap is removed; it drew a live icon over the dying one). It splits along the slant; its halves drift 14u apart and fade over 320 ms. A port-colour slash with a 3u `void` outline crosses the digit group once (200 ms), from the anchor edge to the group's far edge and no further; over its last four frames it shortens to nothing instead of fading. The digits switch to "0%" at 28% opacity while `is_ko_respawning`, and return to full opacity on the frame the fighter is live.
 
-**Last stock.** A 44u hatched end-cap in the port colour joins the tag at the end away from the port segment: 5u `void` stripes on an 11u pitch, closed by a solid 5u port-colour band at its far end, inside the tag's 3u `void` outline so it reads as one block on any stage. Static. The first time it applies, "LAST STOCK" appears above the plate in `label-l`, outlined, for 600 ms.
+**Last stock.** A 44u hatched end-cap in the port colour joins the tag at the end away from the port segment: 5u `void` stripes on an 11u pitch, closed by a solid 8u port-colour band at its far end (round 2, was 5u), inside the tag's 3u `void` outline. The tag's 3u port-colour bottom edge runs on under the cap to the band, so the stripes hang from a rail and the cap reads as one comb even where the outline is black on black. Static. The first time it applies, "LAST STOCK" appears 8u above the stock row in `label-l`, `paper`, outlined, for 600 ms (`paper`, not `danger`: red would read as P1's).
 
 **Eliminated.** The whole plate (digits, tag and outline together) drops to 28% and its stock row empties. In teams it stays in place.
 
@@ -511,9 +515,9 @@ When damage falls (healing, respawn) the value just changes.
 
 **Over-fighter tags.** A slanted port-colour chip, BC 800 22u `void`, 3u `void` ring, 7u pointer beneath, positioned from `tag_x`, `tag_y`. Shows the nickname when the preference is on, otherwise the port label. A CPU's chip is in its port colour and reads "CPU"; when two or more CPUs are in the match it reads "CP1" to "CP4". Hidden when `tag_visible` is 0.
 
-**Off-screen pointers.** From `offscreen_edge`: a 34u port-colour chevron on that edge at the published position, with the port label inside. No bubble.
+**Off-screen fighters** (round 2, replaces the chevron). The game's own lens picture is kept; its ring and arrows are hidden. We draw one mark: a 3u `void` plus 6u port-colour ring on the lens (centre and radius from the snapshot) and the port chip docked to it, overlapping the ring by 4u, on the side away from the screen edge. Keep-out: the ring stays clear of every plate (stock row to tag, grown by 12u) and of the timer (grown by 12u). Preferred, the shim clamps the lens centre (display only); failing that, plates, stock rows and the timer draw above the lens. The chip docks on the side away from the HUD. The lens radius may be a measured constant only while a capture with the game's widescreen option shows ring and lens within 2u; otherwise the game publishes it.
 
-**Set score** (ranked, when published): diamonds of 14u stacked at the centre between the plates, won games in the winner's port colour.
+**Set score** (ranked, when published): diamonds of 14u in two columns either side of the centre line between the plates. Each column has `ceil(best_of / 2)` slots, filled bottom-up in that side's port colour as games are won, hollow (2u `paper` 40% outline) until then (round 2: one mixed column did not read as a score).
 
 **Preferences honoured**: hide percents, hide emblems, no GO text, HUD fade, Nana percent, PAL stock icons, nicknames, stock scale, damage scale. HUD fade lowers a plate to 35% while its own fighter is within its bounds, with `fast` in and out.
 
@@ -533,7 +537,7 @@ Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_paus
 
 - Scrim: `void` 58%, in over `fast`. The HUD and the timer are drawn above the scrim and above the blade at full strength, frozen.
 - Viewfinder: four 64u corner brackets, 4u `paper`, inset 44u, scaling from 1.05 to 1 with `snap` over `base`. Top right: two pause bars and `mono-l` "PAUSED · FRAME n". This is the signature; it says what Melee's pause is, a camera.
-- Blade: from the left edge, 760u wide at mid-height (about 665u at the bottom edge, 855u at the top), `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`).
+- Blade: from the left edge, 760u wide at mid-height (about 665u at the bottom edge, 855u at the top), `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`). Round 2: the slide starts 40% in, and everything on the blade is clipped to the blade's current shape on every frame of the open and the close, so no word is ever drawn on the bare picture; the title and the Continue plate are at full opacity from frame 0.
 - On the blade from (110, 150): the pauser's chip and "NAME PAUSED" in `label-l`; "PAUSED" in `display-xl` 150u.
 - Rows of 84u from y 362. Each row is an action name at x 110 and its buttons right-aligned at x 630. There are no index numbers. Only rows the game allows are drawn; the rest are left out and the rows below move up.
   1. **Continue**: the primary action. A plate in the pauser's port colour with a (8, 8) deep-colour shadow, name in BC 800 68u `void`, the START capsule at the right in `void`. The plate never moves.
@@ -543,12 +547,12 @@ Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_paus
 - There is no separate legend: the rows are the legend.
 - If a build ever publishes a real pause cursor (`match_pause_has_cursor`), the plate follows it with `spring-ui` and the selected row takes the plate's style on frame 0. Without that flag the plate stays on Continue.
 - While the camera is being moved (stick or C-stick held), the blade slides out (`base` x 0.6, `exit`) and returns 400 ms after the stick is released; brackets and the readout stay. This needs the stick state in the snapshot; until it is published the blade stays.
-- Training pause (`match_is_training_pause`): the same blade, wider (900u), with the training options as rows that carry values in the 6.3 slider style. This one is a real menu and has a cursor.
+- Training pause (`match_is_training_pause`): the same blade, wider (900u), with the training options as rows that carry values in the 6.3 slider style. This one is a real menu and has a cursor. Round 2: row names and values are the game's own words in the game's order, transcribed from its textures and proven by a vanilla capture of every value (abbreviations spelled out: "CP" becomes "CPU"; no value may repeat its row's name). Values are BC 800 32u with 14u arrows. The cursor plate follows the 4.7 split-colour rule. Because it is a menu, one legend line sits at the blade's foot above y 800: select, change, confirm, close, in `label` with glyphs at 1.0. The host's practice hint is hidden while the game is paused.
 - No pauser known (`match_pauser < 0`): the edge and plate are `paper`.
 - Unpause: everything leaves in 100 ms; the game is live on frame 0.
-- **HUD and blade.** With three-digit damage, with columns and with four players, a plate can sit on the blade. That is allowed: plates always draw above the blade, and nothing on the blade may be placed in the HUD band (below y 820u).
+- **HUD and blade.** With three-digit damage, with columns and with four players, a plate can sit on the blade. That is allowed: plates always draw above the blade, and nothing on the blade may be placed in the HUD band (below y 820u). Round 2: inside the HUD band the blade's 14u edge is drawn in `void`, cut on a horizontal at y 820, so no digit ever sits on a saturated stripe. When any plate comes within 12u of a bottom viewfinder bracket, both bottom brackets rise so their corner sits at y 800.
 
-4:3: the frame is 1440u wide, the console sits at its centre and the timer starts at x 622, so the blade narrows to **400u at the bottom edge** (590u at the top). Its edge then passes left of the timer and left of a two-digit console plate, and the fighters at the centre of the frozen frame stay visible. Content starts at x 60 and everything on the blade scales by 0.8 (PAUSED 120u, rows 68u, names 46u and 56u, glyphs 0.85). The buttons of a row are right-aligned 40u inside the blade's edge at that row; a name shrinks to fit before it comes within 24u of its buttons.
+4:3: the frame is 1440u wide, the console sits at its centre and the timer starts at x 622, so the blade narrows to **400u at the bottom edge** (590u at the top). Its edge then passes left of the timer and left of a two-digit console plate, and the fighters at the centre of the frozen frame stay visible. Content starts at x 60 and everything on the blade scales by 0.8 (PAUSED 120u, rows 68u, names 46u and 56u; glyphs stay at 1.0, round 2, because at 0.85 the capsule captions fell to 8 px). A capsule caption is never under 12u cap height, and the START capsule on the Continue plate is solid `void` with port-colour text. The buttons of a row are right-aligned 40u inside the blade's edge at that row, so their right ends lie on one line parallel to the edge; a name shrinks to fit before it comes within 24u of its buttons.
 
 ### 6.12 Results
 
