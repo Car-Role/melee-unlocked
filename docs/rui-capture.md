@@ -15,6 +15,8 @@ python tools/rui_capture.py --list                   # shot ids and what each sh
 python tools/rui_capture.py --compare captures/rui/A captures/rui/B   # before/after sheet
 python tools/rui_capture.py --rui on --res 2560x1080 --aspect fit --surfaces hud_damage,match_ready,pause,banner_game_ov
 python tools/rui_capture.py --rui on --backend vulkan --surfaces hud_damage,pause,banner_game_ov
+python tools/rui_capture.py --rui on --aspect slippi --res 1920x1080 --surfaces hud_offscreen_human,hud_lens_plate
+python tools/rui_capture.py --rui off --surfaces train_ref --out captures/rui/p1_r3_training_ref
 ```
 
 Options: `--out DIR` (default `captures/rui/<timestamp>/`, gitignored), `--surfaces` (ids or
@@ -23,8 +25,8 @@ prefixes), `--rui on|off|both`, `--res WxH`, `--aspect 4:3|16:9|fit`, `--exe`, `
 `--keep-work`.
 
 `--aspect 4:3` draws the game at 4:3 with gutters (1440x1080 is native 4:3 with none), `16:9` uses
-True widescreen at 16:9, and `fit` widens True widescreen to the window's own shape (1728x1080 for
-16:10, 2560x1080 for 21:9).
+True widescreen at 16:9, `fit` widens True widescreen to the window's own shape (1728x1080 for
+16:10, 2560x1080 for 21:9), and `slippi` runs the Slippi 16:9 code instead (`--widescreen`).
 
 Output: `rui/` and `vanilla/` PNGs named `<surface>[_<state>].png`, `contact_sheet.png` (stills,
 modes side by side), `bursts_sheet.png`, a filmstrip PNG and a GIF per burst, the burst frames
@@ -58,7 +60,8 @@ reads. Routes can add settings lines with `RUI_SETTING_<key>` entries in their e
    off-screen marks, CPU time, vertices). A shot can anchor on an event in the probe's lines instead
    of a scene: `ev:banner=5` (GAME! appears), `ev:hit=1#2` (port 2's second damage rise), `ev:stock`,
    `ev:last`, `ev:elim`, `ev:pause`, `ev:unpause`, `ev:t<=9`, `ev:off>=30` (a mark that stays 30
-   frames). Bursts start at the event minus 2, so the event is the third frame.
+   frames), `ev:fade` / `ev:unfade` (a plate lowered by HUD fade / back at full; the `fd=` mask on
+   the budget line). Bursts start at the event minus 2, so the event is the third frame.
 4. **Determinism.** `MELEE_TEST_RUI_FIXED_DT=1` (in `port/runtime/gx/redesigned_ui.cpp`) moves the
    Redesigned UI animations forward exactly 1/60 s per drawn frame, so `--fast` runs land on the
    same animation frame every time. Runs also pass `--rng-seed` and `--time-base 1`. Two runs of the
@@ -134,7 +137,11 @@ Captured in both modes:
 - Training is reached with `MELEE_TEST_GOTO_MAJOR=300:28` from the boot and the vanilla select screens
   (the Redesigned select is turned off for that route): `pause_training` and its bursts. The first START
   on the Training select is not taken while P1's hand holds its coin, so the route presses A first.
-- HUD fade with a fighter behind a plate has no shot: no scripted position puts a fighter there.
+- HUD fade is captured with four idle humans in the columns: P4 runs off the right edge and falls
+  behind its own plate (`burst_hud_fade_in`, `burst_hud_fade_out`, 4:3). At 16:9 the fall misses the
+  plate, so those shots are 4:3 only.
+- The vanilla Training menu reference (`train_ref_*`, opt-in by name): one still per value of every
+  row, for the wording in `docs/redesigned-ui/training-wording.md`.
 - Vulkan needs `dxcompiler.dll` beside the game. The harness copies it from
   `port/third_party/dxc/bin/` into its private `_bin` when the build tree lacks it, and gives each
   Vulkan run its own `--shader-cache`: Vulkan keeps a start marker there and falls back to Direct3D 12

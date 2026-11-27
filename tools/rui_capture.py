@@ -345,15 +345,22 @@ OVERRIDES = {
     "pause_camlock": "pflags=3",
     "pause_104": "dmg=104,187",
     "fade": "fade=1",
+    "banner_game_p1": "banner=game;winner=0;stocks=2,0",
+    "banner_game_cpu": "banner=game;winner=2;stocks=0,0,2,0",
+    "banner_game_team": "banner=game;wteam=1",
+    "banner_time": "banner=time",
+    "banner_go": "banner=go",
 }
 MATRIX_DAMAGE = (0, 60, 120, 180)
 
 
 def route_match(mode, variant):
-    """`variant` is a base and optional '+' modifiers: 'pause' (START at 420; 'p2pause' by P2),
+    """`variant` is a base and optional '+' modifiers: 'pause' (START at 420; 'p2pause' by P2), 'cols'
+    (the Classic columns layout),
     'close' (START again at 560), 'zheld' (P1 holds Z in the pause), 'reduced' / 'off' (Motion),
     'ov:<key>' (an OVERRIDES entry). Bases: hud, results, columns, four, teams, cpu4[_<stage>],
-    low_time, <stage>, idle (nobody moves: the 8:00 timer ends in a tie, then Sudden Death),
+    low_time, <stage>, idle (nobody moves: the 8:00 timer ends in a tie, then Sudden Death), walkoff /
+    walkoff_l (P2 runs off the right edge / P1 off the left edge and falls),
     fakehits (idle, with +3, +24 and a +5 +7 pair drawn on Falco's plate), offhuman (P2 runs off the
     right edge and falls), mx4_<stage>_<pct> / mx2_<stage>_<pct> (four idle humans / the 1v1 console
     with every plate at <pct>)."""
@@ -383,19 +390,19 @@ def route_match(mode, variant):
         args = ["--match", MATCH_FOUR]
     elif base.startswith("cpu4"):
         args = ["--match", MATCH_CPU4.replace("31:", "%s:" % env["MELEE_TEST_VS_STAGE"], 1)]
-    elif mx and mx.group(1) == "4":
+    elif base == "walkoff4" or (mx and mx.group(1) == "4"):
         # P3 and P4 join as humans too (no CPU grey anywhere), all four standing still.
         args = ["--match", "%s:%d:%d:9:15" % (env["MELEE_TEST_VS_STAGE"], EXT["fox"], EXT["falco"])]
     if mx:
         snap.append("dmg=" + ",".join([mx.group(3)] * 4))
-    if base == "columns":
+    if base == "columns" or "cols" in mods:
         env["RUI_SETTING_redesigned_ui_hud_layout"] = "1"
     if "reduced" in mods:
         env["RUI_SETTING_redesigned_ui_motion"] = "1"
     if "off" in mods:
         env["RUI_SETTING_redesigned_ui_motion"] = "2"
     s.press("css", start_at, "START")
-    idle = base in ("idle", "fakehits", "offhuman") or mx is not None
+    idle = base in ("idle", "fakehits", "offhuman", "walkoff", "walkoff_l", "walkoff4") or mx is not None
     if not idle:
         # Both drop through their side platforms; Falco walks left into Fox, who keeps down-smashing
         # (it hits on both sides). The match section counts from GO.
@@ -409,6 +416,16 @@ def route_match(mode, variant):
         s.at("match", 60, "sx=127 Y", port=2).at("match", 64, "sx=127", port=2)
         s.at("match", 80, "sx=127 Y", port=2).at("match", 84, "sx=127", port=2)
         s.at("match", 200, "", port=2)
+    if base == "walkoff":
+        # Falco runs right and off the edge without jumping, then falls past the bottom right of the
+        # frame (HUD fade behind P2's plate; the lens on the bottom edge over P2's plate).
+        s.at("match", 30, "sx=127", port=2).at("match", 150, "", port=2)
+    if base == "walkoff4":
+        # Four idle humans; P4 runs off the right edge and falls behind its own column plate.
+        s.at("match", 30, "sx=127", port=4).at("match", 150, "", port=4)
+    if base == "walkoff_l":
+        # Fox runs left off the edge and falls past the bottom left (P1's plate in columns).
+        s.at("match", 30, "sx=-127").at("match", 150, "")
     if base == "fakehits":
         snap.append("hits=1:3@360,1:24@480,1:5@600,1:7@630")
     if "pause" in mods or base == "results":
@@ -438,10 +455,42 @@ def route_training(mode, variant):
            "RUI_SETTING_redesigned_ui_select": "0"}
     s.press("abs", 900, "A").press("abs", 1000, "START")   # P1 puts down the coin it holds; both doors hold Fox
     s.press("abs", 1200, "START")          # the stage under the cursor
+    if variant == "live":
+        return s, env, [], 2100            # the match itself, nobody paused (H20: live plates)
     s.press("abs", 1900, "START")          # the Training menu
+    m = re.fullmatch(r"vals_(\d)", variant)
+    if m:
+        # The vanilla reference (review round 2, ruling 1): the cursor walks down to raw row r of
+        # gm_1884.c (row 5 is skipped by the game) and right is pressed every TRAINING_STEP frames
+        # through every value the row has; one still per value. Damage steps one at a time, so its
+        # row also goes left from 0 (to 999).
+        raw = int(m.group(1))
+        downs = raw if raw < 5 else raw - 1
+        for k in range(downs):
+            s.press("abs", TRAINING_T0 + 20 * k, DOWN, hold=4)
+        f = TRAINING_T0 + 20 * downs + 40
+        tok = "sx=-127" if raw == 4 else "sx=127"
+        presses = TRAINING_VALUES[raw] - 1
+        for k in range(presses):
+            s.press("abs", f + TRAINING_STEP * k, tok, hold=4)
+        return s, env, [], f + TRAINING_STEP * (presses + 1) + 60
     for k in range(3):
         s.press("abs", 2000 + 20 * k, DOWN)
     return s, env, [], 2300
+
+
+# The vanilla Training menu (gm_1884.c fn_801891F4): values per raw row, and the pacing of the
+# reference route. Row 4 (damage) is 0..999; its reference walks 0 -> 999 -> 998 -> 997.
+TRAINING_T0, TRAINING_STEP = 2000, 24
+TRAINING_VALUES = {0: 6, 1: 30, 2: 3, 3: 6, 4: 4, 6: 3}
+TRAINING_ROW_NAMES = {0: "speed", 1: "item", 2: "cpus", 3: "cpu_action", 4: "damage", 6: "camera"}
+
+
+def training_value_frame(raw, k):
+    """The boot frame of the still showing value k of raw row r (the k-th press has settled)."""
+    downs = raw if raw < 5 else raw - 1
+    first = TRAINING_T0 + 20 * downs + 40
+    return first - 12 if k == 0 else first + TRAINING_STEP * (k - 1) + 16
 
 
 ROUTES = {"boot": route_boot, "css": route_css, "sss": route_sss, "match": route_match, "training": route_training}
@@ -537,7 +586,7 @@ SHOTS += [
     ("burst_hud", "timer_60", "match", "low_time", "ev:t<=59", -2, "burst", "Timer crossing 60 s"),
     ("burst_hud", "timer_10", "match", "low_time", "ev:t<=9", -2, "burst", "Timer crossing 10 s with the per-second tick"),
     ("burst_pause", "close", "match", "pause+close", "ev:unpause", -2, "burst", "Pause close (100 ms)"),
-    ("pause", "training", "training", "menu", "ev:tp", 200, "still", "The Training pause menu, cursor on CPU ACTION"),
+    ("pause", "training", "training", "menu", "ev:tp", 200, "still", "The Training pause menu, cursor on the CPU row"),
     ("burst_pause", "training_cursor", "training", "menu", "ev:tp", 96, "burst", "The Training menu cursor moving down two rows (plate on spring-ui)"),
     ("burst_pause", "training_open", "training", "menu", "ev:tp", -2, "burst", "Training menu open, then the cursor moving down"),
     ("burst_hud", "offscreen", "match", "cpu4_fod", "ev:off>=30", -2, "burst", "A fighter leaving the screen: one mark, the lens with our ring"),
@@ -574,6 +623,35 @@ SHOTS += [
     ("pause", "p1_104", "match", "pause+ov:pause_104", "ev:pause", 40, "still", "P1 at 104% under the blade's edge"),
     ("pause", "fod", "match", "fod+pause", "ev:pause", 40, "still", "Paused on Fountain of Dreams (bright)"),
 ]
+# Review round 2 (docs/redesigned-ui/reviews/round2.md section 6).
+SHOTS += [
+    ("burst_hud", "fade_in", "match", "walkoff4+ov:fade", "ev:fade", -2, "burst", "HUD fade: P4 falls behind its own column plate (35% within fast)"),
+    ("burst_hud", "fade_out", "match", "walkoff4+ov:fade", "ev:unfade", -12, "burst", "HUD fade: the plate back to full within fast"),
+    ("burst_hud", "stock_console", "match", "walkoff", "ev:stock", -2, "burst", "Stock loss in the 1v1 console: the outermost icon splits, nothing moves"),
+    ("burst_hud", "stock_columns", "match", "walkoff+cols", "ev:stock", -2, "burst", "Stock loss in the Classic columns"),
+    ("burst_hud", "walkoff_pre", "match", "walkoff4+ov:fade", "ev:off>=12", -40, "burst", "P4 falling past its plate before the lens"),
+    ("hud", "lens_plate", "match", "walkoff", "ev:off>=12", 8, "still", "A human (P2) below the bottom edge over P2's plate: lens under the plate"),
+    ("burst_hud", "lens_plate", "match", "walkoff", "ev:off>=12", -2, "burst", "The lens arriving on the bottom edge over P2's plate"),
+    ("burst_pause", "open_fod", "match", "fod+pause", "ev:pause", -2, "burst", "Pause open on Fountain of Dreams (words over a bright picture)"),
+    ("burst_pause", "close_fod", "match", "fod+pause+close", "ev:unpause", -2, "burst", "Pause close on Fountain of Dreams"),
+    ("hud", "training_live", "training", "live", "abs", 2000, "still", "Training, nobody paused: both plates live (H20)"),
+    ("burst_banner", "game_reduced", "match", "cpu4+reduced", "ev:banner=5", -2, "burst", "GAME! in with Motion: Reduced"),
+    ("burst_banner", "game_off", "match", "cpu4+off", "ev:banner=5", -2, "burst", "GAME! in with Motion: Off"),
+    ("burst_banner", "time_reduced", "match", "low_time+reduced", "ev:banner=1", -2, "burst", "TIME! in with Motion: Reduced"),
+    ("burst_banner", "time_off", "match", "low_time+off", "ev:banner=1", -2, "burst", "TIME! in with Motion: Off"),
+    ("burst_banner", "sudden_reduced", "match", "idle+reduced", "ev:banner=2", -2, "burst", "SUDDEN DEATH in with Motion: Reduced"),
+    ("burst_banner", "sudden_off", "match", "idle+off", "ev:banner=2", -2, "burst", "SUDDEN DEATH in with Motion: Off"),
+    ("banner", "game_p1_ov", "match", "hud+ov:banner_game_p1", "02:02", 320, "still", "GAME! won by P1: underline and the P1 chip (forced banner)"),
+    ("banner", "game_cpu_ov", "match", "four+ov:banner_game_cpu", "02:02", 320, "still", "GAME! won by a CPU (P3): the CP3 chip (forced banner)"),
+    ("banner", "game_team_ov", "match", "teams+ov:banner_game_team", "02:02", 320, "still", "GAME! won by the blue team (forced banner)"),
+    ("banner", "game_fd_ov", "match", "fd+ov:banner_game_p1", "02:02", 320, "still", "GAME! on Final Destination (forced banner, P1)"),
+]
+# The vanilla Training menu, one still per value of every row (review round 2, ruling 1). Run with
+# --rui off; the wording of the Redesigned Training pause is transcribed from these.
+for _raw, _n in TRAINING_VALUES.items():
+    for _k in range(_n):
+        SHOTS.append(("train_ref", "%s_%02d" % (TRAINING_ROW_NAMES[_raw], _k), "training", "vals_%d" % _raw, "abs",
+                      training_value_frame(_raw, _k), "still", "Vanilla Training menu: %s, value %d" % (TRAINING_ROW_NAMES[_raw], _k)))
 # The legibility matrix (6.10): six stages by 0 / 60 / 120 / 180%, four idle humans and the console.
 for _stage in STAGE_VARIANTS:
     for _pct in MATRIX_DAMAGE:
@@ -593,7 +671,7 @@ def shot_id(shot):
     return shot[0] + ("_" + shot[1] if shot[1] else "")
 
 
-DEFAULT_SKIP = {shot_id(s_) for s_ in SHOTS if _long(s_)}   # long matches; add with --surfaces or --all
+DEFAULT_SKIP = {shot_id(s_) for s_ in SHOTS if _long(s_) or s_[0] == "train_ref"}   # long matches and the vanilla reference
 
 
 # ------------------------------------------------------------------------------------------------
@@ -638,7 +716,7 @@ SCENE_RE = re.compile(r"scene: major ([0-9A-Fa-f]{2}) minor ([0-9A-Fa-f]{2}) \(f
 # One line per overlay frame with MELEE_TEST_RUI_BUDGET=1 (port/runtime/gx/redesigned_ui.cpp).
 BUDGET_RE = re.compile(r"rui-budget seq=(\d+) screen=(\d+) banner=(\d+) bf=(\d+) paused=(\d+) tp=(\d+) t=(-?\d+) "
                        r"off=(\d+) dmg=(-?\d+),(-?\d+),(-?\d+),(-?\d+) stk=(-?\d+),(-?\d+),(-?\d+),(-?\d+) "
-                       r"us=([\d.]+) vtx=(-?\d+)")
+                       r"us=([\d.]+) vtx=(-?\d+)(?: fd=(\d+))?")
 
 
 def budget_lines(text):
@@ -647,7 +725,8 @@ def budget_lines(text):
         g = m.groups()
         out.append({"seq": int(g[0]), "screen": int(g[1]), "banner": int(g[2]), "bf": int(g[3]), "paused": int(g[4]),
                     "tp": int(g[5]), "t": int(g[6]), "off": int(g[7]), "dmg": [int(v) for v in g[8:12]],
-                    "stk": [int(v) for v in g[12:16]], "us": float(g[16]), "vtx": int(g[17])})
+                    "stk": [int(v) for v in g[12:16]], "us": float(g[16]), "vtx": int(g[17]),
+                    "fd": int(g[18] or 0)})
     return out
 
 
@@ -664,7 +743,7 @@ def find_event(lines, spec):
             break
     seen, prev = 0, None
     # Before the first match frame nothing is up: READY on the match's first frame is an onset too.
-    rest = {"banner": 0, "paused": 0, "tp": 0, "t": 1 << 30, "off": 0, "dmg": [-1] * 4, "stk": [-1] * 4}
+    rest = {"banner": 0, "paused": 0, "tp": 0, "t": 1 << 30, "off": 0, "fd": 0, "dmg": [-1] * 4, "stk": [-1] * 4}
     for ln in lines:
         if ln["screen"] != 5:
             prev = None
@@ -686,6 +765,10 @@ def find_event(lines, spec):
                 hit = any(a >= 1 and b == 0 for a, b in zip(prev["stk"], ln["stk"]))
             elif name == "pause":
                 hit = ln["paused"] == 1 and prev["paused"] == 0
+            elif name == "fade":
+                hit = ln["fd"] != 0 and prev.get("fd", 0) == 0
+            elif name == "unfade":
+                hit = ln["fd"] == 0 and prev.get("fd", 0) != 0
             elif name == "tp":
                 hit = ln["tp"] == 1 and prev["tp"] == 0
             elif name == "unpause":
@@ -755,6 +838,7 @@ class Runner:
                "--rng-seed", "305419896", "--time-base", "1",
                "--script", str(d / "script.txt"), "--frames", str(frames)]
         cmd += (["--aspect", "4:3"] if self.args.aspect == "4:3" else
+                ["--widescreen"] if self.args.aspect == "slippi" else
                 ["--true-widescreen=fit"] if self.args.aspect == "fit" else ["--true-widescreen=16:9"])
         cmd += extra
         if self.args.backend == "vulkan":
@@ -933,8 +1017,9 @@ def main():
     ap.add_argument("--all", action="store_true", help="include slow shots (hud_low_time)")
     ap.add_argument("--rui", choices=["on", "off", "both"], default="both")
     ap.add_argument("--res", default="1920x1080")
-    ap.add_argument("--aspect", choices=["4:3", "16:9", "fit"], default="4:3",
-                    help="4:3 gutters, True widescreen 16:9, or 'fit' (True widescreen at the window's shape)")
+    ap.add_argument("--aspect", choices=["4:3", "16:9", "fit", "slippi"], default="4:3",
+                    help="4:3 gutters, True widescreen 16:9, 'fit' (True widescreen at the window's shape), or "
+                         "'slippi' (the Slippi 16:9 code, --widescreen)")
     ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
     ap.add_argument("--exe", type=Path)
@@ -982,6 +1067,8 @@ def main():
             ap.error("no shot matches --surfaces (see --list)")
     elif not args.all:
         wanted = [s for s in SHOTS if shot_id(s) not in DEFAULT_SKIP]
+    else:
+        wanted = [s for s in SHOTS if s[0] != "train_ref"]   # the vanilla reference only by name
     modes = ["rui", "vanilla"] if args.rui == "both" else [MODES[args.rui]]
 
     t_start = time.monotonic()
