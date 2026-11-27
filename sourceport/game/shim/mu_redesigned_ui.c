@@ -761,23 +761,27 @@ static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
 }
 
 /* The off-screen lens: where the game drew its lupe this frame (ifmagnify.c sets the root joint's
- * translation from the edge position, x * 0.09125 and y * the zoom's y scale, in 640x480 units about
- * the centre). Published after the frame's render, so it is the picture on screen. */
+ * translation from the edge position, x * 0.09125 and y * the zoom's y scale). The HUD camera shows
+ * one unit as 1 / 0.09125 px across and 10 px down on the 640x480 picture. The Slippi 16:9 code
+ * (review round 2, ruling 4: the ring missed the lens by about 100u there) changes only the
+ * constants the position is built from, not the HUD camera's y scale, and narrows the HUD's x by
+ * the same factor as the tags (ifnametag.c: 6.89 / 10). Published after the frame's render, so it
+ * is the picture on screen. */
 #define RUI_LENS_RADIUS 27.0f   /* the lens picture's radius in 640x480 units (lupe model) */
 
 static void rui_publish_lens(MuRuiHudPlayerExt* ext, int slot)
 {
     const ifMagnifyPlayer* mp = &ifMagnify_804A1DE0.player[slot];
     HSD_JObj* root;
-    float sy;
+    float sx;
     ext->lens_x = ext->lens_y = __builtin_nanf("");
     ext->lens_r = 0.0f;
     ext->lens_edge = MU_RUI_EDGE_NONE;
     if (!mp->state.is_offscreen || mp->gobj == NULL || mp->gobj->hsd_obj == NULL) return;
     root = (HSD_JObj*) mp->gobj->hsd_obj;
-    sy = mu_widescreen() ? 0.071f : 0.1f;
-    ext->lens_x = 320.0f + HSD_JObjGetTranslationX(root) / 0.09125f;
-    ext->lens_y = 240.0f - HSD_JObjGetTranslationY(root) / sy;
+    sx = mu_widescreen() ? (6.89f / 10.0f) : 1.0f;
+    ext->lens_x = 320.0f + sx * HSD_JObjGetTranslationX(root) / 0.09125f;
+    ext->lens_y = 240.0f - HSD_JObjGetTranslationY(root) / 0.1f;
     ext->lens_r = RUI_LENS_RADIUS;
     ext->lens_edge = rui_map_magnify_edge((int) mp->state.edge);
 }
