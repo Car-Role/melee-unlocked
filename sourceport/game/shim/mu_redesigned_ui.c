@@ -705,25 +705,29 @@ static uint8_t rui_map_magnify_edge(int mag_edge)
 }
 
 /* The vanilla Training pause menu (gm_1884.c), published as rows (DIRECTION.md 6.11). The game
- * draws its labels and most values as textures, so the wording is ours: raw row 5 is never reached
- * by the cursor and is left out. Read only. */
-static const char* const rui_training_speed[6] = { "X2", "X1.5", "X1", "X2/3", "X1/2", "X1/4" };
-static const char* const rui_training_cpu[6] = { "STOP", "WALK", "JUMP", "ATTACK", "CPU", "HUMAN" };
-static const char* const rui_training_camera[3] = { "NORMAL", "FIXED", "FREE" };
-/* gmTraining_ItemTable order (gm_1884.c). */
-static const char* const rui_training_items[31] = {
+ * draws its labels and values as textures, so the words are transcribed from a vanilla capture of
+ * every value (review round 2, ruling 1; docs/redesigned-ui/training-wording.md): the game's words in
+ * the game's order, in our caps, abbreviations spelled out ("CP" is "CPU"), speeds as the game prints
+ * them. Raw row 5 is never reached by the cursor and is left out. Read only. */
+/* Indexed by the game's value (UTF-8 multiplication sign); the menu opens on 2, the game's "x 1". */
+static const char* const rui_training_speed[6] = { "\xC3\x97" "2", "\xC3\x97" "1.5", "\xC3\x97" "1", "2/3", "1/2", "1/4" };
+static const char* const rui_training_cpu[6] = { "STAND", "WALK", "EVADE", "JUMP", "ATTACK", "HUMAN" };
+static const char* const rui_training_camera[3] = { "NORMAL", "ZOOM", "FREE" };
+/* gmTraining_ItemTable order (gm_1884.c); the cursor cycles 0..29. */
+static const char* const rui_training_items[30] = {
     "FOOD", "MAXIM TOMATO", "HEART CONTAINER", "RAY GUN", "FIRE FLOWER", "SUPER SCOPE", "STAR ROD",
     "LIP'S STICK", "BEAM SWORD", "HOME-RUN BAT", "FAN", "HAMMER", "GREEN SHELL", "RED SHELL", "FLIPPER",
-    "FREEZIE", "MR. SATURN", "POKE BALL", "BOB-OMB", "MOTION-SENSOR BOMB", "SUPER MUSHROOM",
+    "FREEZIE", "MR. SATURN", "POK\xC3\x89 BALL", "BOB-OMB", "MOTION-SENSOR BOMB", "SUPER MUSHROOM",
     "POISON MUSHROOM", "STARMAN", "PARASOL", "WARP STAR", "METAL BOX", "BUNNY HOOD", "SCREW ATTACK",
-    "BARREL CANNON", "CLOAKING DEVICE", "NONE" };
+    "BARREL CANNON", "CLOAKING DEVICE" };
 
 static int rui_clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
 {
     static const int raw_rows[8] = { 0, 1, 2, 3, 4, 6, 7, 8 };
-    static const char* const labels[8] = { "SPEED", "ITEM", "CPUS", "CPU ACTION", "DAMAGE", "CAMERA", "RESET", "EXIT" };
+    /* The game's own row names: Speed, Item, No. of CPs, CP:, CP Damage, Camera, Reset, Finish. */
+    static const char* const labels[8] = { "SPEED", "ITEM", "NO. OF CPUS", "CPU", "CPU DAMAGE", "CAMERA", "RESET", "FINISH" };
     const CssSubStruct* sub = &gm_80473814;
     int i, cur = 0;
     for (i = 0; i < 8; ++i) {
@@ -734,7 +738,7 @@ static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
         rui_copy_ascii(snap->training_labels[i], sizeof snap->training_labels[i], labels[i]);
         switch (raw) {
         case 0: rui_copy_ascii(out, cap, rui_training_speed[rui_clampi(v, 0, 5)]); break;
-        case 1: rui_copy_ascii(out, cap, rui_training_items[rui_clampi(v, 0, 30)]); break;
+        case 1: rui_copy_ascii(out, cap, rui_training_items[rui_clampi(v, 0, 29)]); break;
         case 2: out[0] = (char) ('1' + rui_clampi(v, 0, 2)); out[1] = '\0'; break;
         case 3: rui_copy_ascii(out, cap, rui_training_cpu[rui_clampi(v, 0, 5)]); break;
         case 4: {
@@ -742,8 +746,7 @@ static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
             int n = 0;
             if (d >= 100) out[n++] = (char) ('0' + d / 100);
             if (d >= 10) out[n++] = (char) ('0' + (d / 10) % 10);
-            out[n++] = (char) ('0' + d % 10);
-            out[n++] = '%';
+            out[n++] = (char) ('0' + d % 10);   /* the game prints the number alone */
             out[n] = '\0';
             break;
         }
@@ -875,7 +878,7 @@ void mu_rui_publish_frame(void)
         }
 
         if (rules != NULL) {
-            snap.match_is_teams = (uint8_t) (rules->is_teams ? 1 : 0);
+            snap.match_is_teams = (uint8_t) ((rules->is_teams && !snap.match_is_training) ? 1 : 0);
             snap.match_is_stock = (uint8_t) (rules->is_stock ? 1 : 0);
             snap.match_is_stamina = (uint8_t) (rules->match_kind == 3 ? 1 : 0);
             snap.stage_kind = (uint8_t) rules->stkind;
@@ -957,7 +960,9 @@ void mu_rui_publish_frame(void)
 
             hp->char_kind = (uint8_t) Player_GetPlayerCharacter(slot);
             hp->costume = (uint8_t) Player_GetCostumeId(slot);
-            hp->team = (int8_t) (gm_8016B168() ? Player_GetTeam(slot) : -1);
+            /* Training has no teams: its rules block can still read as teams, which turned the
+             * CPU's plate grey (review round 2, H20). */
+            hp->team = (int8_t) ((gm_8016B168() && !snap.match_is_training) ? Player_GetTeam(slot) : -1);
             hp->stocks = (uint8_t) (Player_GetStocks(slot) < 0 ? 0 : Player_GetStocks(slot));
             hp->damage = (int16_t) ifStatus_HudInfo.players[slot].damage_percent;
             hp->nana_damage = (int16_t) rui_nana_damage(slot);
@@ -1005,7 +1010,8 @@ void mu_rui_publish_frame(void)
                                               rui_combo_stun_action(fp->motion_id)) ? 1 : 0);
                     hp->is_ko_respawning = (uint8_t) (
                         (fp->x221F_b1 || fp->is_sleeping || fp->motion_id <= 11 ||
-                         (ifStatus_HudInfo.players[slot].flags.hide_all_digits && !snap.match_paused)) ? 1 : 0);
+                         (ifStatus_HudInfo.players[slot].flags.hide_all_digits && !snap.match_paused &&
+                          !snap.match_is_training_pause)) ? 1 : 0);
                 } else {
                     hp->alive = 0;
                     hp->damage_exact = (float) hp->damage;

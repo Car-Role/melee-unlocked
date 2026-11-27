@@ -581,8 +581,8 @@ typedef struct MuRedesignedUiSnapshot {
     uint8_t training_row_is_action; /* bit i: row i is an action (Reset, Exit) with no value */
     uint8_t training_open_frame;  /* open/close animation frame of the vanilla menu (0..30) */
     uint8_t match_pad_v4[2];
-    char training_labels[8][16];  /* ASCII upper case, e.g. "SPEED" */
-    char training_values[8][20];  /* ASCII upper case, e.g. "1/2"; empty for an action row */
+    char training_labels[8][16];  /* upper case (UTF-8), e.g. "SPEED" */
+    char training_values[8][20];  /* upper case (UTF-8), e.g. "1/2"; empty for an action row */
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus
