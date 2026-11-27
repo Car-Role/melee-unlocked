@@ -402,7 +402,6 @@ inline void emit_ink(ImDrawList* dl, ImFont* font, float px, const std::vector<G
       for (size_t i = 0; i < quads.size(); ++i) if (entries[i] && entries[i]->page == page) ++count;
       if (!count) continue;
       dl->PushTexture(tex->GetTexRef());
-      dl->PrimReserve(count * 6, count * 4);
       const float iw = 1.0f / (float)tex->Width, ih = 1.0f / (float)tex->Height;
       for (size_t i = 0; i < quads.size(); ++i) {
         const ink_detail::Entry* e = entries[i];
@@ -410,8 +409,9 @@ inline void emit_ink(ImDrawList* dl, ImFont* font, float px, const std::vector<G
         const ImVec2 a(quads[i].p0.x - e->pad + off.x, quads[i].p0.y - e->pad + off.y);
         const ImVec2 c(a.x + e->w, a.y + e->h);
         const ImVec2 uv0(e->x * iw, e->y * ih), uv1((e->x + e->w) * iw, (e->y + e->h) * ih);
-        dl->PrimQuadUV(m(a), m(ImVec2(c.x, a.y)), m(c), m(ImVec2(a.x, c.y)),
-                       uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y), col);
+        const ImVec2 p[4] = {m(a), m(ImVec2(c.x, a.y)), m(c), m(ImVec2(a.x, c.y))};
+        const ImVec2 uv[4] = {uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y)};
+        prim_quad_uv_clipped(dl, p, uv, col);
       }
       dl->PopTexture();
     }

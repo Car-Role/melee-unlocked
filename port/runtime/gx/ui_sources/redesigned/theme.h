@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -138,6 +139,104 @@ struct Affine {
     Affine a; a.m01 = -k; a.tx = k * y0; return a;
   }
 };
+
+// =============================================================================================
+// Half-plane clips (review round 2: F9, F11, P12). ImGui clips on axis-aligned rects only; the
+// system's edges lean. A ClipScope pushes planes that poly4 (so rect_m, blade, hatch, the chip),
+// emit_glyphs and emit_ink (so all text and its ink) honour: a slanted wipe, a blade-shaped
+// container and a moving cursor plate clip shapes and type on their own leaning edges. Circles,
+// images and ImGui's own primitives are not clipped by planes. A plane keeps a*x + b*y + c >= 0
+// in screen space.
+// =============================================================================================
+struct Plane { float a = 0.0f, b = 0.0f, c = 0.0f; };
+inline std::vector<Plane>& clip_planes() {
+  thread_local std::vector<Plane> planes;
+  return planes;
+}
+struct ClipScope {
+  size_t keep;
+  ClipScope(const Plane* p, size_t n) : keep(clip_planes().size()) { clip_planes().insert(clip_planes().end(), p, p + n); }
+  ClipScope(std::initializer_list<Plane> p) : ClipScope(p.begin(), p.size()) {}
+  ~ClipScope() { clip_planes().resize(keep); }
+  ClipScope(const ClipScope&) = delete;
+  ClipScope& operator=(const ClipScope&) = delete;
+};
+inline Plane flip(const Plane& p) { return Plane{-p.a, -p.b, -p.c}; }
+// Keeps what lies left of (or right of) the line through (x, y) that leans with the slant
+// (x grows by tan 10 deg per unit going up), the shape of every blade's edge.
+inline Plane keep_left_of_slant(float x, float y) { return Plane{-1.0f, -kTanSlant, x + kTanSlant * y}; }
+inline Plane keep_right_of_slant(float x, float y) { return flip(keep_left_of_slant(x, y)); }
+inline Plane keep_below(float y) { return Plane{0.0f, 1.0f, -y}; }   // screen y >= y0
+inline Plane keep_above(float y) { return Plane{0.0f, -1.0f, y}; }   // screen y <= y0
+
+struct ClipVert { ImVec2 p, uv; };
+// Sutherland-Hodgman against the active planes. Returns the vertex count (0: all outside).
+inline int clip_convex(const ClipVert* in, int n, ClipVert* out, int cap) {
+  const auto& planes = clip_planes();
+  thread_local std::vector<ClipVert> a, b;
+  a.assign(in, in + n);
+  for (const Plane& pl : planes) {
+    b.clear();
+    const int m = (int)a.size();
+    for (int i = 0; i < m; ++i) {
+      const ClipVert& p = a[i];
+      const ClipVert& q = a[(i + 1) % m];
+      const float dp = pl.a * p.p.x + pl.b * p.p.y + pl.c, dq = pl.a * q.p.x + pl.b * q.p.y + pl.c;
+      if (dp >= 0.0f) b.push_back(p);
+      if ((dp >= 0.0f) != (dq >= 0.0f)) {
+        const float t = dp / (dp - dq);
+        b.push_back(ClipVert{ImVec2(p.p.x + (q.p.x - p.p.x) * t, p.p.y + (q.p.y - p.p.y) * t),
+                             ImVec2(p.uv.x + (q.uv.x - p.uv.x) * t, p.uv.y + (q.uv.y - p.uv.y) * t)});
+      }
+    }
+    a.swap(b);
+    if (a.size() < 3) return 0;
+  }
+  const int k = std::min((int)a.size(), cap);
+  for (int i = 0; i < k; ++i) out[i] = a[i];
+  return k;
+}
+// One textured quad (corners in order), through the planes. Reserves its own room.
+inline void prim_quad_uv_clipped(ImDrawList* dl, const ImVec2 (&p)[4], const ImVec2 (&uv)[4], ImU32 col) {
+  if (clip_planes().empty()) {
+    dl->PrimReserve(6, 4);
+    dl->PrimQuadUV(p[0], p[1], p[2], p[3], uv[0], uv[1], uv[2], uv[3], col);
+    return;
+  }
+  const ClipVert in[4] = {{p[0], uv[0]}, {p[1], uv[1]}, {p[2], uv[2]}, {p[3], uv[3]}};
+  ClipVert out[16];
+  const int n = clip_convex(in, 4, out, 16);
+  if (n < 3) return;
+  dl->PrimReserve((n - 2) * 3, n);
+  const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
+  for (int i = 0; i < n; ++i) dl->PrimWriteVtx(out[i].p, out[i].uv, col);
+  for (int i = 1; i + 1 < n; ++i) {
+    dl->PrimWriteIdx(first);
+    dl->PrimWriteIdx((ImDrawIdx)(first + i));
+    dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
+  }
+}
+
+// The cursor-plate rule (DIRECTION 4.7, round 2), for every cursor from here on: `draw(true)` is
+// drawn inside the plate's current region (its planes) and `draw(false)` everywhere outside it, so
+// text takes the plate's colours only where the plate is under it, on every frame of its travel.
+// The outside of a convex region is cut into disjoint convex pieces (outside plane i, inside
+// planes 0..i-1).
+template <class F>
+inline void draw_split(const Plane* region, size_t n, F&& draw) {
+  {
+    ClipScope in(region, n);
+    draw(true);
+  }
+  for (size_t i = 0; i < n && i < 8; ++i) {
+    Plane piece[8];
+    size_t k = 0;
+    for (size_t j = 0; j < i; ++j) piece[k++] = region[j];
+    piece[k++] = flip(region[i]);
+    ClipScope out(piece, k);
+    draw(false);
+  }
+}
 
 // =============================================================================================
 // 3.3 Units and grid. 1u = picture height / 1080. Layout stays inside the centred 16:9 safe frame
@@ -338,7 +437,7 @@ inline float kern_pair(unsigned int a, unsigned int b) {
   static const Pair kPairs[] = {
       {'P', 'A', -0.05f}, {'A', 'Y', -0.05f}, {'Y', 'A', -0.05f}, {'A', 'T', -0.04f}, {'T', 'A', -0.04f},
       {'L', 'Y', -0.04f}, {'A', 'V', -0.03f}, {'V', 'A', -0.03f}, {'L', 'T', -0.03f}, {'F', 'O', -0.03f},
-      {'T', 'O', -0.03f}, {'R', 'A', -0.02f}, {'U', 'A', -0.02f}, {'A', 'U', -0.01f},
+      {'T', 'O', -0.03f}, {'T', 'R', -0.03f}, {'R', 'A', -0.02f}, {'U', 'A', -0.02f}, {'A', 'U', -0.01f},
   };
   for (const Pair& p : kPairs)
     if ((unsigned int)p.a == a && (unsigned int)p.b == b) return p.em;
@@ -433,7 +532,6 @@ inline void emit_glyphs(ImDrawList* dl, ImFont* font, const std::vector<GlyphQua
   if (quads.empty() || alpha_of(col) <= 0.0f) return;
   font = pick_font(font);
   dl->PushTexture(font->OwnerAtlas->TexRef);
-  dl->PrimReserve((int)quads.size() * 6, (int)quads.size() * 4);
   const bool snap = m.is_translation();
   for (const GlyphQuad& q : quads) {
     ImVec2 a = q.p0, c = q.p1;
@@ -442,8 +540,9 @@ inline void emit_glyphs(ImDrawList* dl, ImFont* font, const std::vector<GlyphQua
       const float dy = std::round(a.y + m.ty) - (a.y + m.ty);
       a.x += dx; c.x += dx; a.y += dy; c.y += dy;
     }
-    dl->PrimQuadUV(m(a), m(ImVec2(c.x, a.y)), m(c), m(ImVec2(a.x, c.y)),
-                   q.uv0, ImVec2(q.uv1.x, q.uv0.y), q.uv1, ImVec2(q.uv0.x, q.uv1.y), col);
+    const ImVec2 p[4] = {m(a), m(ImVec2(c.x, a.y)), m(c), m(ImVec2(a.x, c.y))};
+    const ImVec2 uv[4] = {q.uv0, ImVec2(q.uv1.x, q.uv0.y), q.uv1, ImVec2(q.uv0.x, q.uv1.y)};
+    prim_quad_uv_clipped(dl, p, uv, col);
   }
   dl->PopTexture();
 }
@@ -534,7 +633,27 @@ inline float fit_text(const Type& t, const char* text, const TextOpts& o_in, flo
 inline void poly4(ImDrawList* dl, const Affine& m, ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d, ImU32 col) {
   if (alpha_of(col) <= 0.0f) return;
   const ImVec2 pts[4] = {m(a), m(b), m(c), m(d)};
-  dl->AddConvexPolyFilled(pts, 4, col);
+  if (clip_planes().empty()) { dl->AddConvexPolyFilled(pts, 4, col); return; }
+  const ClipVert in[4] = {{pts[0], {}}, {pts[1], {}}, {pts[2], {}}, {pts[3], {}}};
+  ClipVert out[16];
+  const int n = clip_convex(in, 4, out, 16);
+  if (n < 3) return;
+  ImVec2 q[16];
+  for (int i = 0; i < n; ++i) q[i] = out[i].p;
+  dl->AddConvexPolyFilled(q, n, col);
+}
+// A convex polygon of up to eight points, through the clip planes.
+inline void poly_n(ImDrawList* dl, const ImVec2* pts, int n, ImU32 col) {
+  if (alpha_of(col) <= 0.0f || n < 3 || n > 8) return;
+  if (clip_planes().empty()) { dl->AddConvexPolyFilled(pts, n, col); return; }
+  ClipVert in[8];
+  for (int i = 0; i < n; ++i) in[i] = ClipVert{pts[i], ImVec2()};
+  ClipVert out[24];
+  const int m = clip_convex(in, n, out, 24);
+  if (m < 3) return;
+  ImVec2 q[24];
+  for (int i = 0; i < m; ++i) q[i] = out[i].p;
+  dl->AddConvexPolyFilled(q, m, col);
 }
 inline void rect_m(ImDrawList* dl, const Affine& m, ImVec2 p0, ImVec2 p1, ImU32 col) {
   poly4(dl, m, p0, ImVec2(p1.x, p0.y), p1, ImVec2(p0.x, p1.y), col);
@@ -654,12 +773,30 @@ inline void blueprint_grid_m(ImDrawList* dl, ImVec2 p0, ImVec2 p1, ImVec2 origin
 inline void halftone(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float u, float alpha, bool fade);   // ink.inl
 
 // ---- Controller glyphs (3.7): original vector shapes, the letter always printed ----
-enum class Glyph { A, B, X, Y, Z, L, R, Start, C, Key };
+// Round 2 (P18): glyphs draw at 1.0 on every aspect, and a capsule caption (START, keys) is never
+// under 12u cap height. Stick and StickLR are the control stick with its up-down or left-right
+// marks (a menu's "select" and "change").
+enum class Glyph { A, B, X, Y, Z, L, R, Start, C, Key, Stick, StickLR };
+
+// The capsule caption (START, keys): Barlow 700 at the em whose cap height is 12u.
+inline Type capsule_caption(const Fonts& f, float u) {
+  Type t;
+  t.font = pick_font(f.b700);
+  const float ref_em = 100.0f;
+  const float ratio = cap_height(t.font, font_px(t.font, ref_em)) / ref_em;
+  t.em = std::max(10.0f, std::ceil(12.0f * u / std::max(0.5f, ratio)));
+  t.px = font_px(t.font, t.em);
+  t.tracking = 0.06f * t.em;
+  return t;
+}
+constexpr float kCapsuleH = 32.0f;   // u
 
 // Draws a glyph whose left edge is at `left_mid.x`, vertically centred on `left_mid.y`.
-// Returns its width. `text` names keyboard keys for Glyph::Key.
+// Returns its width. `text` names keyboard keys for Glyph::Key. `outline_override` recolours the
+// outlined glyphs (L, R, the capsules); `solid` fills a capsule with that colour instead, its
+// caption then in `outline_override` (the START capsule on the Continue plate, P18).
 inline float draw_glyph(ImDrawList* dl, const Fonts& f, Glyph g, ImVec2 left_mid, float u, float alpha = 1.0f,
-                        const char* text = nullptr, ImU32 outline_override = 0) {
+                        const char* text = nullptr, ImU32 outline_override = 0, ImU32 solid = 0) {
   const float stroke = std::max(1.0f, 2.0f * u);
   auto letter = [&](const char* s, ImVec2 c, float size_u, ImU32 col, ImFont* font, float trk_em = 0.0f) {
     Type t;
@@ -675,72 +812,98 @@ inline float draw_glyph(ImDrawList* dl, const Fonts& f, Glyph g, ImVec2 left_mid
   const float cy = left_mid.y;
   switch (g) {
     case Glyph::A: {
-      const float r = 14.0f * u;
+      const float r = 15.0f * u;
       const ImVec2 c(left_mid.x + r, cy);
       dl->AddCircleFilled(c, r, tok::ok(alpha), 32);
-      letter("A", c, 15.0f, tok::void_(alpha), f.b700);
+      letter("A", c, 17.0f, tok::void_(alpha), f.b700);
       return 2.0f * r;
     }
     case Glyph::B: {
-      const float r = 12.0f * u;
+      const float r = 13.0f * u;
       const ImVec2 c(left_mid.x + r, cy);
       dl->AddCircleFilled(c, r, tok::danger(alpha), 32);
-      letter("B", c, 13.0f, tok::void_(alpha), f.b700);
+      letter("B", c, 15.0f, tok::void_(alpha), f.b700);
       return 2.0f * r;
     }
     case Glyph::C: {
-      const float r = 14.0f * u;
+      const float r = 15.0f * u;
       const ImVec2 c(left_mid.x + r, cy);
       dl->AddCircleFilled(c, r, tok::signal(alpha), 32);
-      letter("C", c, 15.0f, tok::void_(alpha), f.b700);
+      letter("C", c, 17.0f, tok::void_(alpha), f.b700);
       return 2.0f * r;
     }
     case Glyph::X:
     case Glyph::Y: {
-      // Kidney: a 28u square with three round corners and one tight one.
-      const float s = 28.0f * u;
+      // Kidney: a 30u square with three round corners and one tight one.
+      const float s = 30.0f * u;
       const ImVec2 p0(left_mid.x, cy - s * 0.5f), p1(left_mid.x + s, cy + s * 0.5f);
-      dl->AddRectFilled(p0, p1, tok::mist(alpha), 12.0f * u,
+      dl->AddRectFilled(p0, p1, tok::mist(alpha), 13.0f * u,
                         ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersTopRight |
                             ImDrawFlags_RoundCornersBottomRight);
       dl->AddRectFilled(ImVec2(p0.x, p1.y - 6.0f * u), ImVec2(p0.x + 6.0f * u, p1.y), tok::mist(alpha), 0.0f);
-      letter(g == Glyph::X ? "X" : "Y", ImVec2(left_mid.x + s * 0.5f, cy), 15.0f, tok::void_(alpha), f.b700);
+      letter(g == Glyph::X ? "X" : "Y", ImVec2(left_mid.x + s * 0.5f, cy), 17.0f, tok::void_(alpha), f.b700);
       return s;
     }
     case Glyph::Z: {
-      const float w = 34.0f * u, h = 22.0f * u;
+      const float w = 36.0f * u, h = 26.0f * u;
       dl->AddRectFilled(ImVec2(left_mid.x, cy - h * 0.5f), ImVec2(left_mid.x + w, cy + h * 0.5f),
                         tok::blueprint(alpha), 4.0f * u);
-      letter("Z", ImVec2(left_mid.x + w * 0.5f, cy), 13.0f, tok::paper(alpha), f.b700);
+      letter("Z", ImVec2(left_mid.x + w * 0.5f, cy), 16.0f, tok::paper(alpha), f.b700);
       return w;
     }
     case Glyph::L:
     case Glyph::R: {
-      const float w = 30.0f * u, h = 22.0f * u;
+      const float w = 32.0f * u, h = 26.0f * u;
       const ImU32 col = outline_override ? outline_override : tok::mist(alpha);
       const ImVec2 p0(left_mid.x + stroke * 0.5f, cy - h * 0.5f), p1(left_mid.x + w - stroke * 0.5f, cy + h * 0.5f);
       dl->AddRect(p0, p1, col, 6.0f * u,
                   ImDrawFlags_RoundCornersTopLeft | ImDrawFlags_RoundCornersTopRight, stroke);
-      letter(g == Glyph::L ? "L" : "R", ImVec2(left_mid.x + w * 0.5f, cy), 13.0f, col, f.b700);
+      letter(g == Glyph::L ? "L" : "R", ImVec2(left_mid.x + w * 0.5f, cy), 16.0f, col, f.b700);
       return w;
     }
     case Glyph::Start:
     case Glyph::Key: {
       const char* s = (g == Glyph::Start) ? "START" : (text ? text : "");
-      Type t;
-      t.font = pick_font(f.b700);
-      t.em = std::max(10.0f, std::round(12.0f * u));
-      t.px = font_px(t.font, t.em);
-      t.tracking = 0.1f * t.em;
+      const Type t = capsule_caption(f, u);
       TextOpts o;
+      o.tracking = t.tracking;
       const float tw = text_width(t.font, t.px, s, o);
-      const float h = 24.0f * u, w = std::max(h, tw + 18.0f * u);
+      const float h = kCapsuleH * u, w = std::max(h, tw + 24.0f * u);
       const ImU32 col = outline_override ? outline_override : tok::mist(alpha);
-      dl->AddRect(ImVec2(left_mid.x + stroke * 0.5f, cy - h * 0.5f + stroke * 0.5f),
-                  ImVec2(left_mid.x + w - stroke * 0.5f, cy + h * 0.5f - stroke * 0.5f), col, h * 0.5f, 0, stroke);
+      if (solid) {
+        dl->AddRectFilled(ImVec2(left_mid.x, cy - h * 0.5f), ImVec2(left_mid.x + w, cy + h * 0.5f), solid, h * 0.5f);
+      } else {
+        dl->AddRect(ImVec2(left_mid.x + stroke * 0.5f, cy - h * 0.5f + stroke * 0.5f),
+                    ImVec2(left_mid.x + w - stroke * 0.5f, cy + h * 0.5f - stroke * 0.5f), col, h * 0.5f, 0, stroke);
+      }
       const float cap = cap_height(t.font, t.px);
       draw_text(dl, t, ImVec2(std::round(left_mid.x + (w - tw) * 0.5f), std::round(cy + cap * 0.5f)), col, s, o);
       return w;
+    }
+    case Glyph::Stick:
+    case Glyph::StickLR: {
+      // The control stick: a 30u gate ring, the 12u cap, and two 7u marks for the directions.
+      const float r = 15.0f * u;
+      const ImVec2 c(left_mid.x + r, cy);
+      const ImU32 col = outline_override ? outline_override : tok::mist(alpha);
+      dl->AddCircle(c, r - stroke * 0.5f, col, 32, stroke);
+      dl->AddCircleFilled(c, 6.0f * u, col, 24);
+      const float m = 4.0f * u, tip = r - 3.5f * u, base = tip - 4.5f * u;
+      for (int k = 0; k < 2; ++k) {
+        const float sgn = k ? 1.0f : -1.0f;
+        ImVec2 p[3];
+        if (g == Glyph::Stick) {
+          p[0] = ImVec2(c.x, c.y + sgn * tip);
+          p[1] = ImVec2(c.x - m, c.y + sgn * base);
+          p[2] = ImVec2(c.x + m, c.y + sgn * base);
+        } else {
+          p[0] = ImVec2(c.x + sgn * tip, c.y);
+          p[1] = ImVec2(c.x + sgn * base, c.y - m);
+          p[2] = ImVec2(c.x + sgn * base, c.y + m);
+        }
+        dl->AddTriangleFilled(p[0], p[1], p[2], col);
+      }
+      return 2.0f * r;
     }
   }
   return 0.0f;
@@ -749,16 +912,16 @@ inline float draw_glyph(ImDrawList* dl, const Fonts& f, Glyph g, ImVec2 left_mid
 // Width of a glyph as draw_glyph() would draw it.
 inline float glyph_width(const Fonts& f, Glyph g, float u, const char* text = nullptr) {
   switch (g) {
-    case Glyph::A: case Glyph::C: case Glyph::X: case Glyph::Y: return 28.0f * u;
-    case Glyph::B: return 24.0f * u;
-    case Glyph::Z: return 34.0f * u;
-    case Glyph::L: case Glyph::R: return 30.0f * u;
+    case Glyph::A: case Glyph::C: case Glyph::X: case Glyph::Y: case Glyph::Stick: case Glyph::StickLR: return 30.0f * u;
+    case Glyph::B: return 26.0f * u;
+    case Glyph::Z: return 36.0f * u;
+    case Glyph::L: case Glyph::R: return 32.0f * u;
     case Glyph::Start: case Glyph::Key: {
       const char* s = (g == Glyph::Start) ? "START" : (text ? text : "");
-      const float em = std::max(10.0f, std::round(12.0f * u));
+      const Type t = capsule_caption(f, u);
       TextOpts o;
-      o.tracking = 0.1f * em;
-      return std::max(24.0f * u, text_width(pick_font(f.b700), font_px(f.b700, em), s, o) + 18.0f * u);
+      o.tracking = t.tracking;
+      return std::max(kCapsuleH * u, text_width(t.font, t.px, s, o) + 24.0f * u);
     }
   }
   return 0.0f;

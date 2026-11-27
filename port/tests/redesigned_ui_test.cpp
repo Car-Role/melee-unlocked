@@ -301,7 +301,47 @@ MuRedesignedUiSnapshot make_v2_snap(uint8_t screen) {
   return s;
 }
 
+// Review round 2 (F9, F11, P12): the half-plane clips that slanted wipes, the pause blade and the
+// split-colour cursor rule are built on.
+void run_clip_tests() {
+  namespace th = gx::redesigned::theme;
+  const th::ClipVert quad[4] = {{ImVec2(0, 0), ImVec2(0, 0)}, {ImVec2(100, 0), ImVec2(1, 0)},
+                                {ImVec2(100, 100), ImVec2(1, 1)}, {ImVec2(0, 100), ImVec2(0, 1)}};
+  th::ClipVert out[16];
+  expect(th::clip_convex(quad, 4, out, 16) == 4, "clip: no planes keeps a quad whole");
+  {
+    th::ClipScope s{th::keep_left_of_slant(50.0f, 100.0f)};
+    const int n = th::clip_convex(quad, 4, out, 16);
+    float max_bottom = -1.0f, max_top = -1.0f;
+    for (int i = 0; i < n; ++i) {
+      if (out[i].p.y > 99.0f) max_bottom = std::max(max_bottom, out[i].p.x);
+      if (out[i].p.y < 1.0f) max_top = std::max(max_top, out[i].p.x);
+    }
+    expect(n == 4, "clip: a slanted edge cuts a quad into a quad");
+    expect(std::fabs(max_bottom - 50.0f) < 0.01f, "clip: the slanted edge passes through its point");
+    expect(std::fabs(max_top - (50.0f + 100.0f * th::kTanSlant)) < 0.01f, "clip: the edge leans right going up, like a blade");
+  }
+  expect(th::clip_planes().empty(), "clip: a ClipScope pops its planes");
+  {
+    th::ClipScope s{th::keep_below(200.0f)};
+    expect(th::clip_convex(quad, 4, out, 16) == 0, "clip: a quad wholly outside is dropped");
+  }
+  // draw_split: the inside and the outside pieces cover the plane once, without overlap.
+  const th::Plane region[3] = {th::keep_below(20.0f), th::keep_above(60.0f), th::keep_left_of_slant(70.0f, 40.0f)};
+  float area_in = 0.0f, area_out = 0.0f;
+  auto area = [&]() {
+    const int n = th::clip_convex(quad, 4, out, 16);
+    float a = 0.0f;
+    for (int i = 0; i < n; ++i) a += out[i].p.x * out[(i + 1) % n].p.y - out[(i + 1) % n].p.x * out[i].p.y;
+    return std::fabs(a) * 0.5f;
+  };
+  th::draw_split(region, 3, [&](bool inside) { (inside ? area_in : area_out) += area(); });
+  expect(std::fabs(area_in - 40.0f * 70.0f) < 0.5f, "draw_split: the inside is the plate's shape");
+  expect(std::fabs(area_in + area_out - 10000.0f) < 0.5f, "draw_split: inside and outside tile the quad exactly");
+}
+
 void run_abi_and_options_tests() {
+  run_clip_tests();
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
   expect(MU_RUI_SNAPSHOT_VERSION == 4u, "MU_RUI_SNAPSHOT_VERSION is 4 (review round 1 additions)");
   static_assert(sizeof(MuRuiHudPlayerExt) % 4 == 0, "MuRuiHudPlayerExt stays 4-byte aligned");
@@ -1112,8 +1152,9 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     tr.training_row_count = 8;
     tr.training_cursor = 3;
     tr.training_row_is_action = (1u << 6) | (1u << 7);
-    const char* kRows[8][2] = {{"SPEED", "1/2"}, {"ITEM", "BEAM SWORD"}, {"CPUS", "1"}, {"CPU ACTION", "JUMP"},
-                               {"DAMAGE", "42%"}, {"CAMERA", "NORMAL"}, {"RESET", ""}, {"EXIT", ""}};
+    // The game's words (sourceport/game/shim/mu_redesigned_ui.c, docs/redesigned-ui/training-wording.md).
+    const char* kRows[8][2] = {{"SPEED", "1/2"}, {"ITEM", "MOTION-SENSOR BOMB"}, {"NO. OF CPUS", "1"}, {"CPU", "JUMP"},
+                               {"CPU DAMAGE", "42"}, {"CAMERA", "NORMAL"}, {"RESET", ""}, {"FINISH", ""}};
     for (int i = 0; i < 8; ++i) {
       std::snprintf(tr.training_labels[i], sizeof tr.training_labels[i], "%s", kRows[i][0]);
       std::snprintf(tr.training_values[i], sizeof tr.training_values[i], "%s", kRows[i][1]);
@@ -1154,7 +1195,9 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     struct Word { const char* text; int face; };
     const Word words[] = {{"PAUSED", 2}, {"GO!", 3}, {"GAME!", 3}, {"TIME!", 3}, {"READY", 2}, {"SUDDEN DEATH", 2},
                           {"COMPLETE", 2}, {"FAILURE", 2}, {"TRAINING", 2}, {"CONTINUE", 2}, {"QUIT MATCH", 2},
-                          {"CAMERA", 2}, {"RETRY", 2}, {"HIDE HUD", 2}};
+                          {"CAMERA", 2}, {"RETRY", 2}, {"HIDE HUD", 2}, {"NO. OF CPUS", 2}, {"CPU DAMAGE", 2},
+                          {"FINISH", 2}, {"SPEED", 2}, {"STAND", 2}, {"EVADE", 2}, {"ATTACK", 2}, {"ZOOM", 2},
+                          {"MAXIM TOMATO", 2}, {"WARP STAR", 2}};
     const int n = (int)(sizeof words / sizeof words[0]);
     const int w = 3000, h = 300 * ((n + 1) / 2) + 80;
     render_scene("kerning_300u", "16_kerning_300u.png", w, h, [&](ImDrawList* dl, float cw, float) {
