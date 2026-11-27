@@ -8,6 +8,8 @@ Round 1, 2026-11-26. Owner: Carl. Audience: the implementing engineer and the re
 
 Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects and their price · 6 Surfaces · 7 Data the snapshot must add · 8 Phases · 9 Scoring rubric · 10 Decisions for Carl
 
+**Live-3d round 1** (2026-11-27). Carl chose live 3D fighters in the doors and engine-rendered stages on the stage select. The feasibility study and the build spec are in `live-3d.md`; this document carries the design side. Changed here, each marked "live-3d round 1": 1 (the table), 3.8, 4.5, 5, 6.1, 6.5, 6.7, 6.8, 6.12, 7, 8 and 10.
+
 ---
 
 ## 1. Point of view
@@ -22,7 +24,7 @@ Why it is right for this game:
 
 - It is Melee's identity, not a borrowed one. The vanilla menus are indigo space, grid lines, wireframe previews and a yellow selected row. We keep those four things and throw away the bevels, glows and lens flares.
 - It survives a stream. Solid colour, heavy type and hard shadows compress cleanly. Thin lines and soft translucency do not.
-- It needs no art we cannot ship. Everything is type, flat geometry and procedural texture. Disc art is used small and treated.
+- It needs no art we cannot ship. Everything is type, flat geometry and procedural texture. Disc art is used small and treated. (Live-3d round 1: where the game's own engine can draw the thing itself, a fighter in a door or a stage behind the stage select, we show that at the window's resolution in place of disc art. It is still the player's own disc, drawn on the player's own machine.)
 - It costs nothing in the engine. Every screen can be built with `ImDrawList` alone (section 5).
 
 ### Two moods rejected
@@ -38,8 +40,8 @@ Why it is right for this game:
 | Match HUD | No panels in the playfield. Digits, stocks, one name tag per player. Nothing moves unless something happened. | Hit reaction on the digits; stock break. |
 | Match intro | Gone within 500 ms of GO. | GO! at 400u in signal yellow. |
 | Pause | One blade, one command sheet, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
-| Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral; READY TO FIGHT band. |
-| Stage select | Legal stages first, one line of facts. | Blueprint schematic of the hovered stage, drawn on. |
+| Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral and the fighter alive in them (live-3d round 1); READY TO FIGHT band. |
+| Stage select | Legal stages first, one block of facts. | Blueprint schematic of the hovered stage, drawn on, beside the stage itself (live-3d round 1). |
 | Menus | One list, one highlight object, one description. | The signal plate; the next-screen wireframe. |
 | Results | One winner, one table. | The winner blade: a full-height port-colour slash. |
 | Online | Status always says what is happening and for how long. | Opponent-found reveal. |
@@ -211,6 +213,7 @@ Portraits, stock icons and stage previews come from the player's disc and are sm
 - Stock icons are 34u, each on a hard `void` disc that shows 3u around the art, with a (3, 3) `void` 55% hard shadow. Sampling: at an integer ratio of the native size use nearest; otherwise scale up with nearest to the next integer multiple and then down with bilinear (sharp-bilinear). Never plain bilinear up, never uneven nearest pixels.
 - Stage previews used full-bleed are deliberately upscaled with bilinear filtering and graded with the two scrim gradients; treat them as atmosphere, not as pictures.
 - Menu art (portraits at 3x, select-screen head icons and stage previews at 4x) is enlarged once at load, on a worker thread, with Lanczos-3 on premultiplied colour plus a light unsharp mask and a firmer alpha edge (`upscale.inl`). The native texture shows until the enlarged one is ready, so no frame waits. Stock icons are pixel art and are not enlarged this way. Test switches: `MELEE_TEST_RUI_NO_UPSCALE=1`, `MELEE_TEST_RUI_UPSCALE_SYNC=1`.
+- **Engine pictures** (live-3d round 1; `live-3d.md`). Two things are no longer disc art when the engine can draw them: the fighter in a character-select door (a live model, 6.5) and the stage behind the stage select, its cards and the loading band (a stage picture, 6.7). They are drawn at the window's resolution, one picture pixel to one screen pixel, and are never enlarged, sharpened or halftoned. The enlarged disc art of the bullet above is their fallback, shown whenever a picture is missing or not allowed (`live-3d.md` section 7); the layout is the same either way.
 - With no disc, draw the neutral stand-ins used in the style frames (bust silhouette, ringed disc, platform bar). Never an empty box.
 - HD texture packs, when present, replace the disc art through the existing path and need no layout change.
 
@@ -259,7 +262,7 @@ Exits run at 60% of the matching entrance. Nothing a player triggers more than o
 
 ### 4.5 Ambient
 
-Allowed: perspective floor drift, wireframe ring rotation, a 4% scale breathing of full-bleed stage art over 9 s, the matchmaking scan bar, toast life bars. Nothing ambient ever runs on the match HUD, on a selected control, or on text.
+Allowed: perspective floor drift, wireframe ring rotation, a 4% scale breathing of full-bleed stage art over 9 s, the matchmaking scan bar, toast life bars, and (live-3d round 1) the idle animation of a locked fighter in its door. Nothing ambient ever runs on the match HUD, on a selected control, or on text.
 
 ### 4.6 Never animate
 
@@ -297,7 +300,8 @@ A three-way setting in F1 Settings > Customize > Redesigned UI: **Motion: Full /
 | Stage schematic from live collision | Stage select | Publish line segments from the stage's collision data | Game shim, medium. Fallback: hand table for the seven legal stages, cheap. |
 | Backdrop blur | Pause only | Scene copy, dual-Kawase down and up (4+4 half-res passes), sampled as a texture | **Engine, expensive** (three backends, plus FSR/DLSS/RTX paths). Not required. |
 | SDF or MSDF text | Giant type | Custom atlas and shader | Engine, medium. Not required once dynamic fonts work. |
-| Live 3D fighter in the door | Character select | Game renders the model in its own frame; overlay leaves a window | Game side, expensive. Stretch. |
+| Live 3D fighter in the door (live-3d round 1) | Character select; later VS splash, results | The game draws a plain model (no Fighter object) into a corner of its frame buffer and copies it out; the host resolves the copy to a door-sized texture; the overlay draws it as one image. `live-3d.md` section 3. | **Game shim plus engine, medium to large.** No longer a stretch: phases L-A to L-C. Fallback: the enlarged portrait. |
+| Stage picture (live-3d round 1) | Stage select, its cards, loading band | A second, hidden copy of the game renders each stage once, stage only, at the window's resolution, and caches the pictures; the overlay draws one image. `live-3d.md` section 4. A stage that moves live inside the stage select is not feasible in process. | **Host, medium** (phase L-D). Fallback: the enlarged preview. |
 
 Performance budget: the whole overlay stays under 0.5 ms CPU and 15k vertices per frame on any screen; the match HUD under 0.15 ms and 3k vertices.
 
@@ -307,6 +311,12 @@ Round 4:
 - **The HUD's 3k vertices count lens marks** (rings and their docked chips), in the worst case of four players, two lenses and four delta chips.
 - **Menu frames** (every screen that is not a match; binding from P2). Steady state is the 0.5 ms above. One-off work (the glyph and outline prewarm, disc art loads, a screen's first frame) may take a frame over it within these limits: no frame over 2.0 ms at 1080p and 1440p, or 3.0 ms at 4K; at most 8 frames over 0.5 ms in the 150 frames after boot, at most 2 on a screen entry and 1 on a lock-in; never two frames over 0.5 ms within four consecutive frames. The font atlas is created at the size the prewarm needs and does not grow after frame 150. A glyph over 200 px is rasterised on a frame of its own.
 - **How it is read.** Each figure is the median across at least 20 runs of that run's worst frame for the event (boot, a screen entry, a lock-in), per screen; see section 9 for what counts as preemption.
+
+Live-3d round 1:
+
+- **The overlay's budget does not move.** A live fighter costs the overlay two textured quads per door (the model and its hard shadow); a stage picture is one quad. The 0.5 ms, the 15k vertices and the menu allowances stand.
+- **The 3D work has its own lines**, because it runs elsewhere: on the simulation thread 0.08 ms per fighter on show and 1.5 ms on the one frame a fighter loads; on the render thread 0.3 ms for four fighters; on the GPU 0.6 ms at 1080p and 1.5 ms at 4K. They are targets until phase L-A measures them (`live-3d.md` section 6), and they are printed on the same budget line and read the same way.
+- **Nothing waits for a picture.** A model or a stage picture that is not ready is not a loading state: the fallback art is on screen and the picture replaces it on a later frame.
 
 ---
 
@@ -319,6 +329,7 @@ Each entry gives layout, hierarchy, states and the signature. Style frames are n
 - Between screens: the `void` blade sweep of 4.4. No logo, no spinner.
 - Stage load after confirm (`sss_loading`). Frame: `mockups/loading.html`. Mockup round 1 moved the band: it used to sit at the chosen card's height and then jump to the READY banner's position; it is now **the READY band itself** (6.9: 200u high at y 440, full width plus bleed, `ink-900` 90%, 2u `paper` edges, the same port-colour end-caps), so from confirm to GO one object stays put and only its words change.
   - On confirm the stage-select content (hero block, schematic, cards, tools, footer) leaves in 80 ms; the full-bleed preview of the chosen stage stays, under a `void` 58% scrim and the grid. The band wipes in from the left (`base`, `snap`), its moving edge on the slant.
+  - Live-3d round 1: the preview is the chosen stage's **stage picture** (6.7), exactly where stage select was showing it, so the stage itself stands above the band (its ledge line at y 322) and only the scrim arrives. The picture does not breathe here. Without a picture the enlarged disc preview stays, as before.
   - In the band, left at x 196: the stage name in `display-xl` 150u, `paper`, (12, 12) shadow. Right, ending at x 1724: `mono` "LOADING STAGE" with the legality word at the far end of the line, and under it a 320u, 8u-high indeterminate scan bar (`signal`, 26% wide, 1.4 s, `swift`) on an `ink-600` track.
   - Above the band, at the 110u margins: each side's name tag (port chip, tag in `title` 24u, character in `label`), on `ink-900` with a (6, 6) shadow. 1v1 shows P1 left and P2 right; other modes show the tags in port order from the left. Under the band, one `mono` line: mode left, rules right.
   - When the game reports the stage ready the name and the loader are replaced by "READY" on the same frame; the band does not move, resize or re-wipe.
@@ -398,17 +409,29 @@ Layout (16:9 targets; the published rects are the truth, expect a few percent of
 - Seam y 544 to 600: `mono` status line ("02 / 03 LOCKED IN", "WAITING FOR P2") on a hairline.
 - Doors y 600 to 1004: four doors of 410u with 20u gaps (two wider doors or one, per `css_door_count`). A door is:
   - Top bar 46u, `ink-900`: port chip, kind (HMN / CPU / N/A, with a caret because it is a control), costume pips right (`costume_count` blades, current one `paper`).
-  - Field 304u: port gradient (bright to deep, 168 degrees), halftone, ghost port numeral at 300u, portrait at right (232 x 304u, slanted left edge), series in `label` and character name in `display-m` 78u at bottom left with a (5, 5) shadow.
+  - Field 304u: port gradient (bright to deep, 168 degrees), halftone, ghost port numeral at 300u, the fighter at right (live-3d round 1, below; its fallback is the portrait, 232 x 304u with a slanted left edge), series in `label` and character name in `display-m` 78u at bottom left with a (5, 5) shadow.
   - Bottom bar 54u, `ink-900`, 3u port-colour top edge: name tag in `title` 28u with a caret; state at right in `mono`.
 - Coins: 52u discs in port colour, `void` label, 4u `void` ring, 3u inner `paper` ring at 55%. Drawn at the snapshot's puck position.
 - Cursors: an original arrow in `paper` with a `void` outline and a slanted port chip at its tail. Drawn at the snapshot's hand position, tip on the hotspot. No glove. The chip sits beside the tail, its top left corner (40, 32)u from the tip, not under it: under the tail it covered the name bar of the tile being pointed at (mockup round 1).
 - Footer prompts: A pick up / place, B take back, X Y costume, Z name; right side shows what the screen is waiting for, or "START Fight".
 
+**The fighter in the door** (live-3d round 1; frames updated; build spec in `live-3d.md` section 3).
+
+- What: the door's fighter in its current costume, drawn by the game's own engine at the window's resolution, cut out on a transparent ground. It replaces the portrait and nothing else.
+- Where: a window 300u wide and the field's full 304u high, 10u in from the field's right edge, bottom on the bottom bar. Layer order in the field, bottom to top: gradient, halftone, ghost numeral, the fighter's hard shadow, the fighter, series and name, the `micro` flash. The name is always in front of the fighter. The fighter never leaves the field and never covers the top bar's controls.
+- Framing: three-quarter view, turned 25 degrees toward the name. A tall fighter is cut at the knee by the bottom bar with its head about 20u under the top bar; a fighter under 12 world units tall stands whole on the bottom bar. Framing comes from one table of 26 rows, tuned from captures.
+- Light: key light `paper` from the name's side and above, ambient 35%, and a **rim light in the door's colour** from behind on the far side (the port's bright colour; the team's in teams; CPU grey on a CPU door). The fighter's own colours stay true; the rim is what ties it to the door.
+- Separation: a hard shadow, the fighter's silhouette in `void` 45% offset (8, 8)u and clipped to the field. No outline, no glow. Acceptance includes each port colour's own-coloured costume on its door (a red fighter on the red door).
+- States: **choosing**, the fighter holds the first frame of its idle pose at 55% opacity; **locked**, full opacity and the idle animation plays (ambient, 4.5: Reduced and Off hold the first frame). Lock-in is therefore visible in motion, in opacity and in the word.
+- Input first: on the frame a selection changes, the name changes and the door shows the portrait; the fighter replaces it when ready (target: within three frames at 60 Hz). No frame may show a fighter that is not the door's fighter. Nothing fades or slides: the portrait is there, then the fighter is.
+- The active look (cel shading and the others) applies to the fighter as it does in a match.
+- Fallback: the enlarged portrait of 3.8, at once and silently, for every case listed in `live-3d.md` section 7 (the setting, Friends rooms and console sessions, renderers that cannot, memory, a fighter not yet on the allow-list, Random). The door's layout is identical in both.
+
 States:
 
 - Tile idle; hovered by a port (4u port-colour inner border, lifts 6u with a hard shadow, name bar inverts to port colour with `void` text); chosen (3u port border, name in `paper`); locked character (`css_unlocked_mask` clear: hatch, no art, no name); Random (hatch stripes and a `display` "?").
 - Two ports on one tile: the border splits into halves in port order.
-- Door HMN choosing: portrait at 55% opacity, state "CHOOSING". HMN locked: state "LOCKED" in `ok` with a diamond; the field flashes `paper` for `micro`.
+- Door HMN choosing: fighter (or portrait) at 55% opacity, state "CHOOSING". HMN locked: state "LOCKED" in `ok` with a diamond; the field flashes `paper` for `micro`; the fighter's idle animation starts (live-3d round 1).
 - Door CPU: gray palette regardless of port; bottom bar shows "LEVEL", nine 12 x 18u blades, and the number in `title`. While `cpu_slider_open`, the bar grows to 72u and the blades to 20 x 28u; the value follows the hand on frame 0.
 - Handicap (`handicap_active`): same control, labelled "HANDICAP", shown in place of the name tag while held.
 - Name tag picker (`tag_dropdown_open`): a plate grows upward from the bottom bar, up to eight rows of `title` 26u, selected row inverted to port colour, a 3u scroll rail at right when the list overflows.
@@ -419,9 +442,9 @@ States:
 
 READY TO FIGHT (`css_ready_to_fight`): a `signal` blade 50u high (y 544 to 594) across the full width in the seam, with a (0, 6) `signal-deep` shadow, so blade and shadow fill the 56u seam exactly (mockup round 1: at 58u the blade and its shadow ran 8u into the doors' top bars); a ribbon of 26u stripes in each locked port's colour at its left, "READY TO FIGHT" in BC 900 54u `signal-ink`, "PRESS START" at the right. It wipes in from the left (`base`, `snap`); the roster drops to 55% opacity on the same frame. It covers no tile and no door control. START works from frame 0.
 
-Signature: the doors. Port colour is used at full strength here and nowhere else in the menus.
+Signature: the doors. Port colour is used at full strength here and nowhere else in the menus. Live-3d round 1: the fighter standing in its door, rim-lit in that colour, is part of the signature.
 
-4:3 (frame: `mockups/character-select-43.html`): 60u margins; tiles 140u wide with 7u gaps (an even width keeps the sheared edges on pixels), third row inset 74u; doors 318u with 16u gaps; the header's rules blade drops the word "Adjust" and keeps the L and R glyphs; long tile names and door names fit by shrinking ("MR. GAME & WATCH" at 16u, "JIGGLYPUFF" at 62u); the CPU bar keeps its `ok` diamond and drops the word "LOCKED"; the door portrait keeps its size and moves to the door's right edge.
+4:3 (frame: `mockups/character-select-43.html`): 60u margins; tiles 140u wide with 7u gaps (an even width keeps the sheared edges on pixels), third row inset 74u; doors 318u with 16u gaps; the header's rules blade drops the word "Adjust" and keeps the L and R glyphs; long tile names and door names fit by shrinking ("MR. GAME & WATCH" at 16u, "JIGGLYPUFF" at 62u); the CPU bar keeps its `ok` diamond and drops the word "LOCKED"; the fighter's window (and the fallback portrait) keeps its size and moves to the door's right edge.
 
 ### 6.6 Online character select
 
@@ -438,12 +461,14 @@ Unlike the roster, the stage layout is rearranged, because here grouping makes t
 
 Layout:
 
-- Full-bleed preview of the hovered stage, upscaled and graded (3.8), with the blueprint grid at 35%.
+- Full-bleed **stage picture** of the hovered stage (live-3d round 1): the stage as the game's own engine draws it, stage only, at the window's resolution (3.8; `live-3d.md` section 4). It is composed for this screen: the stage's ledge line is centred on (1330, 322), at 4.4u per world unit for every stage that fits (so the legal stages can be compared by eye, like the schematic) and scaled down to fit the clear area (x 880 to 1880, y 110 to 470) for those that do not.
+- The grade: a horizontal `void` gradient from 94% at the left edge through 80% at x 576 to 0% at x 1075, and a vertical one from 97% at the bottom through 90% at y 605 to 0% at y 454. The upper right is left clear. The blueprint grid (35%) is drawn only where the grade is, never over the clear picture.
+- The picture is a still. It swaps on frame 0 with the hover and breathes by 4% (4.5), about the stage's centre. Fallback, when there is no picture for a stage: the enlarged disc preview under the same grade (3.8).
 - Breadcrumb top left. Tools top right as blades: "X Strike", "Y Frozen Stadium" (shown only when `sss_strike_enabled` / `sss_frozen_toggle_enabled`).
-- Hero block at (110, 150): legality chip (`signal` "STARTER", `paper` "COUNTERPICK", outlined "CASUAL") and a `mono` count; stage name in `display-xl` 168u with a (8, 8) shadow; a `signal` rule and the origin in `label-l`; four facts in `mono` over `heading` 38u (ledge to ledge, platforms, ceiling, side blast zone).
-- Schematic at (1090, 132), 720 x 410u: `ink-900` 72%, 1u `blueprint` border. Inside: quarter grid; blast zone as a dashed `danger` rectangle; the stage body in 3u `paper` with a `blueprint` 18% fill; platforms in 4u `signal`; ledges as `paper` dots; dimension lines and values in `mono` `haze`. One world unit maps to a fixed number of u for every stage, so stages can be compared by eye.
+- Hero block at (110, 150), 900u wide: legality chip (`signal` "STARTER", `paper` "COUNTERPICK", outlined "CASUAL") and a `mono` count; stage name in `display-xl` 168u with a (8, 8) shadow; a `signal` rule and the origin in `label-l`. Under them, side by side from y 392: four facts in a 2 x 2 block at x 110 (`mono` over `heading` 34u: ledge to ledge, platforms, ceiling, side blast zone), and the schematic.
+- Schematic at (478, 392), 532 x 156u (live-3d round 1: it was a 720 x 410u panel at the top right, exactly where the stage now stands; it moves under the name and becomes a section drawing): `ink-900` 72%, 1u `blueprint` border. Inside: quarter grid; the stage body in 3u `paper` with a `blueprint` 18% fill; platforms in 4u `signal`; ledges as `paper` dots; one dimension line and its value in `mono` `haze`. The blast-zone rectangle is gone from the drawing: the ceiling and side blast values are in the facts beside it. One world unit is 1.6u for every stage, so stages can be compared by eye.
 - Group headers at y 572 in `mono`: RANDOM, STARTERS, COUNTERPICK.
-- Legal strip y 598 to 784: seven cards of 228 x 186u, 12u gaps, 28u between groups. A card is a blade with a 146u preview and a 40u name bar (`title` 24u).
+- Legal strip y 598 to 784: seven cards of 228 x 186u, 12u gaps, 28u between groups. A card is a blade with a 146u preview and a 40u name bar (`title` 24u). Live-3d round 1: card previews are the quarter-size copies of the stage pictures, cropped on the stage; the small blades below use the same copies.
 - "ALL STAGES" header at y 806; below, two rows of 132 x 66u blades (12 and 11, second row inset 70u), 10u gaps. Their previews are drawn at 60% brightness and 55% saturation and return to full on hover, so the legal strip is the only bright row on the screen (mockup round 1: at 86% opacity the second-class stages were as loud as the legal ones).
 - Cursor: a 56u reticle, `paper` cross with a `signal` ring, outlined, drawn at the snapshot position.
 - Footer prompts; right `mono` summary of rules and characters.
@@ -462,11 +487,11 @@ States:
 - Online: a chip under the tools says whose pick it is, with the remaining time in tabular cells when the game provides it.
 - MEX builds: vanilla.
 
-Signature: the schematic. On each hover the body and platforms draw on over 700 ms (`swift`, stroke-dash reveal) while the numbers are already in place. A fast-moving cursor restarts the draw without flicker; with reduced motion it appears complete.
+Signature: the schematic. On each hover the body and platforms draw on over 700 ms (`swift`, stroke-dash reveal) while the numbers are already in place. A fast-moving cursor restarts the draw without flicker; with reduced motion it appears complete. Live-3d round 1: it is now read against the stage itself, the drawing at the left and the real thing at the right, both changing on the same frame.
 
 Schematic data: phase 2 ships a hand table of line segments for the seven legal stages, taken from the decomp's stage data and verified there (the numbers in the style frame are illustrative). Other stages show the blast-zone frame and "NO SCHEMATIC". Phase 5 may publish live collision instead.
 
-4:3: stage name at 120u; schematic at 500 x 300u; cards about 168u wide.
+4:3: stage name at 120u; the picture's ledge line is centred on (1040, 300) at 3.3u per unit (the same file, scaled by 0.75) and the left gradient ends at x 800; the facts stay 2 x 2 and the schematic is 420 x 140u at (400, 356), at 1.2u per unit; cards about 168u wide.
 
 ### 6.8 Ranked set screen, rank reveal, VS splash
 
@@ -474,7 +499,7 @@ These are drawn natively today by `mu_ranked_setup.c`, `mu_ranked_reveal.c`, `mu
 
 - **Set screen (strikes and picks).** Top: both players as facing doors (6.5 anatomy, 520u wide) with set pips between them and "GAME 2 · BEST OF 3" in `mono`. Middle: the legal strip of 6.7, larger (cards 300u). Bottom: one instruction line in `display` 54u that always names who acts ("MANG0 STRIKES 1 STAGE") and a countdown in tabular cells; under 10 s it turns `warn`, under 5 s `danger` with a per-second 1.12 scale tick. The active player's door has a 6u `signal` edge; the waiting player's door is at 70%. Strikes use the 6.7 struck state in the striker's port colour. The picked stage ends with the 6.1 load band.
 - **Rank reveal.** The player card of 6.4, centred, 1.2x. Rating counts as in 6.6. A rank change swaps the rank name with a slanted wipe in `signal` (up) or `haze` (down), then holds. Skippable from frame 0.
-- **VS splash.** Two full-height port blades meeting on a `paper` 18u diagonal, each with its ghost numeral, portrait, character name in `display-xl` 200u and tag. "VS" at the centre in BC 900 220u `paper` with a `void` outline. Blades slide in from their sides (`slow`, `snap`) and stop with a 6u overshoot. It lasts exactly as long as the game holds the scene.
+- **VS splash.** Two full-height port blades meeting on a `paper` 18u diagonal, each with its ghost numeral, the fighter (live-3d round 1: the live model of 6.5, 620u high, rim-lit in the blade's colour, holding the first frame of its idle pose while the blades slide and playing once they stop; fallback, the portrait), character name in `display-xl` 200u and tag. "VS" at the centre in BC 900 220u `paper` with a `void` outline. Blades slide in from their sides (`slow`, `snap`) and stop with a 6u overshoot. It lasts exactly as long as the game holds the scene.
 
 ### 6.9 Match banners
 
@@ -576,11 +601,11 @@ Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_paus
 Frame: `mockups/results.html`. Needs the results block of section 7; vanilla until then.
 
 - Winner blade: a full-height blade in the winner's port gradient covering roughly the left 46% at the base, with a `paper` 18u edge and a `void` shadow beyond it, halftone, and a ghost "1" at 1180u. Wipes in from the left over `slow`.
-- On it: `mono` meta line at the top ("GAME SET", stage, duration, mode); the winner's portrait at 2x in a slanted mask; "WINNER" in BC 800 44u tracked 0.22em `void`; the character name in `display-xl` 300u `paper` with a (12, 12) shadow, fitted to 780u; a tag row (port in `void` blade, name in `paper` blade) and the stocks left.
+- On it: `mono` meta line at the top ("GAME SET", stage, duration, mode); the winner (live-3d round 1: the game's own results scene already draws the winner in its victory pose; that draw is passed through as a texture and placed on the blade, 700u high, behind the name, with the hard shadow of 6.5; no rim light is added, the pose and the lighting are the game's; fallback, the portrait at 2x in a slanted mask); "WINNER" in BC 800 44u tracked 0.22em `void`; the character name in `display-xl` 300u `paper` with a (12, 12) shadow, fitted to 780u; a tag row (port in `void` blade, name in `paper` blade) and the stocks left.
 - Right column from x 1150: set pips and rating delta when ranked; "RESULTS" in `display` 96u; one row per player in placing order (108u: a 96u place block in the port colour with the numeral in BC 900 84u, stock icon, name in BC 800 44u over a `mono` line, stocks kept and lost at the right); then head-to-head bars for 1v1 (value, `mono` caption, a 10u split bar in the two port colours, value) for KOs, damage dealt and self-destructs. With three or four players the bars become columns in the rows.
 - Teams: the blade is the winning team's colour and names both players; rows group by team.
 - No contest: the blade is `ink-700`, the word is "NO CONTEST", there is no numeral.
-- Sequence: blade 0 ms; portrait 120 ms; label 140; name 180; tag 240; right column 200 to 380; bars grow from the centre over 420 ms starting at 380. A or START skips to the end state on the first press and continues on the second; nothing delays the first press being accepted.
+- Sequence: blade 0 ms; winner (or portrait) 120 ms; label 140; name 180; tag 240; right column 200 to 380; bars grow from the centre over 420 ms starting at 380. A or START skips to the end state on the first press and continues on the second; nothing delays the first press being accepted.
 - 1-P results (Classic, Adventure, All-Star, Stadium records) keep vanilla in this round.
 
 Signature: the winner blade.
@@ -627,8 +652,9 @@ Character select:
 - `css_door_rect[4][4]` and, per door, the kind toggle, name tag, slider and team zones in the same space.
 - `css_ports[i].hover_icon` (0xFF when none), `is_local`, `connected`.
 - Rules as fields: item switch on or off, and a short free-text slot for build tags such as the UCF version.
+- Live-3d round 1 (snapshot version 5), per port: `live_state` (0 none, 1 loading, 2 ready, 3 failed), `live_kind`, `live_costume`, `live_seq` (rises on every change), `live_anim` (0 holding the first frame, 1 playing). The overlay draws the fighter only when the texture the host holds carries the same kind, costume and sequence as the door. A new flag bit, `MU_RUI_FLAG_LIVE3D`, is the only thing the game reads; it is zero in Friends rooms and console sessions.
 
-Stage select: `sss_picker_port`; `sss_pick_seconds_left` (or -1).
+Stage select: `sss_picker_port`; `sss_pick_seconds_left` (or -1). Stage pictures need nothing from the snapshot: the overlay finds them by `sss_hovered_stkind` and `sss_frozen_stadium`, which exist.
 
 Match:
 
@@ -656,9 +682,19 @@ Nothing here is read during rollback resimulation, and nothing is written back t
 | **P2 Select** | Character select on vanilla geometry (publish rects, retire the 2x13 contract), stage select with updated rects and the hand-table schematic, loading band, screen transitions. | Overlay plus game shim | Medium to large |
 | **P3 Menus** | Title, menu tree, online menus, player card, matchmaking console, toasts, F1 theme, other overlays reskinned. | Overlay | Medium |
 | **P4 After the match** | Results (new hook and block), ranked set screen, rank reveal, VS splash, online character select console. | Game shim plus overlay | Large |
-| **P5 Extras, each optional** | Gutter HUD; colour-blind palette; live collision schematics; name entry and rules screens; pause blur; live 3D fighter in doors. | Mixed | Small to large each |
+| **P5 Extras, each optional** | Gutter HUD; colour-blind palette; live collision schematics; name entry and rules screens; pause blur. | Mixed | Small to large each |
 
-Order rationale: P1 is where players spend their time and it needs nothing from the engine. P2 carries the one risky change (cursor geometry) and should land early enough to be play-tested online. P4 is last because it needs the most new game-side plumbing.
+Live-3d round 1 takes the live fighter out of P5 and gives it, and the stage pictures, their own track beside P2 to P4. Scope, pass criteria and the capture route for each are in `live-3d.md` sections 8 and 9.
+
+| Phase | Scope | Kind | Cost |
+|---|---|---|---|
+| **L-A Proof** | One fighter in door 1, locked, D3D12, offline VS select. Measures the heap, the budgets and the digest before anything else is built. | Game shim, engine, overlay | About 1 week |
+| **L-B Doors** | Four doors, choosing and locked, costumes, teams, CPU, 4:3, all 26 fighters by allow-list, D3D11 and Vulkan, the setting. Needs P2's doors. | Game shim, engine, overlay | 2 to 3 weeks |
+| **L-C Online and after** | The Slippi-protocol online select proven by test; VS splash; results winner. Needs P4's blocks for the last two. | Game shim, overlay | 1 to 2 weeks |
+| **L-D Stage pictures** | The hidden producer, its cache and scheduler; stage select recomposed (6.7), cards, loading band. Independent of L-A to L-C. | Host, overlay | 2 to 3 weeks |
+| **L-E Optional** | Two-plane stage pictures; a live stage feed from the producer. | Host | Small; large |
+
+Order rationale: P1 is where players spend their time and it needs nothing from the engine. P2 carries the one risky change (cursor geometry) and should land early enough to be play-tested online. P4 is last because it needs the most new game-side plumbing. L-A can start as soon as P2's doors draw, because it is the cheapest way to find out whether the live fighter holds its budget; L-D depends on nothing in the game and can run beside any phase.
 
 Each phase ends with a capture set and a score against section 9.
 
@@ -739,3 +775,13 @@ A round reaches 100 only when every surface in scope scores 100 and no cap appli
 ### Open since review round 4
 
 8. **Where the lens sits when its fighter is below the frame.** Today the lens of a fighter below the bottom edge is lifted to just above the HUD (its ring never below y 800). That keeps the fighter in the lens and the percents both readable, but with the camera at its lowest it puts a 140u disc where a fighter stands at the ledge. Look at `captures/rui/p1_r4/rui/frames/burst_hud_last_stock/burst_hud_last_stock_01.png` (CP1's lens on the right ledge, touching Jigglypuff) and `hud_lens_plate.png`. The alternative is the game's own position at the bottom edge, drawn over the plate, with that plate lowered to 35% while the lens is on it: the ledge stays clear and the percent under the lens is hidden for as long as the fighter is below the frame. Recommendation: keep today's behaviour for four players, where plates span the whole bottom edge, and decide by play-testing for 1v1. Until answered, today's behaviour stands and P1 is scored against it.
+
+### Open since live-3d round 1
+
+The reasoning for each is in `live-3d.md`; its section 10 has the same list.
+
+9. **The stage is a picture, not live.** A stage running inside the stage select is not feasible at reasonable cost or provably safe online. The recommendation is engine-rendered stage pictures at the window's resolution, made once by a hidden second copy of the game; a truly live feed from that copy is priced as an optional later step. Confirm, or ask for the feed to be planned now.
+10. **A background helper process** makes the pictures: on menus only, never during a match or an online session, once per disc and mod set. Confirm that this is acceptable.
+11. **Friends rooms and console sessions never show live fighters**; they keep the enlarged portraits. Menus are lockstep there and one seat's memory must equal the other's. Confirm, or ask for a setting synced between seats to be priced.
+12. **Choosing shows a still fighter at 55%; locking brings it to life.** The cheaper variant shows the fighter only once locked. Recommendation: locked first (L-A), choosing in L-B, judged by the budget.
+13. **The stage select is recomposed** so the stage can be seen: the schematic moves under the name as a section drawing and loses its blast-zone frame. Look at `mockups/stage-select.html` and confirm.

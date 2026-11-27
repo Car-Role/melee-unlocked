@@ -1,0 +1,389 @@
+# Redesigned UI: live 3D on the select screens
+
+live-3d round 1, 2026-11-27. Owner: Carl. Audience: the engineer who builds it and the reviewer who scores the captures.
+
+This is the feasibility study and the buildable spec for two decisions Carl has made:
+
+- **Option 3, live 3D fighters.** The selected fighter, rendered by the game's own engine at the window's resolution, in each character-select door: lit in the port colour, posed, with its idle animation. Later the VS splash and the results winner.
+- **Option 4, live stage previews.** The real stage, rendered by the engine at the window's resolution, as the stage-select preview and behind the loading band.
+
+Option 1 (disc art enlarged at load, commit a4136a47, `port/runtime/gx/ui_sources/redesigned/upscale.inl`) is done. It is the fallback whenever 3 or 4 cannot show.
+
+Nothing in this round was built or run. Every claim about the code cites the file read. File sizes were read from the file table of the NTSC 1.02 disc on this machine. Every time, memory and heap figure that is not a file size is an **estimate** and is marked so; phase A exists to replace the estimates with measurements.
+
+Paths: `M/` is `sourceport/extern/melee/src/melee/`, `B/` is `sourceport/extern/melee/src/sysdolphin/baselib/`, `SH/` is `sourceport/game/shim/`, `GX/` is `port/runtime/gx/`.
+
+Contents: 1 Verdict · 2 What the code says · 3 Option 3 · 4 Option 4 · 5 Netplay rules · 6 Budgets · 7 Fallback rules · 8 Phases · 9 Capture route · 10 Open questions
+
+---
+
+## 1. Verdict
+
+| | Feasible? | How | Size |
+|---|---|---|---|
+| **3. Live fighter in the door** | **Yes.** | The game draws a plain model (no Fighter object) into a corner of its own frame buffer and copies it out, the way Classic mode's intro already does. The host turns that copy into a texture the overlay draws inside the door. | Medium to large: about 4 to 6 engineer-weeks for all doors, all fighters and three backends. Phase A (one fighter, one door, D3D12, offline) is about one week. |
+| **3, later: VS splash, results winner** | **Yes**, on the same mechanism. | VS splash: the same model module, two slots. Results: the vanilla results scene already draws the winner; tag those draws and reuse the texture path. | Small each, once the door works. |
+| **4. Live stage inside the stage select** | **No, not at reasonable cost.** | A stage cannot be unloaded inside a scene, its start-up code draws random numbers and expects a match around it, and the stage select runs online. | Not recommended. |
+| **4, best achievable: stage pictures** | **Yes.** | A second, hidden copy of the game renders each stage once with the real engine, stage only, at the window's resolution, and saves the pictures. The stage select shows them. The main game is never touched. | Medium: about 2 to 3 weeks. |
+| **4, optional later: stage live feed** | **Yes, out of process only.** | The same hidden copy stays alive on the stage select and streams the hovered stage through a shared texture. | Large: 4 weeks or more, per backend. Decide after the pictures ship. |
+
+In one line: **the fighter can be truly live and in-process; the stage should be engine-rendered but out of process.**
+
+---
+
+## 2. What the code says
+
+### 2.1 How a frame is made (host)
+
+- The game writes GX commands; `GX/gx_core.cpp` decodes them into a `Frame`: draws, EFB copies and their order (`struct Frame`, `struct EfbCopy`, `struct FrameCommand`, `GX/gx_core.h:184-287`). A copy to a texture is recorded by `BP_TRIGGER_EFB_COPY` (`gx_core.cpp:917-940`).
+- Each backend replays the frame into one internal render target, the EFB, at `640 x 528` times an integer scale (`EFB_WIDTH`, `EFB_HEIGHT`, `gx_core.h:27`; `D3D12Backend::create_efb`, `gx_d3d12.cpp:1787`). With no override the scale is `ceil(window height / 480)` (`pick_scale`, `gx_d3d12.cpp:1770-1781`): x3 at 1080p, x3 at 1440p, x5 at 4K.
+- **A second render target already exists in effect.** An EFB-to-texture copy keeps a GPU texture at the internal resolution, keyed by the copy's destination address: `D3D12Backend::execute_copy` (`gx_d3d12.cpp:4635-4725`, map `efb_copies_`), `D3D11Backend::execute_copy` (`gx_d3d11.cpp:1742`), Vulkan `copy` (`gx_vulkan.cpp:2566`). Colour, depth (`is_depth`, as R32F) and alpha-keeping (`efb_alpha`) copies are all handled. A copy with the clear bit clears only its own rectangle (`clear_efb`, `gx_d3d12.cpp:4619`).
+- The game can speak to the host inside the command stream with private one-byte tokens: `0xF1` draw owner, `0xF2` skinned, `0xF3` to `0xF6` render semantics, `0xF7` stage map tag, `0xF8` the online select's under-hand mark (`gx_core.cpp:1158-1185`; sent from `B/gobj.c:136-172` and `M/mn/mncharsel.c:77-99`). `0xF9` is free.
+- The overlay is Dear ImGui, drawn after the game picture: `gx::redesigned_ui::draw` is called from `GX/pc_settings.cpp:6773`; the draw data is rendered by `PcSettingsUI::draw` (`pc_settings.cpp:13490`). On D3D12 it is the stock `imgui_impl_dx12` with our own descriptor heap and slot allocator (`pc_settings.cpp:3965-3986`), so any GPU texture can be given a slot and passed to `ImDrawList::AddImage` as an `ImTextureID`. D3D11 takes a shader resource view; Vulkan takes `ImGui_ImplVulkan_AddTexture`.
+
+Conclusion: no new render target, viewport system or render pass is needed for the fighter. The missing pieces are a tag on one EFB copy, a small resolve blit, and a texture handle for ImGui.
+
+### 2.2 How the select screens are built (game)
+
+- Both are ordinary minor scenes: `GS_CSS` and `GS_SSS` in `M/gm/gmscdata.c:122-135`. A scene change rebuilds the main heap (heap 0) and the object system (`gm_801A4014`, `gm_801A4BD4` in `M/gm/gmscene.c:248`; `lbHeap_80015900`, `M/lb/lbheap.c:82`).
+- Character select: `mnCharSel_Scene_OnEnter` (`mncharsel.c:6957`) loads `MnSlChr.usd` (3.81 MB), `MnExtAll.usd` (1.31 MB) and a sound bank into heap 0; `mnCharSel_802640A0` (`:5661`) builds one camera whose render callback draws GX links 0 to 4 (`gxlink_prios = 0x1F`, `:5774-5782`), lights on link 0, the menu on link 1, coins on 2, hands on 3. **Door portraits are 2D**: a texture-animation frame (`mnCharSel_8025D5AC`, `:1266`).
+- Stage select: `mnStageSel_Scene_OnEnter` (`M/mn/mnstagesel.c:1277`) loads `MnSlMap.usd` (0.64 MB). The preview is a flat model whose animation frame is set to `50 x preview index` (`fn_8025A090`, `:991`). **There is no 3D stage on the stage select.**
+- With the Redesigned UI on, the camera callbacks are already replaced: `mu_css_camera_render` (`mncharsel.c:77-87`) and `mu_rui_sss_camera_render` (`mnstagesel.c:1041-1052`) erase to `(10, 15, 24)` and draw no links. Everything vanilla vanishes at once; there is no per-object hide. A live model therefore needs its own camera object, which is convenient: it is the only thing the game draws.
+
+### 2.3 How vanilla shows a fighter outside a match
+
+- **Classic mode's intro is the precedent.** `fn_801852FC` (`M/gm/gm_1832.c:684-705`) draws each fighter in turn and copies the frame buffer into 380 x 400 RGB5A3 and Z24X8 textures with `HSD_ImageDescCopyFromEFB` (`B/tobj.c:1661`), allocated at `gm_1832.c:905-910`. The results screen does the same (`fn_80179990`, `M/gm/gm_1798.c:146-224`), and Pokemon Stadium's screen copies the whole picture (`grStadium_801D2D78`, `M/gr/grpstadium.c:1275`). All of these already work in the port through the copy path of 2.1.
+- Those scenes use a **demo Fighter**: `Player_80036F34` to `ftDemo_CreateFighter` (`M/ft/ftdemo.c:61-138`). It needs the whole fighter runtime first: `Camera_Init`, `mpColl_80041C78`, `Ground_801C0378`, `Stage_802251E8(St_Kind_Dummy)`, `Item_80266FA8`, `efLib_Init`, `efAsync_LoadSync`, `Fighter_800679B0` (which loads `PlCo.dat`) and `Player_InitAllPlayers` (`fn_80186634`, `gm_1832.c:1295-1316`; `vi0102.c:113-175`). It runs five per-frame procs (animation, update, map, collision, dynamics), can call `HSD_Randi` and play sounds (`M/ft/fighter.c:1832, 3035-3046`), and writes animation pointers into the shared fighter data (`ftData_80085B98`, `M/ft/ftdata.c:1763-1794`, writes `ft_data->x14[i].x14`).
+- **No code shows a fighter as a plain model.** The nearest thing is on the host: `port/runtime/host/skin_thumbnail.cpp` (`render_costume_picture`, `:360`) parses a costume file and rasterises the rest pose on the CPU for the settings screen.
+- But the pieces a plain model needs are free functions that do not take a Fighter:
+  - the model: `HSD_JObjLoadJoint(costume joint)` (what `Fighter_UnkUpdateCostumeJoint_800686E4` does, `fighter.c:658-672`);
+  - which meshes are the high-detail set: `ftParts_8007487C(FtPartsDesc*, FtPartsVis*, costume, DObjList*, DObjList*)` (`M/ft/ftparts.c:515-550`);
+  - the animation: `lbAnim_8001E6D8(HSD_JObj*, FigaTree*, FigaTrack*, s8)` once per bone (`M/lb/lbanim.h:27`), walked in tree order as `ftAnim_8006F954` does (`M/ft/ftanim.c:725-760`), then `HSD_JObjAnimAll` each frame.
+- Every fighter has a small idle animation file made for the intro scenes: `PlXxDViWaitAJ.dat`, listed in `vi_animation_table` (`M/vi/vi.c:10-25`).
+
+### 2.4 What the data weighs (read from the disc's file table)
+
+| File | What | Size |
+|---|---|---|
+| `PlXx.dat` | Fighter data, 26 playable | 0.11 to 0.36 MB, about 0.2 MB typical |
+| `PlXxNr.dat` | One costume: model and textures | 0.11 to 0.81 MB (Peach), about 0.4 MB typical |
+| `PlXxAJ.dat` | Full animation bank | 1.0 to 2.2 MB. **Not needed.** |
+| `PlXxDViWaitAJ.dat` | Idle animation only | 3 to 25 KB; all 26 together 0.24 MB |
+| `PlCo.dat` | Common fighter data | 0.15 MB. **Not needed** for a plain model. |
+| `GrXx.dat` | One stage | up to 2.3 MB; the six legal stages 0.45 to 1.5 MB |
+| `MnSlChr.usd`, `MnSlMap.usd` | The select screens themselves | 3.81 MB, 0.64 MB |
+
+So one fighter in a door costs one `PlXx.dat`, one costume file and one idle file: **0.37 to 1.1 MB, typically 0.6 MB.**
+
+- Heaps: 0 is the scene heap, rebuilt at every scene change; 3 (Stay, 5.0 MB), 4 (AllM, 6.3 MB) and 5 (AllA, 9.4 MB) persist (`M/lb/lbheap.c:22-28`). The port's main memory is 40 MB, not the console's 24 (`MEM1_SIZE`, `port/app/source_host.cpp:204`), so heap 0 is roomier than on a console. How much is free on the character select is not known; phase A measures it first.
+- Disc reads are synchronous on the simulation thread: `SH/mu_dvd.c:49-60` to `host::disc_read` (`port/runtime/host/host.cpp:571-584`), a seek and a read under a mutex. From a plain ISO on an SSD half a megabyte is well under a millisecond once warm (estimate); compressed images (RVZ, WIA) cost more and must be measured.
+- Vanilla already preloads the fighters on the character select, but only once a coin is placed: `mnCharSel_Scene_OnFrame` writes each placed door's fighter and colour into the preload cache and calls `lbDvd_80018254` (`mncharsel.c:7077-7163`), which loads `PlXx.dat` and the costume into heap 4 and the animation bank into heap 5 (`ftData_800855C8`, `M/ft/ftdata.c:1584-1615`). The stage select preloads the stage only on exit (`mnstagesel.c:1866-1871`).
+- **The preload cache is not safe to borrow.** `lbDvd_GetPreloadedArchive` (`M/lb/lbdvd.c:433-503`) is not a read: it raises the entry's priority, waits for it, and parses it in place. And the cache frees an entry when a coin is taken back, under any model still pointing into it. This is why section 3 loads private copies.
+
+### 2.5 What netplay depends on
+
+There are two online systems and they differ.
+
+- **Slippi-protocol online** (`SH/mu_online.c`, `SH/mu_slippi_css.c`, `SH/mu_slippi_sss.c`). The select screens are local. Only the picks travel (`mu_slippi_sss_lock_in`, `mu_slippi_sss.c:109-155`). The match seed is set explicitly at match start (`*HSD_RandSeedPtr = mu_online.rng_offset`, `mu_online.c:1914-1915`) and overwritten every frame (`sync_rng_proc`, `:1703-1715`). Rollback exists only inside a match. Desync detection compares fighter fields only (`compute_checksum`, `:472-499`).
+- **YouGame console sessions** (Friends). The whole session runs in lockstep, menus included (`menus_lockstep`, `port/runtime/hle/yougame_console_engine.h:56`). Every 60 menu frames both seats compare a digest that includes the random seed (`mu_state_snapshot_words`, `SH/mu_snapshot.c:208-269`); a mismatch ends the session. A guest joining on the character select is checked with a **hash of all of main memory** (`port/app/source_host.cpp:4367-4373`). Here any object, allocation or random draw that one seat makes and the other does not is fatal.
+- Rollback snapshots copy all of main memory plus `.data` and `.bss` (`mu_snapshot_ranges`, `SH/mu_exclusions.c:57-100`). They are local and only taken in a match.
+- The network runs on its own thread for Slippi (`slippi_net.cpp`); a slow menu frame delays only the local screen. In a console session a slow frame stalls both seats but cannot desynchronise them, because game time is virtual (`yougame_console_engine.cpp:477-505`).
+- The Redesigned UI's contract today: the game publishes `MuRedesignedUiSnapshot` (version 4, `port/runtime/abi/mu_redesigned_ui.h:20`) once per drawn frame from `gmscene.c:497`, never during resimulation (`SH/mu_redesigned_ui.c:824`); nothing is written back.
+
+One thing found on the way, outside this feature: with the redesigned character select on, `mu_rui_sync_css_bounds` rewrites the icon hit boxes in game memory (`SH/mu_redesigned_ui.c:515-556`) and the flag is per user. The redesigned select is already kept off in the Friends lobby (`mu_lobby_css()`, `mu_redesigned_ui.c:245`); whether every console session goes through that check was not verified. It should be, before P2 is called online-safe.
+
+---
+
+## 3. Option 3: live fighter in the door
+
+### 3.1 Recommended architecture
+
+**The game draws a plain model into its own frame buffer and copies it out; the host resolves the copy to a door-sized texture; the overlay draws that texture in the door.** Three parts.
+
+**A. Game side: one new shim file, `SH/mu_live3d.c`, and three call sites.**
+
+- A *slot* is one fighter on show. Four slots on the character select, one per door.
+- A slot holds private data, all in heap 0, all gone at scene exit:
+  - `PlXx.dat`, the costume file and `PlXxDViWaitAJ.dat`, loaded with `lbArchive_LoadArchive` (`M/lb/lbarchive.c:78`, heap 0, synchronous);
+  - the model from `HSD_JObjLoadJoint` on the costume's joint symbol (name from the costume table, `ftData_803C2360`, `ftdata.c:1394`);
+  - the high-detail mesh set chosen with `ftParts_8007487C` and applied with `ftParts_80074D7C(FtPartsVis*, int, DObjList*)` (`ftparts.c:688`), which needs no Fighter either;
+  - the idle animation applied bone by bone with `lbAnim_8001E6D8`, with a local copy of the "skip this part" test (`ftParts_8007506C`, `ftparts.c:800`, reads a global table; the module reads the same table from its own `PlXx.dat`).
+- It creates **no Fighter object**. It calls nothing from `Player_*`, `Stage_*`, `Ground_*`, `Camera_*`, `Item_*`, `efLib_*`, `efAsync_*`, `lbAudioAx_*`, `HSD_Rand*` or `lbDvd_*`. Section 5 turns this list into a test.
+- One camera object, created in `mnCharSel_802640A0` after the lights (`mncharsel.c:5797`), with its own `HSD_CObj` (perspective, 20 degree field of view) and its own lights. Its render callback runs after the select's camera has erased the screen. For each ready slot it:
+  1. sets the viewport and scissor to a fixed rectangle of the frame buffer, 320 x 400 native pixels at (0, 0);
+  2. loads the slot's lights (3.4) and draws the slot's model, three passes, as `HSD_GObj_80390ED0(gobj, 7)` does for one GX link (links 5 to 8, one per slot; the select's own camera never draws them);
+  3. sends token `0xF9` with `slot, fighter, costume, sequence` (five bytes);
+  4. copies the rectangle out with the clear bit set (`GXSetTexCopySrc`, `GXSetTexCopyDst`, `GXCopyTex`), to a 32-byte dummy block it owns. The port never writes guest memory for a copy; the address is only a key.
+- `mu_live3d_css_frame()` is called from `mnCharSel_Scene_OnFrame` just before `lbDvd_80018254()` (`mncharsel.c:7163`), where the doors' fighters are known. It compares each door's fighter, colour and coin state (`vs.start.players[i]`, `mnCharSel_804A0BD0[i]->x5`) with its slot and frees, loads or keeps. At most one load per frame.
+- `mu_rui_publish_frame` (`SH/mu_redesigned_ui.c:815`) reports each slot (3.3).
+- All of it is behind a new flag, `MU_RUI_FLAG_LIVE3D 0x00000080`, read once at scene entry, and behind the session rules of section 5.
+
+**B. Host side: tag, resolve, hand over.**
+
+- `GX/gx_core.cpp`: decode token `0xF9` beside `0xF8` (`:1173`); the next `EfbCopy` gets `live_slot`, `live_kind`, `live_costume`, `live_seq` (new fields, `gx_core.h:184`).
+- Each backend, in its copy function: a copy with `live_slot >= 0` does not go into the address map. It runs a **live-view resolve**: one blit from the EFB colour and depth rectangle into a per-slot RGBA8 texture whose size is the door's size in screen pixels. The shader box-filters the supersampled source and writes premultiplied colour with alpha taken from depth (anything drawn is opaque; the cleared background is transparent), raised by the EFB's own alpha where the pixel format keeps one. This is where anti-aliasing of the silhouette comes from: at 1080p the source is 960 x 1200 for a 300 x 304 destination.
+- `GX/gx_backend.h`: two calls. `set_live_view_size(slot, w, h)` from the overlay; `live_view(slot, LiveView*)` returning the texture as an `ImTextureID`, its size, the tag bytes and its age in presented frames.
+- ImGui handle: D3D12 takes a slot from the allocator at `pc_settings.cpp:3973` and creates a view of the slot texture; D3D11 passes the view; Vulkan calls `ImGui_ImplVulkan_AddTexture` once per slot texture.
+- D3D12 first (`execute_copy`, `gx_d3d12.cpp:4635`), then D3D11 (`gx_d3d11.cpp:1742`) and Vulkan (`gx_vulkan.cpp:2566`).
+
+**C. Overlay: draw it.**
+
+- `menus::draw_css` (`GX/ui_sources/redesigned/menus.inl:837`) asks for slot `i` when it draws door `i`. If the view's tag equals the door's fighter and costume in the snapshot, and it is no older than two presented frames, it draws the model (3.4). Otherwise it draws today's portrait (`DiscAssetBank::csp_portrait`, `assets.inl:641`). Section 7 lists every case.
+- Cost to the overlay: two textured quads per door.
+
+### 3.2 Why this and not the others
+
+| Alternative | Why not |
+|---|---|
+| **Demo Fighter on the select screen** (what Classic's intro does) | It needs the stage, camera, item, effect and player systems started on a menu, writes into shared fighter data, can draw random numbers and play sounds. Every one of those is a way to change what a match or a lockstep session sees. The plain model needs none of them. It remains the right tool where vanilla already uses it: the results screen. |
+| **Borrow the preload cache's copy of the fighter** | Zero extra memory, but `lbDvd_GetPreloadedArchive` changes the cache, and the cache frees entries under us. Private copies cost about 0.6 MB a door and remove the whole class of fault. Revisit only if heap 0 is short (phase A, gate 0). |
+| **Host draws the game's tagged draws into its own render target** | Cleaner in theory, but it needs target switching in the middle of a frame in three backends, with their pipeline caches, MSAA, upscalers and looks. The copy path already exists in all three and already runs for the results screen. |
+| **Host-side model renderer** (grow `skin_thumbnail.cpp` into an animated GPU renderer) | Touches no game memory at all, so it would be safe even in lockstep sessions. But it is a second implementation of the engine's materials, lighting, skinning and animation, times three backends, and it would not match the game's own look or the active look and costume mods without constant care. Large, and it does nothing for stages. |
+| **Leave a hole in the overlay and let the game draw the fighter in place** (the old P5 note) | The overlay is drawn over the game picture, so the fighter would sit under the port field and the halftone, not over them. A texture can be placed in the right layer. |
+
+### 3.3 Snapshot additions (version 5)
+
+Appended to `MuRuiCssPort` (`port/runtime/abi/mu_redesigned_ui.h:388`):
+
+- `live_state`: 0 none, 1 loading, 2 ready, 3 failed (the door keeps the portrait).
+- `live_kind`, `live_costume`, `live_seq`: what the slot shows; `live_seq` rises on every change.
+- `live_anim`: 0 holding the first frame, 1 playing.
+
+Camera framing comes from a host table (`GX/ui_sources/redesigned/tables.inl`, 26 rows: look-at height, distance, yaw), sent to the game with the flags. It is display data.
+
+### 3.4 The look (what the engineer builds, what the reviewer checks)
+
+- **Where.** A rectangle 300u wide and 304u high (the field's full height), 10u in from the field's right edge, bottom on the bottom bar. At 4:3 it is flush right. It replaces the portrait; nothing else in the door moves.
+- **Layer order in the field**, bottom to top: port gradient, halftone, ghost numeral, **model shadow, model**, series label and name, `micro` flash. The name is always in front of the model.
+- **Framing.** Three-quarter view, turned 25 degrees toward the name. Tall fighters are cut at the knee by the bottom bar with the head about 20u under the top bar; fighters under 12 world units tall (the round and the small) stand whole on the bottom bar. The model never leaves the field and never covers the costume pips.
+- **Light.** Key light `paper` from the name's side and above; ambient at 35%; **rim light in the door's colour** from behind on the far side: the port's bright colour, the team's colour in teams, CPU grey on a CPU door. The rim is how "port-colour lit" is done; the fighter's own colours stay true.
+- **Separation.** A hard shadow: the model's silhouette in `void` at 45%, offset (8, 8)u, clipped to the field. It is one more quad with the same texture and a `void` tint. A red fighter on the red door must still read; acceptance is a capture of each port colour's own-coloured costume.
+- **Choosing** (coin in hand): the model holds the first frame of its idle pose at 55% opacity. **Locked**: full opacity and the idle animation plays; the field flashes `paper` for `micro` as today. Lock-in is therefore visible in motion as well as in the word LOCKED.
+- **Motion setting.** The idle animation is ambient: Reduced and Off hold the first frame. Nothing about the model tweens in or out; it is there or the portrait is.
+- **Input first.** On the frame a selection changes, the name changes and the door shows the portrait. The model replaces it when ready (target: within three presented frames at 60 Hz). No frame may show a model that is not the door's fighter.
+- **Looks.** The model is drawn by the same pipelines as a match, so the active look applies to it. That is intended.
+- **No disc, or any fallback of section 7:** the door is exactly today's door.
+
+### 3.5 Memory and load time
+
+| Item | Where | Amount |
+|---|---|---|
+| Files per slot | Heap 0 | 0.37 to 1.1 MB, typ. 0.6 MB (file sizes, measured) |
+| Model, meshes, animation objects per slot | Heap 0 and HSD object pools | 0.1 to 0.25 MB (estimate) |
+| Four doors, typical / worst | Heap 0 | about 3 MB / 5.4 MB (four Peaches) |
+| Slot texture | VRAM | door pixels x 4 bytes: 0.4 MB at 1080p, 1.5 MB at 4K, per door |
+| Fighter textures in the host's cache | VRAM | the same ones a match would load |
+
+- Module cap: 6 MB of heap 0. A load that would pass the cap, or leave heap 0 with under 1 MB free, is refused and the door keeps the portrait (7.5).
+- Load on a selection change (estimates): disc read under 1 ms warm from a plain ISO; parse and model build 0.2 to 1 ms; first draw on the render thread decodes 10 to 20 textures and may compile pipelines once (the pipeline cache and `GX/prewarm.h` exist for this). The frame the load lands on is the "one frame on a lock-in" of the menu budget; see section 6.
+- If compressed disc images push the read past the budget, phase B moves the read to a host worker that fills a block the module owns and flips `live_state` on a frame boundary.
+
+### 3.6 Risks, ranked
+
+1. **Per-fighter oddities of the plain model.** The Fighter code does things at load that a plain model skips: the per-fighter `ftData_OnLoad`, items held or hidden, Mr. Game & Watch's flat drawing, the Ice Climbers' second climber, Kirby, Zelda and Sheik. Expect a handful of fighters to need a rule each. *Mitigation:* an allow-list; a fighter not on it shows the portrait. The list grows from a 26-fighter capture sheet (phase B). The feature ships useful before the list is complete.
+2. **Heap 0 room on the character select** is unmeasured. *Mitigation:* gate 0 of phase A; the cap; the preload-cache route as plan B.
+3. **The matte.** Depth-made alpha drops parts that do not write depth (some hair cards, glows). *Mitigation:* add the EFB's alpha where present; check on the capture sheet; per-fighter exception if needed.
+4. **Render modes.** Path tracing, RTX, the Remix layer, DLSS 5 and frame generation keep per-present history and treat copies specially (`gx_d3d12.cpp:6030-6040`). *Mitigation:* live 3D is off in those modes (7.3) until each is proven.
+5. **Sub-frame presentation and the threaded backend.** A copy belongs to a game frame; the overlay may draw with a snapshot one frame newer or older. *Mitigation:* the tag check in 3.1 C; it is the acceptance test "never a wrong fighter".
+6. **True Widescreen and ultrawide** patch projection for some draws (`gx_shader.cpp:749-819`). The model's camera must be left alone. *Mitigation:* tagged draws skip the patch; a capture at 16:9, 4:3 and 21:9.
+7. **Costume and model mods** of unusual size or structure. *Mitigation:* the cap, the allow-list and a parse check before the model is built; failure is `live_state = 3`, never an assert.
+8. **A first-time shader compile** hitching the render thread on first lock-in. *Mitigation:* prewarm the fighter pipelines while the menu is up; measure.
+
+### 3.7 VS splash and results winner (later)
+
+- **VS splash** (`SH/mu_slippi_splash.c`): the same module with two slots and a larger rectangle. The scene is local and display-only on both online systems' terms once section 5 holds for the door.
+- **Results** (`M/gm/gm_1798.c`): the vanilla scene already creates the winner as a demo Fighter with its victory pose and draws it. Do not add a model: let the vanilla draw through. The results camera sends token `0xF9` and one copy, and the overlay places the texture on the winner blade. No new game object, no new random draw. This waits for the results block of DIRECTION section 7.
+
+---
+
+## 4. Option 4: stage previews
+
+### 4.1 Why not live, in process
+
+- **A stage cannot be unloaded inside a scene.** Loading goes `Stage_802251E8` to `Ground_801C0754` to `grDatFiles_801C6038`, then `Stage_8022524C` to `Ground_801C0800`, which builds collision, items, particles and the stage's objects (`M/gr/stage.c:556-627`, `M/gr/ground.c:518-580`). There is no teardown; the scene change is the teardown. Every hover would need a scene change, on a screen that runs online.
+- **Stage start-up is not display-only.** Stage code calls `HSD_Randi` freely (for example `M/gr/grcastle.c:710-1500`), starts item and collision systems and expects the camera and match globals. The intro scenes that show a stage (`vi0102.c`, `vi0401.c`) each load exactly one, for the life of the scene.
+- **Memory.** A stage is 0.45 to 2.3 MB of files plus its objects, on top of the stage select's own data, with no way to give it back.
+- **The stage select is the most netplay-sensitive menu**: the Slippi lock-in and the ranked strike flow run on it.
+
+Each of these can be attacked. Together they make the feature large, fragile and impossible to prove safe online. Not recommended.
+
+### 4.2 Recommended: stage pictures
+
+**A second, hidden copy of the game renders each stage once with the real engine and saves the picture. The stage select shows the pictures.** The main process's game state, heap, random numbers and timing are untouched, so this is safe offline, on Slippi and in console sessions alike.
+
+**The producer: `melee_source.exe --stage-photos <cache dir>`.**
+
+- A new host mode on existing switches: `--hidden`, `--fast`, `--no-music`, `--volume 0`, `--match <stage>:<fighter>` and `--capture-sim-frame` (`port/app/main.cpp:2073-2158, 2349`), run from a private settings, save and replay folder exactly as `tools/rui_capture.py` already does (`rui_capture.py:853-870`). It opens no window, no audio device and no network socket.
+- It boots into a match on the stage, lets the stage settle for a fixed number of frames with a fixed seed, and captures one frame in which the host keeps **only the stage's draws**. The host already knows them: the game tags every stage object's draws with token `0xF7` (`B/gobj.c:150-160`, `SH/mu_stage_scenery.c`). Fighters, effects, shadows and the HUD are simply not drawn.
+- Camera: a booth camera, set by a shim hook that exists in photo mode only. It starts from the game's fixed camera (`Camera_SetModeToFixed`, `M/cm/camera.h:98`: front-on, slightly above) and then places the stage for the stage select itself: the ledge line centred on (1330, 322) of the 1920 x 1080 canvas at 4.4u per world unit, or smaller for a stage that does not fit the clear area (DIRECTION 6.7). The picture is therefore the finished full-bleed frame, one picture pixel to one screen pixel, and deterministic. The hook is harmless by construction: it runs in a process that plays no match anyone sees.
+- Output per stage: one PNG of the 16:9 frame at the main window's resolution (capped at 2560 x 1440; larger windows scale it with the existing Lanczos path; a 4:3 window uses the same file at 0.75), a quarter-size copy cropped on the stage for the cards, and a small sidecar with the scale used. Pokemon Stadium gets a second picture for its frozen form.
+- Cache key: disc hash, the set of active stage and texture mods, the look, the aspect, the resolution class and a format version. Any change invalidates the affected pictures.
+- Disk (estimate): 2 to 3 MB a stage as PNG, about 90 MB for 29 stages at 1080p, under 200 MB at the cap.
+
+**The scheduler (main process).**
+
+- Starts the producer only when all of these hold: the pictures are missing or stale; the game is on a menu; no match is running; no online session of either kind is open. Lowest process priority.
+- Stops it at once when a match or an online session starts.
+- A row in F1 Settings shows progress ("Stage pictures 12 / 29") and has "Rebuild".
+
+**The consumer (overlay).**
+
+- `assets::DiscAssetBank` (`GX/ui_sources/redesigned/assets.inl`) gains a stage-picture source in front of `stage_preview` (`:667`). Files are decoded on the worker thread the enlarger already uses (`upscale.inl`); the disc art shows until the picture is ready, so no frame waits.
+- `menus::draw_sss` and `draw_sss_full_bg_layer` (`menus.inl:1684, 352`) draw the picture full-bleed for the hovered stage, the quarter-size copy in each card, and the full picture behind the loading band. Layout: DIRECTION 6.7 and 6.1 (live-3d round 1).
+- Hover changes swap the picture on frame 0. Up to three full pictures stay in VRAM (about 25 MB at 1080p, 44 MB at 1440p); the 29 card copies cost about 15 MB.
+
+**What it is not.** It is the real stage, drawn by the real engine at the window's resolution, but it does not move. The overlay adds the existing 4% breathing of DIRECTION 4.5.
+
+### 4.3 Optional steps after the pictures
+
+- **Two planes.** The stage tag already separates scenery from the play plane (`mu_stage_map_tag`, bit `0x80`). The producer can save two layers and the overlay can drift them a few u apart. Small, and it reads as depth.
+- **Live feed.** The producer stays alive while the stage select is open (offline or online: it is another process), runs the hovered stage, and shares its frame through a shared GPU texture (D3D12 and D3D11 shared handles; Vulkan external memory). The picture shows first and the feed replaces it when the stage is up (an estimate of 0.3 to 1.5 s per stage change). This is the only route to a truly live stage. It costs a second copy of the game in memory (to be measured; several hundred MB), GPU time for a second scene, and transport work per backend. Large. Decide after seeing the pictures in place.
+
+### 4.4 Risks, ranked
+
+1. **A second process of the game.** Single-instance guards, the Discord link, crash reports, antivirus and file locks all assume one. *Mitigation:* the capture harness already runs hidden copies daily on the development machine; the photo mode reuses its isolation (private folders, no network, no audio) and adds a quiet failure path: no pictures, option 1 art stays.
+2. **Stage-only filtering misses or over-removes.** Backgrounds drawn outside tagged stage objects, or stage effects tagged as effects. *Mitigation:* a contact sheet of all 29 pictures is the acceptance test; per-stage frame number and include rules live in one table.
+3. **Stages that need something to happen** (Stadium's transformations, moving stages). *Mitigation:* a fixed frame and seed per stage; moving stages are photographed at their start.
+4. **Stale pictures after a mod change.** *Mitigation:* the cache key; "Rebuild".
+5. **GPU contention on weak machines** while the producer runs. *Mitigation:* lowest priority, one stage at a time, menus only, and it runs once.
+6. **Disk use.** *Mitigation:* the resolution cap; the cache lives beside the shader cache and is safe to delete.
+
+---
+
+## 5. Netplay rules (how the fighter stays display-only)
+
+The stage pictures need no rules: they are another process. These are for `SH/mu_live3d.c`.
+
+1. **No simulation objects.** No Fighter, no Player block, no stage, camera, item or effect system, no sound call. Only `HSD_JObj` trees, one `HSD_CObj`, `HSD_LObj`s and archives the module loaded itself. Enforced by review and by a link-time list: the file may reference only the functions named in 3.1 A.
+2. **No random numbers.** The module never calls `HSD_Rand`, `HSD_Randi` or `HSD_Randf`. A debug build asserts that `*HSD_RandSeedPtr` is unchanged across `mu_live3d_css_frame` and the camera callback; a release build restores it.
+3. **Scene heap only.** Every allocation is in heap 0 or the HSD object pools, both rebuilt at the scene change. Nothing in heaps 3, 4 or 5, nothing in the preload cache, no call into `lbDvd_*`. Module state in static storage is listed with `MU_EXCLUSIONS` as `redesigned_ui` is (`SH/mu_redesigned_ui.c:133`).
+4. **No timing dependence.** The scene's flow never waits for a model. No frame is added, skipped or delayed. Loads are bounded by section 6 and refused past it.
+5. **One-way data.** The game reads one flag and one framing table from the host; it reports state through the snapshot. The host never writes game memory.
+6. **The picture under the overlay is unchanged.** The model's rectangle is cleared by its own copy; the frame the game presents is the erase colour everywhere, as today.
+7. **Never during resimulation** (`mu_online_resim_active()`), although none happens on this screen.
+8. **Session rules.**
+   - Offline: on.
+   - **YouGame console sessions and Friends rooms: off, always.** Menus are lockstep there and a joining guest is checked with a full memory hash; one seat's heap 0 must equal the other's. The flag reads as zero whenever `menus_lockstep` is true or `mu_lobby_css()` is. This is a hard rule, not a phase.
+   - Slippi-protocol online select: the screen is local, the seed is replaced at match start and heap 0 is rebuilt, so the rules above are sufficient in principle. It stays off until phase C proves it by test.
+9. **Clean Replays**: the flag is zero with the rest of the Redesigned UI (`redesigned_ui.cpp:318-319`).
+
+What cannot be made safe: turning it on in a lockstep session for one seat only. Making it identical on both seats (a synced setting) is possible but is new session protocol; not proposed.
+
+---
+
+## 6. Budgets
+
+DIRECTION section 5 budgets the overlay: 0.5 ms and 15k vertices a frame, with the menu allowances for one-off work. Live 3D adds work in two other places, so it gets its own lines. All targets are for the reference machine of the capture harness and are confirmed or revised by phase A.
+
+| Where | Steady state | One-off |
+|---|---|---|
+| Overlay (existing budget) | +8 vertices and under 0.01 ms per door. The 0.5 ms and 15k limits do not move. | None. The model's arrival costs the overlay nothing. |
+| Simulation thread, `mu_live3d` | 0.08 ms per ready slot, 0.3 ms for four. | 1.5 ms on the frame a slot loads; at most one load per frame; at most one such frame per lock-in. |
+| Render thread | 0.3 ms for four slots (draw decode and four resolve blits). | First draw of a fighter: texture decode, to be measured; no more than one frame over 4 ms per lock-in. |
+| GPU | 0.6 ms at 1080p, 1.5 ms at 4K, four slots. | None. |
+| Stage picture | One full-screen quad; 0 ms extra on the overlay. | Decode on the worker; the swap frame stays inside the 0.5 ms. |
+
+- `MELEE_TEST_RUI_BUDGET=1` (`redesigned_ui.cpp:533`) gains `live3d_sim_us`, `live3d_slots`, `live3d_resolve_us` on its line, and `tools/rui_measure.py budget` reads them with the same rule as today: the median over at least 20 runs of each run's worst frame per event.
+- A lock-in may therefore cost, once: the overlay's existing one frame over 0.5 ms, plus one simulation frame up to 1.5 ms of module time. Neither may repeat within four frames.
+- The producer process is outside every budget because it never runs during a match and is not the game the player is in; its only limit is that menu frames of the main process stay inside theirs while it runs (checked in phase D).
+
+---
+
+## 7. Fallback rules: when option 1 art shows instead
+
+The door shows the enlarged disc portrait, exactly as today, whenever any of these holds. The stage select shows the enlarged disc preview whenever its picture is missing.
+
+1. **Off.** The setting is off, the Redesigned select is not active (`mu_rui_css_active()` is 0: MEX builds, lobby, Squad Strike, ranked animation), or Clean Replays is on.
+2. **Session.** A console session or Friends room, always. The Slippi online select until phase C passes.
+3. **Renderer.** A backend without the live-view resolve (D3D11 and Vulkan until phase B); path tracing, RTX, the Remix layer, DLSS 5, frame generation; low-spec mode. The backend reports "no live view" and the game is told through the flag, so it creates nothing.
+4. **Not ready or not matching.** `live_state` is not 2; the texture's tag differs from the door's fighter or costume; the texture is more than two presented frames old; the screen is leaving.
+5. **Memory.** The load would pass the 6 MB module cap or leave heap 0 under 1 MB; an object pool is exhausted; the slot texture cannot be created (out of video memory). Checked before allocating. A refusal sets `live_state = 3` and never asserts.
+6. **Fighter.** Not on the allow-list; Random; a locked fighter; an empty or closed door.
+7. **Data.** The costume file fails the parse check (a malformed mod).
+8. **Stage pictures.** Missing, stale, still decoding, or the producer failed for that stage.
+
+A fallback is silent. It is never an error state on screen, and a door never changes size or layout because of it.
+
+Test switches: `MELEE_TEST_RUI_NO_LIVE3D=1` (never create slots); `MELEE_TEST_RUI_LIVE3D_FAIL=alloc|late|mismatch|parse` (force each failure); `MELEE_TEST_RUI_NO_STAGE_PHOTOS=1`.
+
+---
+
+## 8. Phases
+
+| Phase | Scope | Size |
+|---|---|---|
+| **L-A Proof** | One fighter in door 1, locked state, D3D12, offline VS select, 1080p. Fox and Falco only (the harness can already select them). | About 1 week |
+| **L-B Doors** | Four doors, choosing and locked, costumes, teams and CPU doors, 4:3, the 26-fighter allow-list, D3D11 and Vulkan, the setting, the budget lines. | 2 to 3 weeks |
+| **L-C Online and after** | Slippi online select proven by test; VS splash; results winner. | 1 to 2 weeks |
+| **L-D Stage pictures** | Producer mode, scheduler, cache, stage select and loading band layout, cards. Independent of A to C; can run in parallel. | 2 to 3 weeks |
+| **L-E Optional** | Two-plane pictures; stage live feed. | Small; large |
+
+### Phase L-A: the smallest end-to-end proof
+
+Scope: `SH/mu_live3d.c` with one slot; the three call sites in `mncharsel.c`; token `0xF9` and the `EfbCopy` fields; the resolve blit and `live_view` on D3D12 only; snapshot version 5; the door draw in `menus.inl`; the test switches; the harness surfaces of section 9.
+
+**Gate 0, before any drawing:** log heap 0's free size on the VS character select with four doors locked. Under 7 MB free: stop and re-plan around the preload cache.
+
+Pass criteria, all measured hands-off:
+
+1. **It shows.** `css_live3d_p1` at 1920 x 1080 on D3D12: inside the door's model rectangle the picture differs from the same shot taken with `MELEE_TEST_RUI_NO_LIVE3D=1`, and the model's alpha covers between 15% and 60% of the rectangle (`rui_measure.py live3d`).
+2. **It is at the window's resolution.** The logged slot texture is at least the rectangle's pixel size at 1080p, 1440p and 4K, and the source rectangle is at least as large.
+3. **Input first, never wrong.** In `burst_css_live3d_lockin` every frame shows either the portrait or the model of the door's fighter; the name is correct on frame 0; the model is up within three presented frames of `live_state = 2`. Switching Fox to Falco never shows Fox under Falco's name.
+4. **It lives.** Over 60 frames of the locked burst the silhouette changes and the first and last loop frames match; with Motion: Off it does not change.
+5. **Display-only, by digest.** A scripted run (select, stage select, 600 match frames, fixed `--rng-seed`) produces the same `--state-digest` file with the feature on and off (`tools/digest_compare.py`), the same seed on match frame 0, and the same hash of heaps 3, 4 and 5 on match frame 0.
+6. **No leak.** Fifty pick and take-back cycles return heap 0's free size to its starting value exactly.
+7. **Budget.** The lines of section 6 hold over 20 runs; the count of menu frames over 0.5 ms is no higher than with the feature off, except the one allowed per lock-in.
+8. **Fallbacks.** Each `MELEE_TEST_RUI_LIVE3D_FAIL` value yields a capture identical to the feature-off door and a clean log. With `--rui off` the picture is byte-identical with and without the flag.
+9. **The picture underneath.** A debug dump of the presented game picture (before the overlay) is the erase colour in every pixel.
+
+L-A does not need: hover loads, costumes other than the default, other ports, other backends, online.
+
+### Later phases, acceptance in brief
+
+- **L-B:** a 26 x default-costume capture sheet with each fighter either correct or on the portrait by rule; each port's own-coloured costume reads against its door; 4:3 and 21:9 captures; the L-A criteria on D3D11 and Vulkan; a state differing between backends is scored on the worst (DIRECTION section 9).
+- **L-C:** 200 scripted Slippi-protocol sessions (the existing two-instance harness: `--online-test`, `--p2p-*`, `--state-digest`) with the feature on at one seat and off at the other, zero digest differences; the console-session flag check proven by a test that asserts no slot is ever created with `menus_lockstep` true.
+- **L-D:** a contact sheet of every stage's picture with no fighter, HUD or effect pixel; `sss_hover` and `sss_confirm` captures with pictures present and with `MELEE_TEST_RUI_NO_STAGE_PHOTOS=1`; main-process menu frames inside budget while the producer runs; deleting the cache mid-session leaves option 1 art and no error.
+
+---
+
+## 9. Hands-off capture route
+
+Nothing here moves the mouse, sends a key or shows a window. It is `tools/rui_capture.py` as it runs today (`melee_source.exe --hidden --fast --script ...`, private folders).
+
+New surfaces:
+
+| Surface | Kind | What |
+|---|---|---|
+| `css_live3d_p1` | still | P1 locked on Fox; the model in door 1 |
+| `css_live3d_p1_falco` | still | The same, Falco (a second fighter proves the tag check) |
+| `burst_css_live3d_lockin` | burst | Lock-in on Fox, 60 frames from the press |
+| `burst_css_live3d_swap` | burst | Take back, move to Falco, lock in |
+| `css_live3d_fail_alloc` and the other three | still | Each forced failure |
+| `sss_photo_hover`, `sss_photo_confirm` (L-D) | still | Stage select and loading band with pictures |
+
+Commands for L-A:
+
+```
+python tools/rui_capture.py --rui on --backend d3d12 --res 1920x1080 ^
+    --surfaces css_p1_locked,css_live3d_p1,css_live3d_p1_falco,burst_css_live3d_lockin,burst_css_live3d_swap
+python tools/rui_capture.py --compare captures/rui/live3d_off captures/rui/live3d_on
+python tools/rui_measure.py live3d captures/rui/live3d_on
+python tools/rui_measure.py budget captures/rui/live3d_on
+python tools/digest_compare.py <off.csv> <on.csv>
+```
+
+- The reference "off" set is the same run with `MELEE_TEST_RUI_NO_LIVE3D=1`.
+- `redesigned_ui_test --render-previews` gets a synthetic slot texture (the mannequin of the style frames) so the door layout can be scored with no disc.
+- The style frames: `mockups/character-select.html`, `character-select-ready.html`, `character-select-43.html`, `stage-select.html`, `loading.html`, rendered by `mockups/render.ps1` (headless).
+
+---
+
+## 10. Open questions for Carl
+
+1. **Stage previews are pictures, not live.** This study recommends engine-rendered stage pictures (4.2) and prices the live feed as an optional later step (4.3). Confirm, or ask for the live feed to be planned now.
+2. **A second, hidden copy of the game** makes the pictures, on menus only, once per disc and mod set. Confirm that a background helper process is acceptable.
+3. **Friends rooms and console sessions never show live fighters** (rule 5.8). Confirm, or ask for a synced setting to be priced.
+4. **Choosing shows a still model at 55%, locked brings it to life.** This needs the fighter's files on hover (about 0.6 MB and a disc read per change of tile, bounded by the cap). The cheaper variant shows the model only once locked. Recommendation: build locked first (L-A), add choosing in L-B and judge it by the budget.
+5. **The stage select's top half is recomposed** so the stage can be seen: the schematic moves under the stage name as a section drawing and loses its blast-zone frame (DIRECTION 6.7). Confirm from the new style frame, `mockups/stage-select.html`.
+
+The same five are decisions 9 to 13 in DIRECTION section 10.

@@ -6,14 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
 <style>
-  /* the chosen stage's preview, full-bleed. Stand-in: the real preview is decoded from the disc, upscaled bilinear on
-     purpose and graded (3.8). It is what stage select was already showing, so nothing behind the band changes. */
-  .hero-art { position: absolute; inset: 0; background:
-      radial-gradient(ellipse 60% 40% at 62% 30%, rgba(190,150,255,0.85), transparent 70%),
-      radial-gradient(ellipse 50% 30% at 30% 62%, rgba(80,210,255,0.55), transparent 70%),
-      linear-gradient(#141a55, #4a2fa0 58%, #161c50); }
+  /* the chosen stage, full-bleed (live-3d round 1): the same stage picture stage select was already showing, rendered by
+     the game's own engine at the window's resolution (live-3d.md 4.2), so nothing behind the band changes. The file here
+     is an original blockout standing in for it. Fallback: the disc preview, enlarged (3.8). */
+  .hero-art { position: absolute; inset: 0; background: #0a0c26 url(_blockout.svg) center / cover no-repeat; }
   .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); }
-  .bd-tag { left: 50%; top: 46px; transform: translateX(-50%); color: rgba(244,246,255,0.4); }
+  .bd-tag { right: 110px; top: 100px; color: rgba(244,246,255,0.55); }
 
   .p1 { --pc: var(--p1); } .p2 { --pc: var(--p2); }
 
@@ -51,7 +49,7 @@
   <div class="hero-art"></div>
   <div class="bp-grid" style="opacity:.35"></div>
   <div class="scrim"></div>
-  <span class="ph-tag bd-tag">BACKDROP · STAGE PREVIEW FROM DISC, UPSCALED AND GRADED</span>
+  <span class="ph-tag bd-tag">STAGE PICTURE · ENGINE RENDER AT WINDOW RESOLUTION · STAND-IN BLOCKOUT</span>
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
 
   <div class="who l"><span class="chip p1">P1</span><b>Vesper</b><span class="c">Fox</span></div>
@@ -66,7 +64,7 @@
 
   <div class="rules mono"><span><b>VS. MODE</b> · MELEE</span><span>4 STOCK · 8:00 · ITEMS OFF</span></div>
 </div>
-<div class="note">LOADING BAND · DIRECTION 6.1 · style frame, not a game capture · the backdrop is a neutral stand-in for the chosen stage's preview, which the game decodes from the player's disc</div>
+<div class="note">LOADING BAND · DIRECTION 6.1 · style frame, not a game capture · live-3d round 1: the backdrop stands in for the chosen stage's picture, rendered by the game's own engine on the player's machine (an original blockout here, no game art)</div>
 <script src="_stage.js"></script>
 </body>
 </html>

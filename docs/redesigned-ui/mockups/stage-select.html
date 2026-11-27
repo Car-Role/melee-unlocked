@@ -6,16 +6,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
 <style>
-  /* hovered stage preview, full-bleed. Real art: MnSlMap.usd preview decoded from disc, upscaled bilinear on purpose
-     (low-res becomes atmosphere), then graded with the two ink gradients below. */
-  .hero-art { position: absolute; inset: 0; background:
-      radial-gradient(ellipse 60% 40% at 62% 30%, rgba(160,120,255,0.55), transparent 70%),
-      radial-gradient(ellipse 50% 30% at 30% 60%, rgba(60,200,255,0.30), transparent 70%),
-      linear-gradient(#0b0f33, #2a1a6a 60%, #0c1030); animation: breathe 9s ease-in-out infinite alternate; }
-  @keyframes breathe { to { transform: scale(1.04) translateX(-12px); } }
+  /* hovered stage, full-bleed (live-3d round 1). Real art: the stage picture, rendered by the game's own engine on the
+     player's machine at the window's resolution (live-3d.md 4.2), composed with the stage in the upper right. The file
+     here is an original blockout standing in for it. Fallback when no picture exists: the disc preview, enlarged (3.8). */
+  .hero-art { position: absolute; inset: 0; background: #0a0c26 url(_blockout.svg) center / cover no-repeat; transform-origin: 69% 30%; animation: breathe 9s ease-in-out infinite alternate; }
+  @keyframes breathe { to { transform: scale(1.04); } }
+  /* the grade keeps the left column and the lower half for the interface and leaves the upper right clear */
   .grade { position: absolute; inset: 0; background:
-      linear-gradient(to right, rgba(5,6,15,0.92) 0%, rgba(5,6,15,0.55) 42%, rgba(5,6,15,0.15) 70%),
-      linear-gradient(to top, rgba(5,6,15,0.96) 0%, rgba(5,6,15,0.86) 40%, rgba(5,6,15,0.0) 62%); }
+      linear-gradient(to right, rgba(5,6,15,0.94) 0%, rgba(5,6,15,0.80) 30%, rgba(5,6,15,0.0) 56%),
+      linear-gradient(to top, rgba(5,6,15,0.97) 0%, rgba(5,6,15,0.90) 44%, rgba(5,6,15,0.0) 58%); }
+  /* the grid is drawn only where the grade is: never over the clear picture */
+  .bp-grid.masked { -webkit-mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 44%, transparent 56%);
+    mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 44%, transparent 56%); }
 
   .tools { position: absolute; right: 110px; top: 38px; display: flex; gap: 12px; }
   .tool { transform: skewX(var(--slant)); height: 44px; padding: 0 18px; display: flex; align-items: center; gap: 10px; background: rgba(16,19,43,0.92);
@@ -30,17 +32,17 @@
     text-shadow: 8px 8px 0 rgba(5,6,15,0.55); white-space: nowrap; }
   .hero .series { margin-top: 18px; color: var(--mist); display: flex; gap: 16px; align-items: center; }
   .hero .series i { width: 44px; height: 2px; background: var(--signal); }
-  .facts { margin-top: 34px; display: grid; grid-template-columns: repeat(4, 150px); gap: 0 28px; }
+  .facts { margin-top: 24px; display: grid; grid-template-columns: repeat(2, 150px); gap: 12px 28px; }
   .facts div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
   .facts .mono { color: var(--haze); display: block; }
-  .facts .h1 { display: block; margin-top: 6px; font-size: 38px; }
+  .facts .h1 { display: block; margin-top: 6px; font-size: 34px; }
 
-  /* ---------- blueprint schematic: the signature ---------- */
-  .schem { position: absolute; left: 1090px; top: 132px; width: 720px; height: 410px; background: rgba(10,12,28,0.72); box-shadow: inset 0 0 0 1px rgba(91,108,255,0.6);
+  /* ---------- blueprint schematic: the signature. live-3d round 1: a section drawing under the name, so the picture keeps the right ---------- */
+  .schem { position: absolute; left: 478px; top: 392px; width: 532px; height: 156px; background: rgba(10,12,28,0.72); box-shadow: inset 0 0 0 1px rgba(91,108,255,0.6);
     animation: schin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
   @keyframes schin { from { opacity: 0; clip-path: inset(0 0 100% 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
-  .schem .cap { position: absolute; left: 16px; top: 12px; color: var(--blueprint); }
-  .schem .cap2 { position: absolute; right: 16px; top: 12px; color: var(--haze); }
+  .schem .cap { position: absolute; left: 14px; top: 10px; color: var(--blueprint); }
+  .schem .cap2 { position: absolute; right: 14px; top: 10px; color: var(--haze); }
   .schem svg { position: absolute; inset: 0; }
   .draw { stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: draw 700ms var(--e-swift) forwards; animation-delay: 160ms; }
   @keyframes draw { to { stroke-dashoffset: 0; } }
@@ -69,27 +71,25 @@
   .c .badge.frost { background: var(--frost); } .c .badge.dng { background: var(--danger); }
   .c.rnd .th { background: repeating-linear-gradient(100deg, #1b2050 0 14px, #141840 14px 28px); }
   .c.rnd .q { position: absolute; left: 0; right: 0; top: 26px; text-align: center; font: 900 100px/1 'Barlow Condensed'; color: var(--haze); }
-  /* stand-in thumbnails */
-  .s1 { background: linear-gradient(#141a55, #3a2a8a 60%, #151a40); } .s2 { background: linear-gradient(#05050f, #2a0f4a 55%, #0a0a20); }
-  .s3 { background: linear-gradient(#7fd0ff, #c9f0c0 60%, #5fae6a); } .s4 { background: linear-gradient(#8fd8ff, #dff3ff 55%, #7cc37a); }
-  .s5 { background: linear-gradient(#2a1a6a, #b08cff 55%, #e9dcff); } .s6 { background: linear-gradient(#0e1a2e, #2f5d4a 55%, #6fae7a); }
-  .th::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 34px; height: 12px; background: rgba(5,6,15,0.55); border-top: 3px solid rgba(244,246,255,0.75); }
-  .rnd .th::after { display: none; }
+  /* card pictures: the same stage pictures, quarter size, cropped on the stage. Stand-in: the blockout, re-tinted per card */
+  .th.pic { background: #0a0c26 url(_blockout.svg) -309px -28px / 640px auto no-repeat; filter: hue-rotate(var(--h, 0deg)) brightness(var(--b, 1)); }
+  .s1 { --h: 0deg; } .s2 { --h: -42deg; --b: 0.62; } .s3 { --h: -128deg; --b: 0.95; } .s4 { --h: -96deg; --b: 1.1; } .s5 { --h: 40deg; --b: 1.15; } .s6 { --h: -70deg; --b: 0.85; }
+  .c.struck .th.pic { filter: grayscale(1) brightness(0.45); }
 
   /* ---------- everything else: compact grid ---------- */
   .extras { position: absolute; left: 110px; top: 836px; width: 1700px; }
   .erow { display: flex; gap: 10px; margin-bottom: 10px; } .erow.r2 { margin-left: 70px; }
   .e { position: relative; width: 132px; height: 66px; transform: skewX(var(--slant)); overflow: hidden; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); }
   .e .th { position: absolute; left: -10px; right: -10px; top: 0; bottom: 0; transform: skewX(var(--unslant)); }
-  .e .th { filter: saturate(0.55) brightness(0.6); }   /* the rest of the list stays quiet: the legal strip is the bright row */
-  .e .th::after { bottom: 18px; height: 6px; border-top-width: 2px; }
-  .e.lockd .th { background: var(--ink-800); } .e.lockd .th::after { display: none; }
+  .e .th.pic { background-position: -153px -22px; background-size: 330px auto;
+    filter: hue-rotate(var(--h, 0deg)) saturate(0.55) brightness(calc(var(--b, 1) * 0.6)); }   /* the rest of the list stays quiet: the legal strip is the bright row */
+  .e.lockd .th { background: var(--ink-800); }
   .e.lockd::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(100deg, transparent 0 8px, rgba(57,64,122,0.5) 8px 10px); }
 
   /* select screens share one 110u margin: breadcrumb, hero, strip and footer */
   .crumb { left: 110px; } .footer { left: 110px; right: 110px; bottom: 20px; }
   .c .ph-tag { right: 26px; top: 8px; color: rgba(5,6,15,0.6); z-index: 1; } .c .ph-tag.lt { color: rgba(244,246,255,0.45); }
-  .bd-tag { left: 50%; top: 46px; transform: translateX(-50%); color: rgba(244,246,255,0.4); }
+  .bd-tag { right: 110px; top: 100px; color: rgba(244,246,255,0.55); }
 
   /* cursor reticle (system focus = signal) */
   .ret { position: absolute; left: 690px; top: 640px; width: 56px; height: 56px; z-index: 8; animation: ret 2.4s var(--e-swift) infinite alternate; }
@@ -102,11 +102,11 @@
 <body>
 <div class="stage">
   <div class="hero-art"></div>
-  <div class="bp-grid" style="opacity:.35"></div>
+  <div class="bp-grid masked" style="opacity:.35"></div>
   <div class="grade"></div>
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
 
-  <span class="ph-tag bd-tag">BACKDROP · STAGE PREVIEW FROM DISC, UPSCALED AND GRADED</span>
+  <span class="ph-tag bd-tag">STAGE PICTURE · ENGINE RENDER AT WINDOW RESOLUTION · STAND-IN BLOCKOUT</span>
   <div class="crumb mono"><b>VS. MODE</b><i></i>MELEE<i></i>STAGE SELECT</div>
   <div class="tools">
     <div class="tool"><b class="gc x">X</b>Strike</div>
@@ -126,22 +126,19 @@
   </div>
 
   <div class="schem">
-    <span class="cap mono">SCHEMATIC / COLLISION</span><span class="cap2 mono">1 UNIT = 1.6 U</span>
-    <svg viewBox="0 0 720 410" fill="none">
-      <g stroke="#39407A" stroke-width="1"><path d="M0 102.5H720M0 205H720M0 307.5H720M180 0V410M360 0V410M540 0V410"/></g>
-      <!-- blast zone -->
-      <rect x="42" y="44" width="636" height="330" stroke="#FF3D57" stroke-width="1.5" stroke-dasharray="8 8" opacity=".8"/>
+    <span class="cap mono">SCHEMATIC / SECTION</span><span class="cap2 mono">1 UNIT = 1.6 U</span>
+    <svg viewBox="0 0 532 156" fill="none">
+      <g stroke="#39407A" stroke-width="1"><path d="M0 78H532M133 0V156M266 0V156M399 0V156"/></g>
       <!-- stage body -->
-      <path class="draw" d="M251 262H469L452 300Q360 336 268 300Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
+      <path class="draw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
       <!-- platforms -->
-      <path class="draw" d="M268 219H328M392 219H452M330 176H390" stroke="#FFD60A" stroke-width="4"/>
+      <path class="draw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
       <!-- dimension lines -->
-      <g stroke="#8E97C9" stroke-width="1"><path d="M251 330V356M469 330V356M251 346H469"/><path d="M500 262H540M500 219H540M520 219V262"/></g>
+      <g stroke="#8E97C9" stroke-width="1"><path d="M392 68.5H424M392 112H424M408 68.5V112"/></g>
       <g fill="#8E97C9" font-family="JetBrains Mono" font-size="12" letter-spacing="1">
-        <text x="340" y="364">136.8</text><text x="548" y="245">27.2</text><text x="52" y="64" fill="#FF3D57">BLAST ZONE</text>
-        <text x="318" y="166" fill="#FFD60A">54.4</text>
+        <text x="432" y="95">27.2</text><text x="304" y="30" fill="#FFD60A">54.4</text>
       </g>
-      <g fill="#F4F6FF"><circle cx="251" cy="262" r="5"/><circle cx="469" cy="262" r="5"/></g>
+      <g fill="#F4F6FF"><circle cx="156.5" cy="112" r="5"/><circle cx="375.5" cy="112" r="5"/></g>
     </svg>
   </div>
 
@@ -150,26 +147,26 @@
   <div class="ghdr mono" style="left:1594px;width:216px"><b>COUNTERPICK</b><i></i></div>
   <div class="strip">
     <div class="c rnd gap"><i class="th"></i><span class="q">?</span><div class="nm">Random<span class="mono">LEGAL ONLY</span></div></div>
-    <div class="c"><i class="th s2"></i><span class="ph-tag lt">PREVIEW · DISC</span><div class="nm">Final Destination</div></div>
-    <div class="c hov"><i class="th s1"></i><div class="nm">Battlefield<b class="gc a" style="width:24px;height:24px;font-size:13px;background:var(--signal-ink);color:var(--signal)">A</b></div></div>
-    <div class="c"><i class="th s3"></i><span class="ph-tag">PREVIEW · DISC</span><div class="nm">Yoshi's Story</div></div>
-    <div class="c"><i class="th s4"></i><span class="ph-tag">PREVIEW · DISC</span><div class="nm">Dream Land</div></div>
-    <div class="c gap struck"><i class="th s5"></i><span class="badge dng">STRUCK</span><div class="nm">Fountain of Dreams</div></div>
-    <div class="c" style="margin-right:0"><i class="th s6"></i><span class="badge frost">FROZEN</span><div class="nm">Pokemon Stadium</div></div>
+    <div class="c"><i class="th pic s2"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div class="c hov"><i class="th pic s1"></i><div class="nm">Battlefield<b class="gc a" style="width:24px;height:24px;font-size:13px;background:var(--signal-ink);color:var(--signal)">A</b></div></div>
+    <div class="c"><i class="th pic s3"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
+    <div class="c"><i class="th pic s4"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Dream Land</div></div>
+    <div class="c gap struck"><i class="th pic s5"></i><span class="badge dng">STRUCK</span><div class="nm">Fountain of Dreams</div></div>
+    <div class="c" style="margin-right:0"><i class="th pic s6"></i><span class="badge frost">FROZEN</span><div class="nm">Pokemon Stadium</div></div>
   </div>
   <div class="ret"><i></i></div>
 
   <div class="ghdr mono" style="left:110px;width:1700px;top:806px"><b>ALL STAGES</b><i></i><span>23</span></div>
   <div class="extras">
     <div class="erow">
-      <div class="e"><i class="th s3"></i></div><div class="e"><i class="th s4"></i></div><div class="e"><i class="th s6"></i></div><div class="e"><i class="th s1"></i></div>
-      <div class="e"><i class="th s5"></i></div><div class="e"><i class="th s2"></i></div><div class="e"><i class="th s3"></i></div><div class="e"><i class="th s6"></i></div>
-      <div class="e"><i class="th s4"></i></div><div class="e"><i class="th s1"></i></div><div class="e"><i class="th s5"></i></div><div class="e"><i class="th s2"></i></div>
+      <div class="e"><i class="th pic s3"></i></div><div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s1"></i></div>
+      <div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s2"></i></div><div class="e"><i class="th pic s3"></i></div><div class="e"><i class="th pic s6"></i></div>
+      <div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s1"></i></div><div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s2"></i></div>
     </div>
     <div class="erow r2">
-      <div class="e"><i class="th s6"></i></div><div class="e"><i class="th s2"></i></div><div class="e"><i class="th s4"></i></div><div class="e"><i class="th s3"></i></div>
-      <div class="e"><i class="th s1"></i></div><div class="e"><i class="th s5"></i></div><div class="e"><i class="th s6"></i></div><div class="e"><i class="th s3"></i></div>
-      <div class="e"><i class="th s2"></i></div><div class="e lockd"><i class="th"></i></div><div class="e lockd"><i class="th"></i></div>
+      <div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s2"></i></div><div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s3"></i></div>
+      <div class="e"><i class="th pic s1"></i></div><div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s3"></i></div>
+      <div class="e"><i class="th pic s2"></i></div><div class="e lockd"><i class="th"></i></div><div class="e lockd"><i class="th"></i></div>
     </div>
   </div>
 
@@ -182,7 +179,7 @@
     <span class="mono c-haze">4 STOCK · 8:00 · P1 FOX VS P2 MARTH</span>
   </div>
 </div>
-<div class="note">STAGE SELECT · DIRECTION 6.7 · style frame, not a game capture · stage previews are neutral stand-ins (a gradient and a platform bar); the game decodes the real previews from the player's disc · schematic numbers are illustrative</div>
+<div class="note">STAGE SELECT · DIRECTION 6.7 · style frame, not a game capture · live-3d round 1: the backdrop and the cards stand in for stage pictures rendered by the game's own engine on the player's machine (an original blockout here, no game art) · schematic numbers are illustrative</div>
 <script src="_stage.js"></script>
 </body>
 </html>

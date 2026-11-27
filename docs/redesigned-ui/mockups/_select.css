@@ -73,9 +73,12 @@ body { --CW: calc(var(--W) - 2 * var(--M)); --pitch: calc(var(--tw) + var(--tg))
 .door .field { position: absolute; left: 0; right: 0; top: 46px; bottom: 54px; background: linear-gradient(168deg, var(--pc) 0%, var(--pcd) 82%); overflow: hidden; }
 .door .field .ht { position: absolute; inset: 0; opacity: 0.5; -webkit-mask-image: linear-gradient(100deg, transparent 20%, #000 90%); mask-image: linear-gradient(100deg, transparent 20%, #000 90%); }
 .door .field .num { position: absolute; left: 6px; top: -34px; font: 900 300px/1 'Barlow Condensed'; color: rgba(5,6,15,0.20); transform: skewX(var(--slant)); letter-spacing: -0.03em; }
-.door .csp { position: absolute; right: 18px; bottom: 0; width: 232px; height: 304px; clip-path: polygon(14% 0, 100% 0, 100% 100%, 0 100%); background: linear-gradient(160deg, rgba(5,6,15,0.10), rgba(5,6,15,0.45)); }
-.door .csp::before { background: rgba(5,6,15,0.42); } .door .csp::after { background: rgba(5,6,15,0.42); }
-.door .csp .ph-tag { right: 10px; top: 10px; color: rgba(5,6,15,0.7); z-index: 2; }
+/* live-3d round 1: the live 3D fighter (live-3d.md 3.4). A 300 x 304u window at the field's right, bottom on the bottom bar;
+ * hard shadow = the same silhouette in void, offset (8, 8); the rim light takes the door's colour. Fallback: the disc portrait. */
+.door .live { position: absolute; right: 10px; bottom: 0; width: 300px; height: 304px; }
+.door .live svg { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(8px 8px 0 rgba(5,6,15,0.45)); }
+.door .live .rim, .rim { fill: var(--pc); }
+.door .live .ph-tag { right: 4px; top: 10px; color: rgba(5,6,15,0.7); z-index: 2; }
 .door .cname { position: absolute; left: 22px; bottom: 16px; font: 800 78px/0.84 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant)); transform-origin: 0 100%;
   text-shadow: 5px 5px 0 rgba(5,6,15,0.55); letter-spacing: 0.005em; white-space: nowrap; }
 .door .cname small { display: block; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: rgba(5,6,15,0.78); text-shadow: none; margin-bottom: 8px; transform: skewX(var(--unslant)); }
@@ -95,7 +98,7 @@ body { --CW: calc(var(--W) - 2 * var(--M)); --pitch: calc(var(--tw) + var(--tg))
 .door.open .field .num { color: rgba(142,151,201,0.14); }
 .door.open .join { position: absolute; left: 0; right: 0; top: 190px; text-align: center; color: var(--haze); }
 .door.open .bot { border-top-color: var(--ink-600); }
-.door.choosing .csp { opacity: 0.55; }
+.door.choosing .live svg { opacity: 0.55; }
 
 /* select screens share one margin: header, roster, doors and footer */
 .footer { left: var(--M); right: var(--M); bottom: 20px; }
@@ -113,7 +116,7 @@ body.s-ready .rtf { display: flex; }
 body.s-ready .roster { opacity: 0.55; }
 .only-ready { display: none !important; } body.s-ready .only-ready { display: flex !important; } body.s-ready .not-ready { display: none !important; }
 body.s-ready .coin.only-ready { display: grid !important; } body.s-ready .cur.only-ready { display: block !important; }
-body.s-ready .door.choosing .csp { opacity: 1; }
+body.s-ready .door.choosing .live svg { opacity: 1; }
 /* in READY the hovered tile has become a chosen tile */
 body.s-ready .t.hov { transform: skewX(var(--slant)); box-shadow: inset 0 0 0 1px var(--ink-500); overflow: hidden; }
 body.s-ready .t.hov .art { clip-path: none; }
@@ -127,7 +130,7 @@ body.r43 .rules .adj span { display: none; }
 body.r43 .back { width: 150px; }
 body.r43 .t b { padding: 0 10px; }
 body.r43 .t b.fit { font-size: 16px; letter-spacing: 0.03em; }
-body.r43 .door .csp { right: 0; }
+body.r43 .door .live { right: 0; }
 body.r43 .door .cname.fit { font-size: 62px; }
 body.r43 .lv i { width: 10px; }
 body.r43 .door .bot .st.short { font-size: 0; gap: 0; }
