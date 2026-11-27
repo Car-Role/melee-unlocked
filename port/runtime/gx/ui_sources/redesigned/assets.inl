@@ -10,12 +10,15 @@
 
 namespace gx::redesigned::assets {
 
+struct UpscaleJob;   // upscale.inl
+
 struct CachedTex {
   std::unique_ptr<ImTextureData> tex;
   ImGuiContext* registered_in = nullptr;
   int w = 0, h = 0;
   bool attempted = false;
   float coverage = 0.0f;   // stock icons: radius of the art's opaque pixels from the centre (native px)
+  std::shared_ptr<UpscaleJob> upscale;   // menu art: enlargement in flight (upscale.inl)
 };
 
 struct RetiredTex {
@@ -429,6 +432,10 @@ inline std::unique_ptr<ImTextureData> upload_rgba_texture(const DecodedImage& im
   return tex;
 }
 
+}  // namespace gx::redesigned::assets
+#include "upscale.inl"
+namespace gx::redesigned::assets {
+
 class DiscAssetBank {
  public:
   void set_iso(const std::string& iso) {
@@ -581,6 +588,7 @@ class DiscAssetBank {
     const int c = std::clamp(costume, 0, 4);
     auto& entry = sheik_portrait_textures_[c];
     if (entry.attempted) {
+      poll_upscale(entry);
       if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
       return entry.tex.get();
     }
@@ -592,9 +600,7 @@ class DiscAssetBank {
       if (c == 0 || !decode_from_texanim(ifall_view_, stock_table_, 0x19, &face)) return nullptr;
     }
     const DecodedImage composed = compose_sheik_portrait(face, c);
-    entry.w = composed.w;
-    entry.h = composed.h;
-    entry.tex = upload_rgba_texture(composed, entry.registered_in);
+    upload_menu_art(entry, composed, 4);
     return entry.tex.get();
   }
 
@@ -611,6 +617,7 @@ class DiscAssetBank {
     if (ckind == 19) return sheik_hud_portrait(0);
     auto& entry = css_icon_textures_[ckind];
     if (entry.attempted) {
+      poll_upscale(entry);
       if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
       return entry.tex.get();
     }
@@ -626,9 +633,7 @@ class DiscAssetBank {
     if (it == css_joint_imgs_.end()) return nullptr;
     DecodedImage img;
     if (!decode_hsd_image(mnslchr_view_, it->second.first, it->second.second, &img)) return nullptr;
-    entry.w = img.w;
-    entry.h = img.h;
-    entry.tex = upload_rgba_texture(img, entry.registered_in);
+    upload_menu_art(entry, std::move(img), 4);
     return entry.tex.get();
   }
 
@@ -639,6 +644,7 @@ class DiscAssetBank {
     const int key = ckind * 8 + c;
     auto& entry = csp_textures_[key];
     if (entry.attempted) {
+      poll_upscale(entry);
       if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
       return entry.tex.get();
     }
@@ -653,9 +659,7 @@ class DiscAssetBank {
     if (!decode_from_texanim(mnslchr_view_, csp_table_, hud_idx + c * 30, &img)) {
       if (c == 0 || !decode_from_texanim(mnslchr_view_, csp_table_, hud_idx, &img)) return nullptr;
     }
-    entry.w = img.w;
-    entry.h = img.h;
-    entry.tex = upload_rgba_texture(img, entry.registered_in);
+    upload_menu_art(entry, std::move(img), 3);
     return entry.tex.get();
   }
 
@@ -664,6 +668,7 @@ class DiscAssetBank {
     if (!has_source() || stage_icon_idx < 0 || stage_icon_idx >= 29) return nullptr;
     auto& entry = stage_textures_[stage_icon_idx];
     if (entry.attempted) {
+      poll_upscale(entry);
       if (entry.tex) gx::keep_user_texture(entry.tex.get(), entry.registered_in);
       return entry.tex.get();
     }
@@ -694,13 +699,44 @@ class DiscAssetBank {
     if (!tbl || !tbl->valid()) return nullptr;
     DecodedImage img;
     if (!decode_from_texanim(mnslmap_view_, *tbl, frame, &img)) return nullptr;
-    entry.w = img.w;
-    entry.h = img.h;
-    entry.tex = upload_rgba_texture(img, entry.registered_in);
+    upload_menu_art(entry, std::move(img), 4);
     return entry.tex.get();
   }
 
  private:
+  // Menu art: uploads the native image now and queues its enlargement by `k` (upscale.inl). The
+  // enlarged texture replaces the native one on the first access after the worker finishes.
+  void upload_menu_art(CachedTex& entry, DecodedImage img, int k) {
+    if (upscale_enabled() && upscale_sync()) img = upscale_art(img, k);
+    entry.w = img.w;
+    entry.h = img.h;
+    if (upscale_enabled() && !upscale_sync() && k >= 2) {
+      auto job = std::make_shared<UpscaleJob>();
+      job->in = img;
+      job->k = k;
+      entry.upscale = job;
+      UpscaleWorker::get().submit(std::move(job));
+    }
+    entry.tex = upload_rgba_texture(img, entry.registered_in);
+  }
+
+  // Swaps in a finished enlargement; the native texture is retired like any cleared texture.
+  void poll_upscale(CachedTex& entry) {
+    if (!entry.upscale || !entry.upscale->done.load(std::memory_order_acquire)) return;
+    std::shared_ptr<UpscaleJob> job = std::move(entry.upscale);
+    auto big = upload_rgba_texture(job->out, entry.registered_in);
+    if (!big) return;
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    if (entry.tex && now && now->UserTextures.contains(entry.tex.get())) {
+      entry.tex->SetStatus(ImTextureStatus_WantDestroy);
+      entry.tex->UnusedFrames = 0;
+      retired_.push_back({std::move(entry.tex), now});
+    }
+    entry.tex = std::move(big);
+    entry.w = job->out.w;
+    entry.h = job->out.h;
+  }
+
   bool has_source() const { return (bool)disc_reader_ || !iso_path_.empty(); }
 
   std::vector<uint8_t> read_disc_file(const char* name) const {
@@ -945,7 +981,7 @@ inline void draw_fighter_portrait_card(ImDrawList* dl, ImFont* font, ImVec2 a, I
       dl->AddRectFilledMultiColor(a, b, top_col, top_col, bot_col, bot_col);
       draw_image_contain(dl, tex, ImVec2(a.x + 6.0f, a.y + 4.0f), ImVec2(b.x - 6.0f, b.y - 2.0f),
                          IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))), 0.30f);
-    } else if (tex->Width == 64 && tex->Height == 56) {
+    } else if (tex->Width * 56 == tex->Height * 64) {   // 64x56, native or enlarged
       // Compact 64x56 CSS head icon: trim top edge and bottom baked retro name bar (v >= 0.66)
       // so zero stray text letters (e.g. IGGLY / CE / r. GAM) appear on CSS tiles or HUD portraits.
       draw_image_cover_sub(dl, tex, a, b, IM_COL32(255, 255, 255, (int)(255.0f * std::clamp(alpha, 0.0f, 1.0f))),

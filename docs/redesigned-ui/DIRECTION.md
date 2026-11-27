@@ -210,6 +210,7 @@ Portraits, stock icons and stage previews come from the player's disc and are sm
 - Character portraits are shown at no more than 2x native in an unslanted clip with a slanted mask, over a port-colour field, under the halftone. The character's **name** is the hero, set in `display-m` or larger.
 - Stock icons are 34u, each on a hard `void` disc that shows 3u around the art, with a (3, 3) `void` 55% hard shadow. Sampling: at an integer ratio of the native size use nearest; otherwise scale up with nearest to the next integer multiple and then down with bilinear (sharp-bilinear). Never plain bilinear up, never uneven nearest pixels.
 - Stage previews used full-bleed are deliberately upscaled with bilinear filtering and graded with the two scrim gradients; treat them as atmosphere, not as pictures.
+- Menu art (portraits at 3x, select-screen head icons and stage previews at 4x) is enlarged once at load, on a worker thread, with Lanczos-3 on premultiplied colour plus a light unsharp mask and a firmer alpha edge (`upscale.inl`). The native texture shows until the enlarged one is ready, so no frame waits. Stock icons are pixel art and are not enlarged this way. Test switches: `MELEE_TEST_RUI_NO_UPSCALE=1`, `MELEE_TEST_RUI_UPSCALE_SYNC=1`.
 - With no disc, draw the neutral stand-ins used in the style frames (bust silhouette, ringed disc, platform bar). Never an empty box.
 - HD texture packs, when present, replace the disc art through the existing path and need no layout change.
 
