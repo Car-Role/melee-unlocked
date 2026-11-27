@@ -260,7 +260,9 @@ inline void draw_training_rows(ImDrawList* dl, const theme::Fonts& f, PauseState
     const float gap = 8.0f * u, between = 26.0f * u;
     float item_w[4], total = 0.0f;
     for (int k = 0; k < 4; ++k) {
-      item_w[k] = theme::glyph_width(f, kItems[k].g, u * K.gs) + gap + theme::text_width(lt.font, lt.px, kItems[k].text, TextOpts{});
+      TextOpts lo;
+      lo.tracking = lt.tracking;
+      item_w[k] = theme::glyph_width(f, kItems[k].g, u * K.gs) + gap + theme::text_width(lt.font, lt.px, kItems[k].text, lo);
       total += item_w[k] + (k ? between : 0.0f);
     }
     // One line when it fits 40u inside the blade's edge; on the narrow 4:3 blade, two lines.
@@ -352,7 +354,9 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
           Type lt = theme::role(f, Role::Label, su);
           float w = 0.0f;
           for (int k = 0; k < count; ++k) w += theme::glyph_width(f, gl[k], gu) + (k ? gap : 0.0f);
-          const float lw = label ? theme::text_width(lt.font, lt.px, label, TextOpts{}) + 10.0f * su : 0.0f;
+          TextOpts lo;
+          lo.tracking = lt.tracking;   // measured as drawn, so the label ends on the line (P19)
+          const float lw = label ? theme::text_width(lt.font, lt.px, label, lo) + 10.0f * su : 0.0f;
           float x = rx - w - lw;
           for (int k = 0; k < count; ++k) {
             const bool outlined = gl[k] == theme::Glyph::L || gl[k] == theme::Glyph::R || gl[k] == theme::Glyph::Start;

@@ -632,6 +632,7 @@ SHOTS += [
     ("burst_hud", "walkoff_pre", "match", "walkoff4+ov:fade", "ev:off>=12", -40, "burst", "P4 falling past its plate before the lens"),
     ("hud", "lens_plate", "match", "walkoff", "ev:off>=12", 8, "still", "A human (P2) below the bottom edge over P2's plate: lens under the plate"),
     ("burst_hud", "lens_plate", "match", "walkoff", "ev:off>=12", -2, "burst", "The lens arriving on the bottom edge over P2's plate"),
+    ("stage_fod", "nana", "match", "fod+ov:nana", "02:02", 320, "still", "Nana percent on Fountain of Dreams (the label's outline on a bright floor)"),
     ("burst_pause", "open_fod", "match", "fod+pause", "ev:pause", -2, "burst", "Pause open on Fountain of Dreams (words over a bright picture)"),
     ("burst_pause", "close_fod", "match", "fod+pause+close", "ev:unpause", -2, "burst", "Pause close on Fountain of Dreams"),
     ("hud", "training_live", "training", "live", "abs", 2000, "still", "Training, nobody paused: both plates live (H20)"),
