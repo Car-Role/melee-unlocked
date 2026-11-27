@@ -55,6 +55,10 @@ float replay_bar_height();
 void set_widescreen_factor(float factor);
 float widescreen_factor();
 
+// True while the Redesigned UI is drawing a match pause (the VS pause or the Training menu): host
+// overlays that would sit on it (the practice hint) stand aside (review round 2, ruling 3).
+bool pause_on_screen();
+
 // Returns current screen transition state (0..1 eased progress since last screen switch).
 uint8_t previous_screen();
 float screen_transition_t();

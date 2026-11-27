@@ -52,6 +52,7 @@ gx::redesigned::assets::DiscAssetBank g_assets;
 gx::redesigned::match::MatchState g_match;
 std::atomic<int> g_hud_layout{0};
 std::atomic<bool> g_delta_chip{true};
+std::atomic<bool> g_pause_on_screen{false};   // the match pause is drawn (pause_on_screen)
 gx::redesigned::menus::MenuAnimState g_menu_anim;
 float g_clock = 0.0f;
 uint8_t g_cur_screen = MU_RUI_SCREEN_NONE;
@@ -89,14 +90,14 @@ float ttf_em_scale(const std::string& path) {
 // separated, with "-" keeping the game's value. Only the overlay's copy of the snapshot changes.
 //   dmg=0,60,120,180  stocks=4,4,1,0  cpu=0,0,1,1  teams=0,1,0,1  names=A,B,-,-  nana=37
 //   stamina=150  timer=3725  hours=1  up=1  hide_pct=1  banner=game|time|sudden|complete|failure
-//   winner=0  set=1,1,3  pauser=-1  pflags=7  zretry=1  nick=1  fade=1
+//   winner=0  wteam=1  set=1,1,3  pauser=-1  pflags=7  zretry=1  nick=1  fade=1
 //   hits=1:3@300,1:24@420   (port 1 takes +3 on the 300th match frame drawn, +24 on the 420th)
 struct TestHit { int port = 0, delta = 0; uint32_t at = 0; };
 struct TestSnapOverride {
   bool any = false;
   int dmg[4] = {-1, -1, -1, -1}, stocks[4] = {-1, -1, -1, -1}, cpu[4] = {-1, -1, -1, -1}, teams[4] = {-9, -9, -9, -9};
   std::string names[4];
-  int nana = -1, stamina = 0, timer = -1, hours = -1, up = -1, hide_pct = -1, banner = -1, winner = -9;
+  int nana = -1, stamina = 0, timer = -1, hours = -1, up = -1, hide_pct = -1, banner = -1, winner = -9, wteam = -9;
   int set_won[2] = {-1, -1}, set_best_of = -1, pauser = -9, pflags = -1, zretry = -1;
   int nick = -1, fade = -1;
   std::vector<TestHit> hits;
@@ -152,6 +153,7 @@ TestSnapOverride parse_test_override() {
     else if (k == "up") o.up = iv;
     else if (k == "hide_pct") o.hide_pct = iv;
     else if (k == "winner") o.winner = iv;
+    else if (k == "wteam") o.wteam = iv;
     else if (k == "pauser") o.pauser = iv;
     else if (k == "pflags") o.pflags = iv;
     else if (k == "zretry") o.zretry = iv;
@@ -226,6 +228,7 @@ void apply_test_override(TestSnapOverride& o, MuRedesignedUiSnapshot& s) {
     s.match_banner = (uint8_t)o.banner;
     s.match_banner_frame = (uint8_t)std::min<uint32_t>(255u, s.frame_counter - o.banner_start);
     if (o.winner != -9) s.match_winner_port = (int8_t)o.winner;
+    if (o.wteam != -9) { s.match_winner_team = (int8_t)o.wteam; s.match_winner_port = -1; }
   }
 }
 
@@ -414,6 +417,7 @@ float widescreen_factor() {
   return g_widescreen_factor.load(std::memory_order_relaxed);
 }
 
+bool pause_on_screen() { return g_pause_on_screen.load(std::memory_order_relaxed); }
 uint8_t previous_screen() { return g_prev_screen; }
 float screen_transition_t() { return gx::redesigned::theme::ease_out_cubic(g_screen_trans_t); }
 
@@ -485,7 +489,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   if (fixed_dt) dt = 1.0f / 60.0f;
   g_assets.pump_retired();
   const uint32_t f = g_flags.load(std::memory_order_relaxed);
-  if (!(f & MU_RUI_FLAG_ENABLED)) return;
+  if (!(f & MU_RUI_FLAG_ENABLED)) { g_pause_on_screen.store(false, std::memory_order_relaxed); return; }
 
   MuRedesignedUiSnapshot snap{};
   std::string iso;
@@ -500,10 +504,13 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     reader_gen = g_disc_reader_gen;
     for (int i = 0; i < 4; ++i) names[i] = g_online_names[i];
   }
-  if (!snap.valid) return;
+  if (!snap.valid) { g_pause_on_screen.store(false, std::memory_order_relaxed); return; }
   snap.active_flags = f;
   static TestSnapOverride test_override = parse_test_override();
   apply_test_override(test_override, snap);
+  g_pause_on_screen.store(snap.screen == MU_RUI_SCREEN_MATCH && (f & MU_RUI_FLAG_PAUSE) &&
+                              (snap.match_paused || snap.match_is_training_pause),
+                          std::memory_order_relaxed);
 
   g_assets.set_iso(iso);
   g_assets.set_disc_reader(std::move(reader), reader_gen);
@@ -525,9 +532,12 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     int off_mask = 0;   // ports whose off-screen mark is up
     for (int i = 0; i < 4; ++i)
       if (h[i].present && (h[i].offscreen_edge != 0 || snap.hud_ext[i].lens_r > 0.0f)) off_mask |= 1 << i;
+    int fade_mask = 0;   // plates lowered by HUD fade (review round 2, F13)
+    for (int i = 0; i < 4; ++i)
+      if (h[i].present && g_match.hud.plate[i].fade < 0.999f) fade_mask |= 1 << i;
     char line[320];
     std::snprintf(line, sizeof line,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d\n",
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -535,7 +545,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[2].present ? (int)h[2].damage : -1, h[3].present ? (int)h[3].damage : -1,
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
                  h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
-                 dl->VtxBuffer.Size - vtx0);
+                 dl->VtxBuffer.Size - vtx0, fade_mask);
     std::fputs(line, stderr);
     std::fflush(stderr);
   }

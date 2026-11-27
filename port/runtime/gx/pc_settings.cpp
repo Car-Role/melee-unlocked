@@ -4842,7 +4842,9 @@ static void draw_native_practice(SettingsState& state, RenderOptions& options,
   counted_open = state.practice_open;
   // The corner hint stays in every Training match (owner 11-17: players must see how to open it for
   // Fight a pro); the setting still hides it. The big banner is still for the first opens only.
-  const bool show_hint = options.matchmaking_hint;
+  // Review round 2, ruling 3: the Redesigned pause already says how to leave it, so the hint stands
+  // aside while it is up (the VS pause and the Training menu).
+  const bool show_hint = options.matchmaking_hint && !gx::redesigned_ui::pause_on_screen();
 
   // The Practice menu's looks (practice_menu.cpp). The window further down is the "Window" look, and
   // what "All settings" opens until the menu is closed again.
