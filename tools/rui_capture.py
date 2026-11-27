@@ -378,6 +378,9 @@ def route_match(mode, variant):
     start_at = 170
     mx = re.fullmatch(r"mx([24])_([a-z]+)_(\d+)", base)
     stage = STAGE_VARIANTS.get(mx.group(2) if mx else base.replace("cpu4_", ""))
+    for m in mods:
+        if m.startswith("stg_"):   # any base on another stage: '+stg_ys'
+            stage = STAGE_VARIANTS[m[4:]]
     if stage is not None:
         env["MELEE_TEST_VS_STAGE"] = str(stage)
     if base == "teams":
@@ -402,7 +405,7 @@ def route_match(mode, variant):
     if "off" in mods:
         env["RUI_SETTING_redesigned_ui_motion"] = "2"
     s.press("css", start_at, "START")
-    idle = base in ("idle", "fakehits", "offhuman", "walkoff", "walkoff_l", "walkoff4") or mx is not None
+    idle = base in ("idle", "fakehits", "offhuman", "walkoff", "walkoff_l", "walkoff4", "offtop") or mx is not None
     if not idle:
         # Both drop through their side platforms; Falco walks left into Fox, who keeps down-smashing
         # (it hits on both sides). The match section counts from GO.
@@ -423,6 +426,14 @@ def route_match(mode, variant):
     if base == "walkoff4":
         # Four idle humans; P4 runs off the right edge and falls behind its own column plate.
         s.at("match", 30, "sx=127", port=4).at("match", 150, "", port=4)
+    if base == "offtop":
+        # Fox and Falco dash toward the middle, then Fox jumps twice and Fire Foxes straight up out
+        # of the top of the frame over its centre: the lens on the top edge, against the timer
+        # (review round 3, H26).
+        s.at("match", 10, "sx=127").at("match", 26, "")
+        s.at("match", 10, "sx=-127", port=2).at("match", 22, "", port=2)
+        s.press("match", 44, "Y", hold=4).press("match", 58, "Y", hold=4)
+        s.at("match", 68, "sy=127 B").at("match", 72, "sy=127").at("match", 160, "")
     if base == "walkoff_l":
         # Fox runs left off the edge and falls past the bottom left (P1's plate in columns).
         s.at("match", 30, "sx=-127").at("match", 150, "")
@@ -633,6 +644,8 @@ SHOTS += [
     ("hud", "lens_plate", "match", "walkoff", "ev:off>=12", 8, "still", "A human (P2) below the bottom edge over P2's plate: lens under the plate"),
     ("burst_hud", "lens_plate", "match", "walkoff", "ev:off>=12", -2, "burst", "The lens arriving on the bottom edge over P2's plate"),
     ("stage_fod", "nana", "match", "fod+ov:nana", "02:02", 320, "still", "Nana percent on Fountain of Dreams (the label's outline on a bright floor)"),
+    ("hud", "lens_top", "match", "offtop", "ev:off>=6", 4, "still", "Fox above the top of the frame near its centre: the lens clear of the timer (H26)"),
+    ("burst_hud", "lens_top", "match", "offtop", "ev:off>=6", -2, "burst", "The lens arriving on the top edge near the timer"),
     ("burst_pause", "open_fod", "match", "fod+pause", "ev:pause", -2, "burst", "Pause open on Fountain of Dreams (words over a bright picture)"),
     ("burst_pause", "close_fod", "match", "fod+pause+close", "ev:unpause", -2, "burst", "Pause close on Fountain of Dreams"),
     ("hud", "training_live", "training", "live", "abs", 2000, "still", "Training, nobody paused: both plates live (H20)"),
@@ -799,7 +812,10 @@ def budget_summary(lines, first, last):
         return None
     us = [ln["us"] for ln in sel]
     vtx = [ln["vtx"] for ln in sel]
+    # Match frames only (screen 5): a burst that starts on the stage select also holds its last frame.
+    match_us = [ln["us"] for ln in sel if ln["screen"] == 5]
     return {"frames": len(sel), "ms_mean": round(sum(us) / len(us) / 1000.0, 3), "ms_max": round(max(us) / 1000.0, 3),
+            "ms_match_max": round(max(match_us) / 1000.0, 3) if match_us else None,
             "vtx_mean": round(sum(vtx) / len(vtx)), "vtx_max": max(vtx)}
 
 
@@ -1208,13 +1224,16 @@ def main():
           (args.res, args.aspect, ", ".join(modes), wall, ", bursts: `bursts_sheet.png`" if bursts else ""), "",
           "Budget (DIRECTION.md section 5): overlay CPU time and vertices over the captured frames (and 20 after a still).",
           "Targets: match HUD under 0.15 ms and 3k vertices; any screen under 0.5 ms and 15k.", "",
-          "| shot | mode | file | state shown | ms mean / max | vertices mean / max | notes |",
-          "|---|---|---|---|---|---|---|"]
+          "Match max: the largest over the match frames only (a burst that starts on the stage select also holds that frame).", "",
+          "| shot | mode | file | state shown | ms mean / max | match max | vertices mean / max | notes |",
+          "|---|---|---|---|---|---|---|---|"]
     for r in records:
         b = r.get("budget")
-        md.append("| %s | %s | %s | %s | %s | %s | %s |" % (
+        md.append("| %s | %s | %s | %s | %s | %s | %s | %s |" % (
             r["id"], r["mode"], "`%s`" % r["file"] if r.get("file") else "missed", r["description"],
-            "%.3f / %.3f" % (b["ms_mean"], b["ms_max"]) if b else "", "%d / %d" % (b["vtx_mean"], b["vtx_max"]) if b else "",
+            "%.3f / %.3f" % (b["ms_mean"], b["ms_max"]) if b else "",
+            "%.3f" % b["ms_match_max"] if b and b.get("ms_match_max") is not None else "",
+            "%d / %d" % (b["vtx_mean"], b["vtx_max"]) if b else "",
             r.get("why") or r.get("warning") or ("sim frame %s, scene %s" % (r.get("sim_frame"), r.get("scene_at_capture"))
                                                  if r.get("sim_frame") is not None else "")))
     (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")

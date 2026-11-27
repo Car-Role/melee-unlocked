@@ -62,6 +62,10 @@ reads. Routes can add settings lines with `RUI_SETTING_<key>` entries in their e
    `ev:last`, `ev:elim`, `ev:pause`, `ev:unpause`, `ev:t<=9`, `ev:off>=30` (a mark that stays 30
    frames), `ev:fade` / `ev:unfade` (a plate lowered by HUD fade / back at full; the `fd=` mask on
    the budget line). Bursts start at the event minus 2, so the event is the third frame.
+   `index.md` gives each shot's mean and max over its frames, and a "match max" over its match
+   frames only (a burst that starts on the stage select also holds that frame). The budget line's
+   `pw=` is 1 once the match glyph prewarm is done (`prewarm.inl`), and `pwg=` counts the glyphs
+   it has rasterised.
 4. **Determinism.** `MELEE_TEST_RUI_FIXED_DT=1` (in `port/runtime/gx/redesigned_ui.cpp`) moves the
    Redesigned UI animations forward exactly 1/60 s per drawn frame, so `--fast` runs land on the
    same animation frame every time. Runs also pass `--rng-seed` and `--time-base 1`. Two runs of the
@@ -118,6 +122,9 @@ Captured in both modes:
   score, a human off screen, forced COMPLETE / FAILURE / SUDDEN DEATH / GAME! over live frames, and
   the pause with no pauser, P2, a CPU, teams, Z retry, camera locked, Z held, four players,
   columns, three-digit damage and on Fountain of Dreams.
+- Review round 3: Fox Fire Foxes out of the top of the frame over its centre (`hud_lens_top`,
+  `burst_hud_lens_top`, route `offtop`): the lens clamped clear of the timer. Any match route can
+  be moved to another stage with `+stg_<stage>`.
 
 ## Known gaps
 
