@@ -55,13 +55,18 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   const bool frozen = paused || training_pause;
   pause::draw_scrim(dl, st.pause, g);
   pause::draw(dl, fonts, st.pause, g, true);
+  // Layer order over the game (6.10, round 2), bottom to top: lens rings and their docked chips,
+  // over-fighter chips, timer, plates, delta chips, banners, pause. A chip never covers the timer
+  // or a plate, and the game's own lens picture is under all of it.
   if (hud_on) {
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, true);
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, false);
     hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, frozen);
-    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor);
     hud::draw_plates(dl, fonts, bank, st.hud, snap, online, g, pres, lift_px);
+    hud::draw_delta_chips(dl, fonts, st.hud);
     if (!frozen) banners::draw(dl, fonts, st.banners, snap, g);
   }
-  pause::draw(dl, fonts, st.pause, g, false, dt);
+  pause::draw(dl, fonts, st.pause, g, false, dt, hud_on ? &st.hud : nullptr);
 }
 
 }  // namespace gx::redesigned::match
