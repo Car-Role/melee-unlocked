@@ -177,6 +177,8 @@ typedef struct MuRuiOnlineCssInfo {
 
 unsigned int mu_rui_flags(void);
 int mu_rui_hud_active(void);
+/* The off-screen lens kept out of the HUD band and off the timer (if/ifmagnify.c; picture only). */
+void mu_rui_clamp_lens(float* tx, float* ty);
 int mu_rui_pause_active(void);
 int mu_rui_title_active(void);
 int mu_rui_menus_active(void);

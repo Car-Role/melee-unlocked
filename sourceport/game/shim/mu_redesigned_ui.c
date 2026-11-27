@@ -767,7 +767,30 @@ static void rui_publish_training_menu(MuRedesignedUiSnapshot* snap)
  * constants the position is built from, not the HUD camera's y scale, and narrows the HUD's x by
  * the same factor as the tags (ifnametag.c: 6.89 / 10). Published after the frame's render, so it
  * is the picture on screen. */
-#define RUI_LENS_RADIUS 27.0f   /* the lens picture's radius in 640x480 units (lupe model) */
+#define RUI_LENS_RADIUS MU_RUI_LENS_RADIUS_480   /* the lens picture's radius in 640x480 units (lupe model) */
+#define RUI_LENS_SLIPPI_SX (6.89f / 10.0f)
+
+/* The lens keep-out (DIRECTION.md 6.10, round 3; review round 3, H26), called by ifmagnify.c with
+ * the root joint's translation just before the lens is drawn. The whole lens moves (the game's own
+ * picture with it), so the overlay's ring, published from this same translation, stays concentric
+ * with the picture. Display only: the translation is the picture's position and nothing the game
+ * simulates reads it, and it is left alone outside the Redesigned HUD and during a rollback
+ * resimulation (which does not draw). The x distance to the centre line is in the overlay's 1080
+ * units: 640 HUD units span the 4:3 picture (1440u), the Slippi 16:9 picture after its 6.89 / 10
+ * narrowing (1920u), or under True widescreen Melee's 73:60 camera (73 / 60 x 1080u at any shape);
+ * Melee's 73:60 and stretched pictures are taken as 4:3. Only the top line uses x, and only there
+ * near the timer. */
+void mu_rui_clamp_lens(float* tx, float* ty)
+{
+    float y480, dx_u, k;
+    if (tx == NULL || ty == NULL || !mu_rui_hud_active() || mu_online_resim_active()) return;
+    if (mu_widescreen()) k = RUI_LENS_SLIPPI_SX * 1920.0f / 640.0f;
+    else if (mu_picture_widen() > 1.001f) k = (73.0f / 60.0f) * 1080.0f / 640.0f;
+    else k = 1440.0f / 640.0f;
+    dx_u = k * (*tx / 0.09125f);
+    y480 = mu_rui_lens_keep_out_y(240.0f - *ty / 0.1f, dx_u);
+    *ty = (240.0f - y480) * 0.1f;
+}
 
 static void rui_publish_lens(MuRuiHudPlayerExt* ext, int slot)
 {
@@ -779,7 +802,7 @@ static void rui_publish_lens(MuRuiHudPlayerExt* ext, int slot)
     ext->lens_edge = MU_RUI_EDGE_NONE;
     if (!mp->state.is_offscreen || mp->gobj == NULL || mp->gobj->hsd_obj == NULL) return;
     root = (HSD_JObj*) mp->gobj->hsd_obj;
-    sx = mu_widescreen() ? (6.89f / 10.0f) : 1.0f;
+    sx = mu_widescreen() ? RUI_LENS_SLIPPI_SX : 1.0f;
     ext->lens_x = 320.0f + sx * HSD_JObjGetTranslationX(root) / 0.09125f;
     ext->lens_y = 240.0f - HSD_JObjGetTranslationY(root) / 0.1f;
     ext->lens_r = RUI_LENS_RADIUS;

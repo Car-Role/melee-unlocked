@@ -447,6 +447,32 @@ typedef struct MuRuiHudPlayerExt {
     uint8_t pad_ext[2];
 } MuRuiHudPlayerExt;
 
+/* The off-screen lens keep-out (DIRECTION.md 6.10, round 3; review round 3, H26). Two constants in
+ * the 1080-unit grid, the same in every layout and aspect because the HUD band is: the ring's outer
+ * edge never goes below y 800 (the HUD band), and never above y 110 while the lens centre is within
+ * 190u of the frame's centre line (the timer). The game's shim clamps the lens centre to these lines
+ * before the lens is drawn (display only), and the overlay's ring is drawn on that same centre.
+ * The ring (hud.inl) is 3u void, 6u port colour, 3u void, starting 3u inside the picture's rim, so
+ * its outer edge is the picture's radius plus 9u. One 640x480 unit down is 1080 / 480 = 2.25u. */
+#define MU_RUI_LENS_RADIUS_480      27.0f    /* the lens picture's radius in 640x480 units */
+#define MU_RUI_LENS_RING_OUT_U      9.0f     /* ring outer edge beyond the picture's rim, u */
+#define MU_RUI_LENS_FLOOR_U         800.0f   /* ring outer edge never below this */
+#define MU_RUI_LENS_CEIL_U          110.0f   /* ...nor above this near the centre line */
+#define MU_RUI_LENS_CEIL_HALF_W_U   190.0f   /* "near": lens centre within this of the centre line */
+
+/* The lens centre's y (640x480) kept clear of the HUD band and the timer; `dx_u` is the centre's
+ * distance from the frame's centre line in u. */
+static inline float mu_rui_lens_keep_out_y(float y480, float dx_u)
+{
+    const float u_per_480 = 1080.0f / 480.0f;
+    const float outer_u = MU_RUI_LENS_RADIUS_480 * u_per_480 + MU_RUI_LENS_RING_OUT_U;
+    const float lowest = (MU_RUI_LENS_FLOOR_U - outer_u) / u_per_480;
+    const float highest = (MU_RUI_LENS_CEIL_U + outer_u) / u_per_480;
+    if (y480 > lowest) y480 = lowest;
+    if ((dx_u < 0.0f ? -dx_u : dx_u) <= MU_RUI_LENS_CEIL_HALF_W_U && y480 < highest) y480 = highest;
+    return y480;
+}
+
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
     uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (4) */

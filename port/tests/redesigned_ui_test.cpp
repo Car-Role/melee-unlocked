@@ -344,6 +344,19 @@ void run_abi_and_options_tests() {
   run_clip_tests();
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
   expect(MU_RUI_SNAPSHOT_VERSION == 4u, "MU_RUI_SNAPSHOT_VERSION is 4 (review round 1 additions)");
+  {
+    // Review round 3, H26: the lens keep-out lines (ring outer edge = centre +- (27 x 2.25 + 9)u).
+    auto ring_bottom_u = [](float y480) { return y480 * 2.25f + 27.0f * 2.25f + 9.0f; };
+    auto ring_top_u = [](float y480) { return y480 * 2.25f - 27.0f * 2.25f - 9.0f; };
+    const float bottom = mu_rui_lens_keep_out_y(402.7f, 400.0f);   // Melee's bottom edge, far from centre
+    expect(std::fabs(ring_bottom_u(bottom) - 800.0f) < 0.01f, "lens: a bottom-edge ring ends on y 800");
+    expect(std::fabs(ring_bottom_u(mu_rui_lens_keep_out_y(402.7f, 0.0f)) - 800.0f) < 0.01f, "lens: also at the centre");
+    const float top = mu_rui_lens_keep_out_y(77.3f, 120.0f);         // Melee's top edge, near the timer
+    expect(std::fabs(ring_top_u(top) - 110.0f) < 0.01f, "lens: a top-edge ring near the centre starts at y 110");
+    expect(std::fabs(ring_top_u(mu_rui_lens_keep_out_y(77.3f, -190.0f)) - 110.0f) < 0.01f, "lens: 190u is still near");
+    expect(mu_rui_lens_keep_out_y(77.3f, 191.0f) == 77.3f, "lens: away from the centre line the top is the game's");
+    expect(mu_rui_lens_keep_out_y(240.0f, 0.0f) == 240.0f, "lens: a side lens mid-height is the game's");
+  }
   static_assert(sizeof(MuRuiHudPlayerExt) % 4 == 0, "MuRuiHudPlayerExt stays 4-byte aligned");
   static_assert(offsetof(MuRedesignedUiSnapshot, hud_ext) == offsetof(MuRedesignedUiSnapshot, match_pad_v3) + 2,
                 "v4 fields are appended after every v3 field");

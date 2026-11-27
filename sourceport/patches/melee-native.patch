@@ -145188,7 +145188,7 @@ index cb116eaba..c64f6100e 100644
  /* 2FD708 */ void un_802FD708(DynamicModelDesc*, int);
  /* 2FD8A0 */ void un_802FD8A0(DynamicModelDesc*);
 diff --git a/src/melee/if/ifmagnify.c b/src/melee/if/ifmagnify.c
-index 1190b925c..751a2cbaf 100644
+index 1190b925c..47bbcdbb0 100644
 --- a/src/melee/if/ifmagnify.c
 +++ b/src/melee/if/ifmagnify.c
 @@ -9,7 +9,6 @@
@@ -145348,7 +145348,7 @@ index 1190b925c..751a2cbaf 100644
              dir.x = screen_pos.x - 320.0f;
              dir.y = -((f32) screen_pos.y - 240.0f);
  
-@@ -212,12 +262,19 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
+@@ -212,12 +262,23 @@ void ifMagnify_802FB8C0(HSD_GObj* gobj, int code)
  
              ifMagnify_802FB73C(player, &dir, &edge_pos);
              translate.x = 0.09125f * edge_pos.x;
@@ -145357,8 +145357,13 @@ index 1190b925c..751a2cbaf 100644
              translate.z = 0.0f;
 -            HSD_JObjSetTranslate((HSD_JObj*) player->gobj->hsd_obj,
 -                                 &translate);
+-
++#ifdef MU_NATIVE
++            /* Redesigned UI: the lens stays out of the HUD band and off the timer (picture only). */
++            mu_rui_clamp_lens(&translate.x, &translate.y);
++#endif
 +            HSD_JObjSetTranslate(player->gobj->hsd_obj, &translate);
- 
++
 +#ifdef MU_NATIVE
 +            ifMagnify_MuFrame(player, mu_rui_hud_active());
 +#endif
@@ -145371,7 +145376,7 @@ index 1190b925c..751a2cbaf 100644
              if ((player->state.edge == 4) || (player->state.edge == 2)) {
                  ifMagnify_GetPlayerColor(&color, slot);
                  cp = &color_copy;
-@@ -274,6 +331,12 @@ static inline void ifMagnify_GetCornerColors(GXColor* colors, Vec3* world_pos)
+@@ -274,6 +335,12 @@ static inline void ifMagnify_GetCornerColors(GXColor* colors, Vec3* world_pos)
  
  void ifMagnify_802FBBDC(HSD_GObj* gobj)
  {
@@ -145384,7 +145389,7 @@ index 1190b925c..751a2cbaf 100644
      UNUSED u8 top_pad[8];
      int i;
      ifMagnify* magnify;
-@@ -301,6 +364,9 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -301,6 +368,9 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
      f32 mix3;
      bool should_display;
      bool is_outside;
@@ -145394,7 +145399,7 @@ index 1190b925c..751a2cbaf 100644
  
      magnify = &ifMagnify_804A1DE0;
      for (i = 0; i < 6; i++) {
-@@ -308,10 +374,19 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -308,10 +378,19 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
      }
  
      should_display = ifMagnify_IsHUDVisible();
@@ -145415,7 +145420,7 @@ index 1190b925c..751a2cbaf 100644
              HSD_GObj_80390ED0(gobj, 7);
              HSD_CObjEndCurrent();
          }
-@@ -319,24 +394,59 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -319,24 +398,59 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
          for (i = 0; i < 6; i++) {
              player = &magnify->player[i];
              fighter_gobj = Player_GetEntity(i);
@@ -145478,7 +145483,7 @@ index 1190b925c..751a2cbaf 100644
              is_outside = true;
              if (!(world_pos.x < Stage_GetCamBoundsLeftOffset()) &&
                  !(world_pos.x > Stage_GetCamBoundsRightOffset()))
-@@ -445,6 +555,11 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
+@@ -445,6 +559,11 @@ void ifMagnify_802FBBDC(HSD_GObj* gobj)
  
          HSD_CObjSetOrtho(cobj, top, bottom, left, right);
      }
@@ -145490,7 +145495,7 @@ index 1190b925c..751a2cbaf 100644
  }
  
  void ifMagnify_802FC3BC(void) {}
-@@ -465,8 +580,7 @@ void ifMagnify_802FC3C0(s32 slot)
+@@ -465,8 +584,7 @@ void ifMagnify_802FC3C0(s32 slot)
      gobj = GObj_Create(HSD_GOBJ_CLASS_UI, 15, 0);
      GObj_InitUserData(gobj, 0xE, (void (*)(void*)) ifMagnify_802FC3BC, player);
  
@@ -145500,7 +145505,7 @@ index 1190b925c..751a2cbaf 100644
      HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, jobj);
      GObj_SetupGXLink(gobj, ifMagnify_802FB8C0, 0xB, 0);
  
-@@ -481,11 +595,13 @@ void ifMagnify_802FC3C0(s32 slot)
+@@ -481,11 +599,13 @@ void ifMagnify_802FC3C0(s32 slot)
              (base = (ifMagnify*) ((HSD_ImageDesc*) &ifMagnify_804A1DE0 +
                                    (slot - 1)))
                  ->image_descs;
@@ -145519,7 +145524,7 @@ index 1190b925c..751a2cbaf 100644
          child->u.dobj->next->mobj->tobj->imagedesc = player->idesc;
      }
  
-@@ -529,8 +645,8 @@ void ifMagnify_802FC618(void)
+@@ -529,8 +649,8 @@ void ifMagnify_802FC618(void)
      gobj->gxlink_prios = 0x10;
  
      idesc = player0->idesc;
@@ -145530,7 +145535,7 @@ index 1190b925c..751a2cbaf 100644
      HSD_CObjSetOrtho(cobj, half_height, -half_height, -half_width, half_width);
  
      viewport.xmin = 0;
-@@ -548,46 +664,50 @@ void ifMagnify_802FC750(void)
+@@ -548,46 +668,50 @@ void ifMagnify_802FC750(void)
      s32 i;
  
      /// @todo Member accesses in the body fold into the condition's address.
@@ -145591,7 +145596,7 @@ index 1190b925c..751a2cbaf 100644
      } else {
          magnify->x10 = default_val;
      }
-@@ -598,16 +718,23 @@ void ifMagnify_802FC870(void)
+@@ -598,16 +722,23 @@ void ifMagnify_802FC870(void)
      HSD_Archive** archive;
      s32 i;
  
@@ -145619,7 +145624,7 @@ index 1190b925c..751a2cbaf 100644
      ifMagnify_802FC618();
  }
  
-@@ -631,3 +758,11 @@ bool ifMagnify_802FC998(s32 ply_slot)
+@@ -631,3 +762,11 @@ bool ifMagnify_802FC998(s32 ply_slot)
  {
      return ifMagnify_804A1DE0.player[ply_slot].state.is_offscreen;
  }
