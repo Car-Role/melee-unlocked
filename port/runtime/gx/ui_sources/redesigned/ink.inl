@@ -131,6 +131,10 @@ class InkCache {
     const uint64_t key = make_key(font, px, cp, radius);
     auto it = entries_.find(key);
     if (it != entries_.end()) return it->second.failed ? nullptr : &it->second;
+    if (WarmProbe* p = warm_probe()) {   // a prewarm probe only records what it would need
+      p->need(font, px, cp, radius);
+      return nullptr;
+    }
     Entry& e = entries_[key];
     Job j;
     if (!extract(font, px, cp, radius, &j)) { e.failed = true; return nullptr; }
@@ -147,6 +151,7 @@ class InkCache {
   }
 
   void reset(bool context_teardown) {
+    ++generation_;
     ImGuiContext* now = ImGui::GetCurrentContext();
     for (auto& p : pages_) {
       if (!p.tex) continue;
@@ -182,6 +187,7 @@ class InkCache {
   }
 
   size_t pending() const { return jobs_.size(); }
+  uint64_t generation() const { return generation_; }   // bumped when every entry is dropped
 
  private:
   struct Page {
@@ -293,6 +299,7 @@ class InkCache {
   std::deque<Job> jobs_;
   std::vector<std::unique_ptr<ImTextureData>> retired_;
   ImGuiContext* registered_in_ = nullptr;
+  uint64_t generation_ = 0;
 };
 
 inline InkCache& cache() {
@@ -372,6 +379,7 @@ inline void ink_prewarm(ImFont* font, float px, const char* text, float radius) 
   }
 }
 inline size_t ink_pending() { return ink_detail::cache().pending(); }
+inline uint64_t ink_generation() { return ink_detail::cache().generation(); }
 
 inline void emit_ink(ImDrawList* dl, ImFont* font, float px, const std::vector<GlyphQuad>& quads, const Ink& ink,
                      const Affine& m, float alpha) {

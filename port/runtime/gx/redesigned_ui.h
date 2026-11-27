@@ -85,6 +85,9 @@ void shutdown();
 // Direct test helpers (used by port/tests/redesigned_ui_test.cpp).
 void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* draw_list,
                             ImVec2 picture_min, ImVec2 picture_max, float time_sec, float dt);
+// One step of the match glyph prewarm, as draw() runs it on a frame outside a match; true once the
+// prewarm has nothing left to do (DIRECTION.md 3.2, round 3).
+bool prewarm_step_for_test(const MuRedesignedUiSnapshot& snapshot, ImVec2 picture_min, ImVec2 picture_max);
 
 }  // namespace redesigned_ui
 }  // namespace gx

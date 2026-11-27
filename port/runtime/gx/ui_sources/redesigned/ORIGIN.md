@@ -34,7 +34,8 @@ JetBrains Mono; licence texts beside them and in `docs/licenses/`, see
 The current direction is "Main Stage" (`docs/redesigned-ui/DIRECTION.md`). Files: `theme.h`
 (tokens, units, type roles, text engine, primitives), `motion.h` (curves, springs, Motion setting),
 `ink.inl` (outline/shadow glyph cache, halftone tile), `hud.inl`, `banners.inl`, `pause.inl`,
-`match.inl` (the match screen), `menus.inl` and `legacy_theme.inl` (the select and menu screens,
+`match.inl` (the match screen), `prewarm.inl` (match glyphs rasterised before the match),
+`menus.inl` and `legacy_theme.inl` (the select and menu screens,
 redrawn in phases P2 and P3), `tables.inl`, `assets.inl`, `settings_theme.inl`.
 
 ## Removal boundary

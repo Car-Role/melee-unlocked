@@ -855,10 +855,9 @@ void mu_rui_publish_frame(void)
     in_match = (scene_kind == GS_VS || scene_kind == GS_SUDDEN_DEATH ||
                 scene_kind == GS_TRAINING || scene_kind == GS_CAMERA_VS);
 
-    if (in_match) {
-        VsSceneController* vs = gmVs_GetSceneController();
-        StartMeleeRules* rules = gm_GetStartMeleeRules();
-        int live_banner = rui_active_banner_elem();
+    /* The HUD preferences on every screen, not only in a match: the overlay prewarms the match's
+     * glyphs at their real sizes while the select screens are up (DIRECTION.md 3.2, round 3). */
+    {
         unsigned int packed_scales = mu_hud_scales_abi();
         unsigned int disp_opts = mu_display_options();
         unsigned int game_opts = mu_game_options();
@@ -873,13 +872,19 @@ void mu_rui_publish_frame(void)
         if (disp_opts & MU_DISPLAY_NANA_PERCENT) hud_prefs |= MU_RUI_HUD_PREF_NANA_PERCENT;
         if (game_opts & MU_OPTION_PAL_STOCK_ICONS) hud_prefs |= MU_RUI_HUD_PREF_PAL_STOCK_ICONS;
         if (disp_opts & MU_DISPLAY_PLAYER_TAGS) hud_prefs |= MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
+        snap.hud_pref_flags = hud_prefs;
+        snap.hud_stock_scale = stock_pct > 0 ? ((float) stock_pct * 0.01f) : 1.0f;
+        snap.hud_damage_scale = dmg_pct > 0 ? ((float) dmg_pct * 0.01f) : 1.0f;
+    }
+
+    if (in_match) {
+        VsSceneController* vs = gmVs_GetSceneController();
+        StartMeleeRules* rules = gm_GetStartMeleeRules();
+        int live_banner = rui_active_banner_elem();
 
         snap.screen = MU_RUI_SCREEN_MATCH;
         snap.match_active = 1;
         snap.match_is_training = (uint8_t) ((scene_kind == GS_TRAINING || major == GM_TRAINING) ? 1 : 0);
-        snap.hud_pref_flags = hud_prefs;
-        snap.hud_stock_scale = stock_pct > 0 ? ((float) stock_pct * 0.01f) : 1.0f;
-        snap.hud_damage_scale = dmg_pct > 0 ? ((float) dmg_pct * 0.01f) : 1.0f;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_hud_active() ? 1 : 0);
 
         if (live_banner >= 0) {

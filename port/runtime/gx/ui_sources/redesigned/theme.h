@@ -421,10 +421,43 @@ inline const char* next_codepoint(const char* s, const char* end, unsigned int* 
 
 inline float ascent(ImFont* font, float px) { return baked(font, px)->Ascent; }
 
+// ---- Glyph prewarm probe (3.2, round 3) ----
+// While a probe is installed, text measurement and layout never rasterise: a glyph the atlas does
+// not hold yet (and an ink outline the ink cache does not hold yet) is recorded and stood in for by
+// an estimate. The match prewarm (prewarm.inl) runs the match screen through a probe while the
+// overlay is on another screen, then rasterises what was recorded a few glyphs a frame.
+struct WarmNeed {
+  ImFont* font = nullptr;
+  float px = 0.0f;
+  unsigned int cp = 0;
+  float radius = 0.0f;   // > 0: the ink outline at this radius as well
+};
+struct WarmProbe {
+  std::vector<WarmNeed> needs;
+  void need(ImFont* font, float px, unsigned int cp, float radius) { needs.push_back({font, px, cp, radius}); }
+};
+inline WarmProbe*& warm_probe() {
+  static WarmProbe* p = nullptr;
+  return p;
+}
+// The glyph for `c`, or null under a probe when it is not rasterised yet (the probe records it).
+inline const ImFontGlyph* find_glyph(ImFont* font, ImFontBaked* b, float px, unsigned int c) {
+  if (WarmProbe* p = warm_probe()) {
+    if (!b->IsGlyphLoaded((ImWchar)c)) { p->need(pick_font(font), px, c, 0.0f); return nullptr; }
+  }
+  return b->FindGlyph((ImWchar)c);
+}
+inline float char_advance(ImFont* font, ImFontBaked* b, float px, unsigned int c) {
+  if (WarmProbe* p = warm_probe()) {
+    if (!b->IsGlyphLoaded((ImWchar)c)) { p->need(pick_font(font), px, c, 0.0f); return px * 0.45f; }
+  }
+  return b->GetCharAdvance((ImWchar)c);
+}
+
 // Height of a capital (H), for optical centring of upper-case display type.
 inline float cap_height(ImFont* font, float px) {
   ImFontBaked* b = baked(font, px);
-  const ImFontGlyph* g = b->FindGlyph('H');
+  const ImFontGlyph* g = find_glyph(font, b, px, 'H');
   return (g && g->Y1 > g->Y0) ? (g->Y1 - g->Y0) : px * 0.7f;
 }
 
@@ -470,7 +503,7 @@ inline float text_width(ImFont* font, float px, const char* text, const TextOpts
     if (!first) w += o.tracking;
     if (o.kern && prev) w += kern_pair(prev, c) * em;
     const bool digit = o.tabular && c >= '0' && c <= '9';
-    w += digit ? o.cell_em * em : b->GetCharAdvance((ImWchar)c);
+    w += digit ? o.cell_em * em : char_advance(font, b, px, c);
     prev = c;
     first = false;
   }
@@ -503,9 +536,9 @@ inline float layout_text(ImFont* font, float px, ImVec2 baseline_left, const cha
     if (o.upper) c = upper_cp(c);
     if (!first) x += o.tracking;
     if (o.kern && prev) x += kern_pair(prev, c) * em;
-    const ImFontGlyph* g = b->FindGlyph((ImWchar)c);
+    const ImFontGlyph* g = find_glyph(font, b, px, c);
     const bool digit = o.tabular && c >= '0' && c <= '9';
-    const float adv = g ? g->AdvanceX : 0.0f;
+    const float adv = g ? g->AdvanceX : (warm_probe() ? px * 0.45f : 0.0f);
     const float cell = digit ? o.cell_em * em : adv;
     const float gx = x + (cell - adv) * 0.5f;   // centred in its cell
     if (g && g->Visible && out) {

@@ -29,6 +29,7 @@
 #include "ui_sources/redesigned/banners.inl"
 #include "ui_sources/redesigned/pause.inl"
 #include "ui_sources/redesigned/match.inl"
+#include "ui_sources/redesigned/prewarm.inl"
 #include "ui_sources/redesigned/menus.inl"
 
 namespace gx::redesigned_ui {
@@ -242,6 +243,15 @@ void update_screen_transition(uint8_t screen, float dt) {
   }
 }
 
+void prewarm_frame(const MuRedesignedUiSnapshot& snap, ImVec2 pic_min, ImVec2 pic_max) {
+  gx::redesigned::hud::Presentation pres;
+  pres.layout = (gx::redesigned::hud::Layout)std::clamp(g_hud_layout.load(std::memory_order_relaxed), 0, 1);
+  pres.delta_chip = g_delta_chip.load(std::memory_order_relaxed);
+  gx::redesigned::prewarm::frame(g_fonts, g_assets, snap, pic_min, pic_max, pres,
+                                 g_replay_bar_h.load(std::memory_order_relaxed),
+                                 g_widescreen_factor.load(std::memory_order_relaxed));
+}
+
 void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
                           ImVec2 pic_min, ImVec2 pic_max, float clock_t, float dt,
                           const std::string (&names)[4]) {
@@ -422,6 +432,7 @@ uint8_t previous_screen() { return g_prev_screen; }
 float screen_transition_t() { return gx::redesigned::theme::ease_out_cubic(g_screen_trans_t); }
 
 void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
+  gx::redesigned::prewarm::forget();
   gx::redesigned::theme::ink_reset(false);
   gx::redesigned::theme::Fonts f{};
   f.display = display;
@@ -472,6 +483,7 @@ bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* 
   f.body = f.b500;
   f.mono = f.jb500;
   gx::redesigned::theme::ink_reset(false);
+  gx::redesigned::prewarm::forget();
   g_fonts = f;
   return true;
 }
@@ -524,6 +536,9 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   const int vtx0 = dl->VtxBuffer.Size;
   const auto t0 = std::chrono::steady_clock::now();
   render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, names);
+  // Match glyphs are rasterised while the overlay is on another screen (DIRECTION.md 3.2, round 3);
+  // inside the measured time, so its cost shows on the frames that pay it.
+  prewarm_frame(snap, picture_min, picture_max);
   if (budget) {
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     // One line per drawn frame: the simulation frame, what the overlay showed (the harness anchors
@@ -537,7 +552,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
       if (h[i].present && g_match.hud.plate[i].fade < 0.999f) fade_mask |= 1 << i;
     char line[320];
     std::snprintf(line, sizeof line,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d\n",
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -545,13 +560,15 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[2].present ? (int)h[2].damage : -1, h[3].present ? (int)h[3].damage : -1,
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
                  h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
-                 dl->VtxBuffer.Size - vtx0, fade_mask);
+                 dl->VtxBuffer.Size - vtx0, fade_mask, gx::redesigned::prewarm::stats().done ? 1 : 0,
+                 gx::redesigned::prewarm::stats().glyphs);
     std::fputs(line, stderr);
     std::fflush(stderr);
   }
 }
 
 void shutdown() {
+  gx::redesigned::prewarm::forget();
   g_assets.clear(true);
   gx::redesigned::theme::ink_reset(true);
   gx::redesigned::match::reset(g_match);
@@ -582,6 +599,12 @@ void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* 
   gx::redesigned::theme::ink_begin_frame(true);
   std::string empty_names[4];
   render_snapshot_impl(snapshot, draw_list, picture_min, picture_max, time_sec, dt, empty_names);
+}
+
+bool prewarm_step_for_test(const MuRedesignedUiSnapshot& snapshot, ImVec2 picture_min, ImVec2 picture_max) {
+  gx::redesigned::theme::ink_begin_frame(true);
+  prewarm_frame(snapshot, picture_min, picture_max);
+  return gx::redesigned::prewarm::stats().done;
 }
 
 }  // namespace gx::redesigned_ui

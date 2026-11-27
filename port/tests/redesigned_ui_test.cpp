@@ -22,6 +22,7 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace {
@@ -1173,6 +1174,81 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
       std::snprintf(tr.training_values[i], sizeof tr.training_values[i], "%s", kRows[i][1]);
     }
     shots.push_back({"15_pause_training", tr, false, 30});
+
+    // Review round 3, F15 (DIRECTION.md 3.2): the match glyph prewarm, stepped on a select-screen
+    // snapshot until it is done; then the match surfaces, drawn under a probe, need no glyph and no
+    // outline that is not already made.
+    {
+      namespace th = gx::redesigned::theme;
+      const float W = 1920.0f, H = 1080.0f;
+      MuRedesignedUiSnapshot css = make_v2_snap(MU_RUI_SCREEN_CSS);
+      css.hud_pref_flags = MU_RUI_HUD_PREF_PLAYER_NICKNAMES;
+      const uint8_t chars[4] = {2, 20, 9, 15};
+      for (int i = 0; i < 4; ++i) {
+        css.css_ports[i].kind = (uint8_t)(i == 0 ? 0 : 1);
+        css.css_ports[i].char_kind = chars[i];
+        css.css_ports[i].locked = 1;
+      }
+      bool done = false;
+      int frames = 0;
+      for (; frames < 6000 && !done; ++frames) {
+        io.DisplaySize = ImVec2(W, H);
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        done = gx::redesigned_ui::prewarm_step_for_test(css, ImVec2(0, 0), ImVec2(W, H));
+        ImGui::Render();
+        ack_textures(ImGui::GetDrawData());
+      }
+      expect(done, "prewarm: finishes on the select screens");
+      std::printf("prewarm: done after %d frames\n", frames);
+      th::WarmProbe probe;
+      auto probe_draw = [&](const MuRedesignedUiSnapshot& s, int n) {
+        for (int i = 0; i < n; ++i) {
+          io.DisplaySize = ImVec2(W, H);
+          io.DeltaTime = 1.0f / 60.0f;
+          ImGui::NewFrame();
+          MuRedesignedUiSnapshot step = s;
+          step.frame_counter = (uint32_t)(1000 + i);
+          th::warm_probe() = &probe;
+          gx::redesigned_ui::draw_snapshot_for_test(step, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2(W, H), 1.0f,
+                                                    1.0f / 60.0f);
+          th::warm_probe() = nullptr;
+          ImGui::Render();
+          ack_textures(ImGui::GetDrawData());
+        }
+        static size_t before = 0;
+        if (probe.needs.size() != before) std::printf("prewarm: %zu new needs by state %d\n", probe.needs.size() - before, (int)s.match_banner * 100 + (int)s.match_paused * 10 + (int)s.match_is_training_pause);
+        before = probe.needs.size();
+      };
+      MuRedesignedUiSnapshot r1 = one;
+      r1.match_banner = MU_RUI_BANNER_READY;
+      r1.match_banner_frame = 1;
+      reset_match_anim();
+      probe_draw(r1, 2);
+      MuRedesignedUiSnapshot g0 = one;
+      g0.match_banner = MU_RUI_BANNER_GO;
+      g0.match_banner_frame = 0;
+      probe_draw(g0, 1);
+      reset_match_anim();
+      probe_draw(four, 2);
+      probe_draw(game, 2);
+      reset_match_anim();
+      probe_draw(pz, 12);
+      reset_match_anim();
+      probe_draw(tr, 12);
+      int misses = 0;
+      std::unordered_set<uint64_t> shown;
+      for (const th::WarmNeed& n : probe.needs) {
+        // A glyph the font does not have is never "loaded"; only a real miss counts.
+        if (n.radius <= 0.0f && !n.font->IsGlyphInFont((ImWchar)n.cp)) continue;
+        ++misses;
+        const uint64_t k = ((uint64_t)n.cp << 40) ^ ((uint64_t)std::lround(n.px * 4.0f) << 16) ^ (uint64_t)std::lround(n.radius * 4.0f);
+        if (shown.insert(k).second && shown.size() <= 12)
+          std::printf("prewarm miss: U+%04X at %.2f px (outline %.2f)\n", n.cp, n.px, n.radius);
+      }
+      expect(misses == 0, "prewarm: READY, GO!, GAME!, the four-player HUD, pause and Training need nothing new");
+      reset_match_anim();
+    }
 
     for (int pass = 0; pass < 2; ++pass) {
       const int w = pass == 0 ? 1920 : 1440, h = 1080;

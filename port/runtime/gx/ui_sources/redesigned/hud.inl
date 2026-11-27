@@ -479,7 +479,7 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
         const float tw = theme::text_width(ct.font, ct.px, cb, TextOpts{});
         const float cw = tw + 20.0f * pu, ch = 38.0f * pu;
         // The percent sign's ink box.
-        const ImFontGlyph* pg = theme::baked(d.pct.font, d.pct.px)->FindGlyph((ImWchar)d.suffix[0]);
+        const ImFontGlyph* pg = theme::find_glyph(d.pct.font, theme::baked(d.pct.font, d.pct.px), d.pct.px, (unsigned char)d.suffix[0]);
         const float pct_left = d.pct_x + (pg ? pg->X0 : 0.0f);
         const float pct_top = base_y - theme::ascent(d.pct.font, d.pct.px) + (pg ? pg->Y0 : 0.0f);
         // The corner on the scaled digit group: the punch scales about the baseline on the anchor.
