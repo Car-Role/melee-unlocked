@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "redesigned_ui.h"
 #include "gx_core.h"
+#include "live_view.h"
 #include "render_options.h"
 #include "user_texture.h"
 
@@ -322,6 +323,14 @@ uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active)
   if (options.redesigned_ui_pause)  mask |= MU_RUI_FLAG_PAUSE;
   if (options.redesigned_ui_menus)  mask |= MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS;
   if (options.redesigned_ui_select) mask |= MU_RUI_FLAG_CSS | MU_RUI_FLAG_SSS;
+  // The live 3D fighter (live-3d.md 7.1, 7.3): with the select, on a backend that resolves its copy,
+  // unless switched off (ini, or MELEE_TEST_RUI_NO_LIVE3D=1 for the reference runs). The game adds the
+  // session rules. Motion Reduced or Off holds the idle pose's first frame (DIRECTION 4.5).
+  static const bool no_live3d = [] { const char* v = std::getenv("MELEE_TEST_RUI_NO_LIVE3D"); return v && *v == '1'; }();
+  if (options.redesigned_ui_select && options.redesigned_ui_live3d && !no_live3d && gx::live_view::supported()) {
+    mask |= MU_RUI_FLAG_LIVE3D;
+    if (options.redesigned_ui_motion != 0) mask |= MU_RUI_FLAG_LIVE3D_STILL;
+  }
   return mask;
 }
 
@@ -530,6 +539,9 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   gx::redesigned::theme::ink_begin_frame(fixed_dt);
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
+  // The live fighter's view is wanted only while the select shows it (draw_css asks for its size);
+  // anywhere else the backend lets the texture go.
+  if (snap.screen != MU_RUI_SCREEN_CSS || !(f & MU_RUI_FLAG_LIVE3D)) gx::live_view::request(0, 0, 0);
   // MELEE_TEST_RUI_BUDGET=1: the overlay's CPU time and vertex count for every drawn frame
   // (DIRECTION.md section 5), read back by tools/rui_capture.py.
   static const bool budget = [] { const char* v = std::getenv("MELEE_TEST_RUI_BUDGET"); return v && *v == '1'; }();
@@ -550,9 +562,17 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     int fade_mask = 0;   // plates lowered by HUD fade (review round 2, F13)
     for (int i = 0; i < 4; ++i)
       if (h[i].present && g_match.hud.plate[i].fade < 0.999f) fade_mask |= 1 << i;
-    char line[320];
+    // The live fighter's lines (live-3d.md 6): its time on the simulation thread, the views resolved
+    // this frame and their recording time, and what door 1 showed (tests read l3show and l3rect).
+    int l3n = 0;
+    double l3res = 0.0;
+    gx::live_view::budget(&l3n, &l3res);
+    const auto& l3 = gx::redesigned::menus::live_door_debug();
+    const bool l3css = snap.screen == MU_RUI_SCREEN_CSS;
+    char line[512];
     std::snprintf(line, sizeof line,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d\n",
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d"
+                 " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -561,7 +581,10 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
                  h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
                  dl->VtxBuffer.Size - vtx0, fade_mask, gx::redesigned::prewarm::stats().done ? 1 : 0,
-                 gx::redesigned::prewarm::stats().glyphs);
+                 gx::redesigned::prewarm::stats().glyphs, (unsigned)snap.live3d_sim_us, l3n, l3res,
+                 l3css && l3.shown ? 1 : 0, l3css ? l3.kind : -1, l3css ? l3.state : 0,
+                 l3css && l3.age != ~0u ? (int)std::min<uint32_t>(l3.age, 9999u) : -1, l3.x0, l3.y0, l3.x1, l3.y1,
+                 l3css ? l3.view_kind : -1);
     std::fputs(line, stderr);
     std::fflush(stderr);
   }

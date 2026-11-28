@@ -5,6 +5,7 @@
 // screen plus the 320x240 `redesigned.png` F1 Settings gallery thumbnail.
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "redesigned_ui.h"
+#include "live_view.h"
 #include "render_options.h"
 #include "mu_host.h"
 #include "ui_sources/redesigned/theme.h"
@@ -540,6 +541,44 @@ void run_abi_and_options_tests() {
          "Granular select toggle disables CSS/SSS bits");
   expect((gx::redesigned_ui::effective_flags(opts, false) & MU_RUI_FLAG_HUD) != 0u,
          "HUD bit stays active when select toggle is off");
+
+  // 10. The live 3D fighter's flag (live-3d.md 7.1, 7.3): only with the select on, on a backend that
+  // resolves the tagged copy, never in Clean Replays; Motion Reduced or Off holds the first frame.
+  {
+    gx::RenderOptions lo{};
+    lo.redesigned_ui = true;
+    gx::live_view::set_supported(false);
+    expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D) == 0u,
+           "live 3D: off on a backend without the live view");
+    gx::live_view::set_supported(true);
+    expect((gx::redesigned_ui::effective_flags(lo, false) & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL)) ==
+               MU_RUI_FLAG_LIVE3D,
+           "live 3D: on with the select, playing at Motion Full");
+    lo.redesigned_ui_motion = 2;
+    expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D_STILL) != 0u,
+           "live 3D: Motion Off holds the first frame");
+    lo.redesigned_ui_motion = 0;
+    expect(gx::redesigned_ui::effective_flags(lo, true) == 0u, "live 3D: nothing in Clean Replays");
+    lo.redesigned_ui_live3d = false;
+    expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D) == 0u, "live 3D: the ini switch");
+    lo.redesigned_ui_live3d = true;
+    lo.redesigned_ui_select = false;
+    expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D) == 0u, "live 3D: only with the select");
+    gx::live_view::set_supported(false);
+
+    // The view: fresh only while resolved, stale after two frames, a dropped texture is no view.
+    gx::live_view::set_texture(1, 0x1234, 240, 300);
+    gx::live_view::begin_frame();
+    gx::live_view::note_resolve(1, 2, 0, 7);
+    gx::live_view::View v;
+    expect(gx::live_view::get(1, &v) && v.kind == 2 && v.age == 0 && v.width == 240, "live view: fresh after a resolve");
+    gx::live_view::begin_frame();
+    gx::live_view::begin_frame();
+    gx::live_view::begin_frame();
+    expect(gx::live_view::get(1, &v) && v.age == 3, "live view: ages one per frame without a resolve");
+    gx::live_view::set_texture(1, 0, 0, 0);
+    expect(!gx::live_view::get(1, &v), "live view: none once the texture is dropped");
+  }
 }
 
 void run_headless_render_tests(const std::string& out_dir, const std::string& iso_path) {

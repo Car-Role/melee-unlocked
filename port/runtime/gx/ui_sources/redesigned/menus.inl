@@ -7,6 +7,34 @@
 
 namespace gx::redesigned::menus {
 
+// The live 3D fighter in door 1 on the last drawn select frame (live-3d.md; test and budget line only).
+struct LiveDoorDebug {
+  bool shown = false;              // the model, not the portrait, was drawn
+  int kind = -1;                   // the door's fighter in the snapshot
+  int state = 0;                   // snapshot live_state
+  uint32_t age = ~0u;              // the view's age in presented frames
+  int view_kind = -1;              // the fighter the view's tag says it shows
+  uint64_t texture = 0;
+  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // the model rectangle, screen pixels
+};
+inline LiveDoorDebug& live_door_debug() { static LiveDoorDebug d; return d; }
+
+// The game's corner (shim/mu_live3d.c L3_W x L3_H): the view keeps its shape.
+constexpr float kLiveAspect = 320.0f / 400.0f;
+
+// The model rectangle for a portrait rectangle: the view at its own shape, as large as fits, standing
+// on the rectangle's bottom edge, centred.
+inline void live_rect(ImVec2 a, ImVec2 b, ImVec2* out_a, ImVec2* out_b) {
+  const float rw = b.x - a.x, rh = b.y - a.y;
+  float w = rw, h = rh;
+  if (rw / std::max(rh, 1.0f) > kLiveAspect) w = rh * kLiveAspect;
+  else h = rw / kLiveAspect;
+  const float x0 = std::floor(a.x + (rw - w) * 0.5f);
+  const float y1 = std::floor(b.y);
+  *out_a = ImVec2(x0, y1 - std::floor(h));
+  *out_b = ImVec2(x0 + std::floor(w), y1);
+}
+
 struct MenuAnimState {
   // Main Menu & Submenus
   int last_menu_kind = -1;
@@ -932,6 +960,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
   const float bar_cy = 0.5f * (bar_y0 + bar_y1);
 
   // ---- LAYER 1: Borderless Floating Hero Fighter Showcase (clipped cleanly at [top_rail_y, bar_y1]!) ----
+  live_door_debug() = LiveDoorDebug{};
   for (int i = 0; i < doors; ++i) {
     const auto& cp = snap.css_ports[i];
     if (cp.kind == 3) continue;
@@ -970,10 +999,46 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     const float clip_x1 = std::min(pic_max.x, dx1 + col_pad);
     dl->PushClipRect(ImVec2(clip_x0, g.top_rail_y), ImVec2(clip_x1, bar_y1), true);
 
-    ImTextureData* ctex = bank.csp_portrait(ckind, cp.costume);
-    if (!ctex) ctex = bank.css_icon(ckind);
-    assets::draw_hero_fighter_floating(dl, f_disp, ha, hb, ckind, cp.costume, ctex,
-                                       port_cols[i], hero_alpha, cp.locked != 0);
+    // The live fighter (live-3d.md 3.4, phase L-A: door 1, locked): the engine's own picture of the
+    // door's fighter replaces the portrait when the game says it is ready, the view's tag is this
+    // door's fighter and costume, and it is no older than two presented frames. Anything else is the
+    // portrait, at once and silently (section 7). It never glides or scales: it is there or not.
+    bool live_shown = false;
+    if (i == 0 && (snap.active_flags & MU_RUI_FLAG_LIVE3D) && snap.snapshot_version >= 5) {
+      const ImVec2 rest_a(hero_cx - hero_w * 0.5f, hero_y0), rest_b(hero_cx + hero_w * 0.5f, hero_y1);
+      ImVec2 la, lb;
+      live_rect(rest_a, rest_b, &la, &lb);
+      // Above 1080 lines the overlay lays out in 1080 units and draws them scaled (pc_settings.cpp
+      // game_ui_scale): the view is asked for at the pixels it covers on screen (live-3d.md L-A, 2).
+      const float fb = ImGui::GetIO().DisplayFramebufferScale.x > 0.0f ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
+      gx::live_view::request(0, (int)std::ceil((lb.x - la.x) * fb), (int)std::ceil((lb.y - la.y) * fb));
+      const MuRuiCssLive& lv = snap.css_live[0];
+      gx::live_view::View view;
+      const bool have = gx::live_view::get(0, &view);
+      auto& dbg = live_door_debug();
+      dbg.kind = ckind; dbg.state = lv.live_state; dbg.age = have ? view.age : ~0u;
+      dbg.view_kind = have ? (int)view.kind : -1; dbg.texture = have ? view.texture : 0;
+      dbg.x0 = la.x * fb; dbg.y0 = la.y * fb; dbg.x1 = lb.x * fb; dbg.y1 = lb.y * fb;   // screen pixels
+      if (cp.locked && lv.live_state == MU_RUI_LIVE_READY && lv.live_kind == cp.char_kind &&
+          lv.live_costume == cp.costume && have && view.kind == cp.char_kind && view.costume == cp.costume &&
+          view.age <= 2 && view.texture != 0) {
+        const ImVec2 c((rest_a.x + rest_b.x) * 0.5f, rest_a.y + (rest_b.y - rest_a.y) * 0.48f);
+        theme::draw_radial_glow(dl, c, (rest_b.x - rest_a.x) * 0.72f, (rest_b.y - rest_a.y) * 0.58f, port_cols[i], 0.30f, 44, 10);
+        // The hard shadow: the silhouette in void at 45%, (8, 8)u down and right.
+        const ImVec2 off(8.0f * su, 8.0f * su);
+        dl->AddImage(ImTextureRef((ImTextureID)view.texture), ImVec2(la.x + off.x, la.y + off.y),
+                     ImVec2(lb.x + off.x, lb.y + off.y), ImVec2(0, 0), ImVec2(1, 1), theme::rgba(5, 6, 15, 0.45f));
+        dl->AddImage(ImTextureRef((ImTextureID)view.texture), la, lb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE);
+        live_shown = true;
+      }
+      dbg.shown = live_shown;
+    }
+    if (!live_shown) {
+      ImTextureData* ctex = bank.csp_portrait(ckind, cp.costume);
+      if (!ctex) ctex = bank.css_icon(ckind);
+      assets::draw_hero_fighter_floating(dl, f_disp, ha, hb, ckind, cp.costume, ctex,
+                                         port_cols[i], hero_alpha, cp.locked != 0);
+    }
 
     // Smooth 48u bottom alpha-fade gradient melting the waist-up CSP cleanly into the twin-rail nameplate
     const float fade_top = bar_y1 - 48.0f * su;
@@ -1675,6 +1740,19 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     theme::draw_text_tracked(dl, f_head, tsz, ImVec2(tx, fy - ts.y * 0.5f),
                              theme::ink_primary(0.92f), snap.css_online_local_tag, 1.2f * su, true);
     detail::draw_online_dot(dl, ImVec2(tx - 13.0f * su, fy), su, t, true, 1.0f);
+  }
+
+  // Tests (MELEE_TEST_RUI_LIVE3D_MATTE=1): the live fighter's coverage, measurable in a capture: its
+  // rectangle in white with the view's alpha in black on top of everything (live-3d.md L-A, 1).
+  static const bool matte = [] { const char* v = std::getenv("MELEE_TEST_RUI_LIVE3D_MATTE"); return v && *v == '1'; }();
+  const auto& live_dbg = live_door_debug();
+  if (matte && live_dbg.shown && live_dbg.texture) {
+    const float fb = ImGui::GetIO().DisplayFramebufferScale.x > 0.0f ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
+    const ImVec2 la(live_dbg.x0 / fb, live_dbg.y0 / fb), lb(live_dbg.x1 / fb, live_dbg.y1 / fb);
+    dl->PushClipRect(la, lb, false);
+    dl->AddRectFilled(la, lb, IM_COL32_WHITE);
+    dl->AddImage(ImTextureRef((ImTextureID)live_dbg.texture), la, lb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32(0, 0, 0, 255));
+    dl->PopClipRect();
   }
 }
 
