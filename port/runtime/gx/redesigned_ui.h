@@ -23,6 +23,18 @@ using DiscFileReader = std::function<std::vector<uint8_t>(const char* filename)>
 // Live flag bitmask (MU_RUI_FLAG_*), queried by the Source Port game DLL via MuHostApi.
 void set_flags(uint32_t mask);
 uint32_t flags();
+// flags() plus what the game asks of the live fighter's views this frame (MU_RUI_FLAG_LIVE3D_REDRAW0
+// << slot for a still model the host holds no current picture of). This is what the game reads.
+uint32_t game_flags();
+
+// The flags the overlay draws a snapshot with: the host's, less the select screens' own when the game
+// says it runs the vanilla screen there (snapshot vanilla_suppressed 0: MEX, lobby, console session).
+uint32_t screen_flags(const MuRedesignedUiSnapshot& snap, uint32_t host_flags);
+
+// Tests (menus.inl): the live fighter's rectangle in whole screen pixels for a portrait rectangle in
+// overlay units drawn at scale fb, and whether the door shows the live view (live-3d.md 3.1 C).
+void live_door_rect_px(float ax, float ay, float bx, float by, float fb, int px[4]);
+bool live_door_current(bool locked, const MuRuiCssLive& live, int char_kind, int costume, int slot);
 
 // Computes the effective MU_RUI_FLAG_* mask from RenderOptions + Clean Replays suppression.
 uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active);

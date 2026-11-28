@@ -345,7 +345,7 @@ void run_clip_tests() {
 void run_abi_and_options_tests() {
   run_clip_tests();
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
-  expect(MU_RUI_SNAPSHOT_VERSION == 5u, "MU_RUI_SNAPSHOT_VERSION is 5 (live-3d round 1: css_live)");
+  expect(MU_RUI_SNAPSHOT_VERSION == 6u, "MU_RUI_SNAPSHOT_VERSION is 6 (live-3d L-B step 0: live3d_draw_us)");
   {
     // Review round 3, H26: the lens keep-out lines (ring outer edge = centre +- (27 x 2.25 + 9)u).
     auto ring_bottom_u = [](float y480) { return y480 * 2.25f + 27.0f * 2.25f + 9.0f; };
@@ -372,8 +372,14 @@ void run_abi_and_options_tests() {
                     sizeof(((MuRedesignedUiSnapshot*)nullptr)->training_values),
                 "v5 css_live is appended after every v4 field");
   static_assert(sizeof(MuRuiCssLive) == 8, "MuRuiCssLive is 8 bytes");
-  static_assert((MU_RUI_FLAG_ALL & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL)) == 0,
+  static_assert(offsetof(MuRedesignedUiSnapshot, live3d_draw_us) == offsetof(MuRedesignedUiSnapshot, live3d_sim_us) + 4,
+                "v6 live3d_draw_us is appended after every v5 field");
+  static_assert((MU_RUI_FLAG_ALL & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL | MU_RUI_FLAG_LIVE3D_REDRAW_ALL)) == 0,
                 "the live fighter is not part of MU_RUI_FLAG_ALL");
+  static_assert(MU_RUI_FLAG_LIVE3D_REDRAW_ALL == (MU_RUI_FLAG_LIVE3D_REDRAW0 * 0xFu),
+                "one redraw bit per door slot");
+  static_assert((MU_RUI_FLAG_LIVE3D_REDRAW_ALL & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL)) == 0,
+                "the redraw bits are their own");
   expect(MU_RUI_CSS_SLOTS == 26, "CSS has 26 slots (2x13)");
   expect(MU_RUI_SSS_PRIMARY_COUNT + MU_RUI_SSS_EXTRA_COUNT == 30, "SSS covers all 30 icons");
 
@@ -578,6 +584,81 @@ void run_abi_and_options_tests() {
     expect(gx::live_view::get(1, &v) && v.age == 3, "live view: ages one per frame without a resolve");
     gx::live_view::set_texture(1, 0, 0, 0);
     expect(!gx::live_view::get(1, &v), "live view: none once the texture is dropped");
+
+    // Review L4: a recreated texture (new size, or the same id over a new resource) holds no picture
+    // until a copy resolves into it; the sequence byte is part of the tag.
+    gx::live_view::set_texture(1, 0x1234, 240, 300);
+    gx::live_view::begin_frame();
+    gx::live_view::note_resolve(1, 2, 0, 7);
+    expect(gx::live_view::get(1, &v), "live view L4: fresh before the resize");
+    gx::live_view::set_texture(1, 0x1234, 241, 301);
+    expect(!gx::live_view::get(1, &v), "live view L4: a resized texture inherits nothing");
+    gx::live_view::note_resolve(1, 2, 0, 7);
+    expect(gx::live_view::get(1, &v), "live view L4: fresh again after its first resolve");
+    gx::live_view::invalidate(1);
+    expect(!gx::live_view::get(1, &v), "live view L4: a recreated resource inherits nothing");
+    gx::live_view::note_resolve(1, 2, 0, 7);
+
+    // The door's decision (menus.inl live_view_current): fighter, costume and sequence byte; two frames
+    // for a playing model, the tag alone for a still one.
+    MuRuiCssLive lv{};
+    lv.live_state = MU_RUI_LIVE_READY; lv.live_kind = 2; lv.live_costume = 0; lv.live_anim = 1; lv.live_seq = 0x107;
+    expect(gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door: the tag matches (seq low byte)");
+    lv.live_seq = 0x108;
+    expect(!gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door L4: another sequence is the portrait");
+    lv.live_seq = 0x107;
+    expect(!gx::redesigned_ui::live_door_current(false, lv, 2, 0, 1), "live door: an unlocked door is the portrait");
+    expect(!gx::redesigned_ui::live_door_current(true, lv, 20, 0, 1), "live door: another fighter is the portrait");
+    for (int k = 0; k < 3; ++k) gx::live_view::begin_frame();
+    expect(!gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door: a playing model three frames old is the portrait");
+    lv.live_anim = 0;
+    expect(gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door (ruling 4.4): a still model's picture stays current");
+
+    // The redraw request (MU_RUI_FLAG_LIVE3D_REDRAW0 << slot): a ready model whose picture is missing,
+    // recreated or another tag; none for a slot nobody asked for.
+    gx::live_view::request(1, 240, 300);
+    gx::live_view::expect(1, true, 2, 0, 7);
+    expect(gx::live_view::redraw_mask() == 0u, "live view: no redraw while the picture is the model's");
+    gx::live_view::expect(1, true, 2, 0, 8);
+    expect(gx::live_view::redraw_mask() == 2u, "live view: a new sequence asks for a draw");
+    gx::live_view::expect(1, true, 2, 0, 7);
+    gx::live_view::invalidate(1);
+    expect(gx::live_view::redraw_mask() == 2u, "live view: a recreated texture asks for a draw");
+    gx::live_view::expect(1, false, 2, 0, 7);
+    expect(gx::live_view::redraw_mask() == 0u, "live view: nothing asked without a ready model");
+    gx::live_view::request(1, 0, 0);
+    gx::live_view::set_texture(1, 0, 0, 0);
+
+    // Review X1, whole screens: a select the game runs vanilla (a console session, MEX, the lobby) gets
+    // nothing of the overlay's, whatever the seat's own setting.
+    {
+      MuRedesignedUiSnapshot sel{};
+      sel.screen = MU_RUI_SCREEN_CSS;
+      sel.vanilla_suppressed = 1;
+      const uint32_t all = MU_RUI_FLAG_ALL | MU_RUI_FLAG_LIVE3D;
+      expect(gx::redesigned_ui::screen_flags(sel, all) == all, "whole screens: the Redesigned select keeps its flags");
+      sel.vanilla_suppressed = 0;
+      expect((gx::redesigned_ui::screen_flags(sel, all) & (MU_RUI_FLAG_CSS | MU_RUI_FLAG_SSS | MU_RUI_FLAG_LIVE3D)) == 0u,
+             "whole screens X1: a vanilla select draws nothing of the overlay's");
+      sel.screen = MU_RUI_SCREEN_SSS;
+      expect((gx::redesigned_ui::screen_flags(sel, all) & MU_RUI_FLAG_SSS) == 0u, "whole screens X1: a vanilla stage select too");
+      sel.screen = MU_RUI_SCREEN_MATCH;
+      expect(gx::redesigned_ui::screen_flags(sel, all) == all, "whole screens: other screens keep their flags");
+    }
+
+    // Review L3: the rectangle has whole edges in screen pixels at 1080p (x1), 1200 lines (x1.111),
+    // 1440p (x1.333) and 4K (x2), keeps the 4:5 shape and stands on the portrait's bottom edge.
+    const float scales[] = {1.0f, 1200.0f / 1080.0f, 1440.0f / 1080.0f, 2.0f};
+    for (float fb : scales) {
+      int px[4];
+      gx::redesigned_ui::live_door_rect_px(312.3f, 300.0f, 667.7f, 716.0f, fb, px);
+      const int w = px[2] - px[0], h = px[3] - px[1];
+      char what[96];
+      std::snprintf(what, sizeof what, "live rect L3 at x%.3f: %d x %d from %d,%d", fb, w, h, px[0], px[1]);
+      expect(w > 0 && h > 0 && std::abs((float)w / (float)h - 0.8f) < 0.01f && px[3] == (int)std::floor(716.0f * fb) &&
+                 (float)px[0] >= 312.3f * fb - 0.5f && (float)px[2] <= 667.7f * fb + 0.5f,
+             what);
+    }
   }
 }
 

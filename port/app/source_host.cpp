@@ -5726,7 +5726,7 @@ MuHostApi make_host() {
   h.native_rtx_semantics = h_native_rtx_semantics;
   h.hud_pro_tag = h_hud_pro_tag;
   // version 35: optional Redesigned UI refresh (mu_redesigned_ui.h)
-  h.redesigned_ui_flags = []() -> uint32_t { return gx::redesigned_ui::flags(); };
+  h.redesigned_ui_flags = []() -> uint32_t { return gx::redesigned_ui::game_flags(); };
   h.redesigned_ui_snapshot = [](const MuRedesignedUiSnapshot* snap) { gx::redesigned_ui::publish_snapshot(snap); };
   return h;
 }

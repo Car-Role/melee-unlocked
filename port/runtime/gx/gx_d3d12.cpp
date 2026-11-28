@@ -816,6 +816,17 @@ class D3D12Backend : public Backend {
   LiveSlot live_[gx::live_view::kSlots];
   ComPtr<ID3D12PipelineState> live_pso_;
   bool live_logged_ = false;
+  // Budget (live-3d.md 6, review L1): each slot's span, from its clear-only copy to the end of its
+  // resolve, on the render thread (CPU) and on the GPU (a timestamp pair per slot, per frame slot).
+  ComPtr<ID3D12QueryHeap> live_timer_heap_;
+  ComPtr<ID3D12Resource> live_timer_rb_[2];
+  uint8_t live_timer_mask_[2] = {};   // bit i: slot i's pair was recorded in that frame slot
+  std::chrono::steady_clock::time_point live_span_t0_[gx::live_view::kSlots];
+  bool live_span_open_[gx::live_view::kSlots] = {};
+  int live_spans_open_ = 0;          // how many of them are open now
+  uint32_t live_span_draws_ = 0;     // draws recorded inside open spans this frame (budget line)
+  void live_span(const EfbCopy& c, bool begin);
+  void read_live_timers();
   bool live_supported() const;
   void live_views_begin(const Frame& frame);
   void live_view_resolve(const EfbCopy& copy);
@@ -1499,6 +1510,21 @@ void D3D12Backend::init() {
     }
   } else {
     timer_heap_.Reset(); timer_freq_ = 0;
+  }
+  if (timer_freq_) {
+    // The live views' spans (live_span): two timestamps per door slot per frame slot.
+    static_assert(FRAME_SLOTS == 2, "live_timer_rb_ has one readback per frame slot");
+    D3D12_QUERY_HEAP_DESC lq{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, FRAME_SLOTS * 2 * gx::live_view::kSlots};
+    if (SUCCEEDED(device_->CreateQueryHeap(&lq, IID_PPV_ARGS(&live_timer_heap_)))) {
+      for (int i = 0; i < FRAME_SLOTS; ++i) {
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+        D3D12_RESOURCE_DESC rd{};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; rd.Width = 2 * gx::live_view::kSlots * sizeof(uint64_t); rd.Height = 1;
+        rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                    IID_PPV_ARGS(&live_timer_rb_[i])))) { live_timer_heap_.Reset(); break; }
+      }
+    }
   }
 
   create_swapchain_targets(false);
@@ -4688,11 +4714,61 @@ bool D3D12Backend::live_supported() const {
 #ifdef GX_DLSS5
   if (opts_.dlss5) return false;
 #endif
+  // DLSS, XeSS and FSR (review L5, live-3d.md 7.3): they draw the frame buffer at a lower scale with a
+  // different sub-pixel offset every frame, which the resolve would read raw. Off until each one has
+  // passed a still-model matte burst with no changing frame.
   return live_pso_ && settings_ui_ && !opts_.path_tracing && !rtx_wanted() && !remix_layer_ && !remix_mode_ &&
-         opts_.frame_generation_mode == 0 && fg_applied_ <= 0 && !opts_.low_spec;
+         opts_.frame_generation_mode == 0 && fg_applied_ <= 0 && !opts_.low_spec && !dlss_active_;
 #else
   return false;
 #endif
+}
+
+// A live slot's span (review L1): begun at its clear-only copy, ended after its resolve copy and that
+// copy's clear. CPU on the render thread, and a timestamp pair on the GPU.
+void D3D12Backend::live_span(const EfbCopy& c, bool begin) {
+  const int i = c.live_slot;
+  if (i < 0 || i >= gx::live_view::kSlots) return;
+  const UINT q = (UINT)(slot_ * 2 * gx::live_view::kSlots + 2 * i);
+  if (begin) {
+    live_span_t0_[i] = std::chrono::steady_clock::now();
+    if (!live_span_open_[i]) ++live_spans_open_;
+    live_span_open_[i] = true;
+    if (live_timer_heap_) list_->EndQuery(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q);
+    return;
+  }
+  if (!live_span_open_[i]) return;
+  live_span_open_[i] = false;
+  --live_spans_open_;
+  if (live_timer_heap_) {
+    list_->EndQuery(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q + 1);
+    list_->ResolveQueryData(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q, 2, live_timer_rb_[slot_].Get(),
+                            (UINT64)(2 * i) * sizeof(uint64_t));
+    live_timer_mask_[slot_] |= (uint8_t)(1u << i);
+  }
+  gx::live_view::note_render_time(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - live_span_t0_[i]).count(),
+                                   live_span_draws_);
+  live_span_draws_ = 0;
+}
+
+// The live spans of this frame slot's previous frame (its fence has passed): their GPU time, summed.
+void D3D12Backend::read_live_timers() {
+  const uint8_t mask = live_timer_mask_[slot_];
+  live_timer_mask_[slot_] = 0;
+  for (bool& open : live_span_open_) open = false;
+  live_spans_open_ = 0;
+  live_span_draws_ = 0;
+  if (!live_timer_heap_ || !timer_freq_) { gx::live_view::note_gpu_time(0.0, false); return; }
+  if (!mask) { gx::live_view::note_gpu_time(0.0, true); return; }
+  const D3D12_RANGE range{0, 2 * gx::live_view::kSlots * sizeof(uint64_t)};
+  uint64_t* ts = nullptr;
+  if (FAILED(live_timer_rb_[slot_]->Map(0, &range, (void**)&ts))) return;
+  double us = 0.0;
+  for (int i = 0; i < gx::live_view::kSlots; ++i)
+    if ((mask & (1u << i)) && ts[2 * i + 1] > ts[2 * i]) us += (double)(ts[2 * i + 1] - ts[2 * i]) * 1.0e6 / (double)timer_freq_;
+  const D3D12_RANGE none{0, 0};
+  live_timer_rb_[slot_]->Unmap(0, &none);
+  gx::live_view::note_gpu_time(us, true);
 }
 
 void D3D12Backend::live_views_begin(const Frame& frame) {
@@ -4727,12 +4803,21 @@ void D3D12Backend::live_views_begin(const Frame& frame) {
       }
       s.w = (uint32_t)want_w; s.h = (uint32_t)want_h;
       s.ui = nullptr;
+      // A new texture holds nothing: it must not inherit the old one's picture (review L4). The game
+      // is asked to draw a still model again (live_view::redraw_mask).
+      gx::live_view::invalidate(i);
     }
     if (new_ui || !s.ui) {
       s.texture_id = settings_ui_->external_texture(i, s.tex.Get());
-      s.ui = settings_ui_.get();
+      // No free heap slot this frame: tried again on the next one (review P3).
+      s.ui = s.texture_id ? settings_ui_.get() : nullptr;
       gx::live_view::set_texture(i, s.texture_id, (int)s.w, (int)s.h);
     }
+  }
+  {
+    int tokens = 0;
+    for (const EfbCopy& c : frame.copies) tokens += c.live_slot >= 0 ? 1 : 0;
+    gx::live_view::note_tokens(tokens);
   }
   // This frame's tagged copies resolve before the overlay draws (later on this command list), so the
   // overlay may show them now. A slot with no copy this frame ages.
@@ -4800,13 +4885,14 @@ void D3D12Backend::live_view_resolve(const EfbCopy& c) {
 }
 
 void D3D12Backend::execute_copy(const EfbCopy& c) {
-  resolve_efb();
   // A live 3D fighter's copy (token 0xF9): never an EFB copy texture. Its clear runs after this, as
-  // every copy's does; a clear-only one has nothing else to do.
+  // every copy's does; a clear-only one has nothing else to do, so it resolves no multisampled
+  // frame buffer either (review P2).
   if (c.live_slot >= 0) {
-    if (!(c.live_flags & 1)) live_view_resolve(c);
+    if (!(c.live_flags & 1)) { resolve_efb(); live_view_resolve(c); }
     return;
   }
+  resolve_efb();
   // EFB -> texture at guest address: keep a GPU copy and register it for texture lookups.
   // Like Dolphin with "scaled EFB copies": the copy keeps the internal resolution (native size x scale_).
   // A half-scale copy (GX_TRUE mipmap flag on GXCopyTex) is a filtered 2:1 downscale, drawn with the
@@ -5986,6 +6072,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   if (scan_pending_[slot_]) read_flicker_scan();
   if (timer_pending_[slot_]) read_gpu_timers();
   timer_mask_[slot_] = 0;   // this slot's new frame records its own timers
+  read_live_timers();
   if (frame_counter_ % 300 == 0) {
     // The line a "gets laggier the longer I play" report needs: GPU time per frame from the
     // timestamp pair around the command list (read back a slot later, so it never stalls), the
@@ -6242,6 +6329,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
       // The native select's coins and hands start here: the Arena card goes under them.
       if ((int64_t)command_index == frame.under_hand_command && screen) draw_under_hand(*screen);
       draw_video_slot_ = -1;
+      if (live_spans_open_ > 0) ++live_span_draws_;
       execute_draw(frame, dc, overrides ? overrides + cmd.index : nullptr);
       // The SSS backdrop's guest material tints arbitrary footage blue/purple. Keep the learned
       // texture draw as the precise layer marker, then cover only that completed backdrop with the
@@ -6260,8 +6348,12 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
       if (c.to_xfb) diag("scene draws and textures");
       if (c.to_xfb) { if (!skip_present_) { Stopwatch pe_sw; present_efb(c, dxr_scene_ready ? &dxr_scene : nullptr); g_prof[9] += pe_sw.lap(); presented = true; } }
       if (c.to_xfb) diag("upscaler and present blit");
-      else execute_copy(c);
+      else {
+        if (c.live_slot >= 0 && (c.live_flags & 1)) live_span(c, true);
+        execute_copy(c);
+      }
       if (c.clear) clear_efb(c);
+      if (!c.to_xfb && c.live_slot >= 0 && !(c.live_flags & 1)) live_span(c, false);
     }
   }
   part_sw.lap();   // the draws and the present pass have their own counters

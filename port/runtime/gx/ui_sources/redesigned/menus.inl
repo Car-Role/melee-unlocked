@@ -14,8 +14,10 @@ struct LiveDoorDebug {
   int state = 0;                   // snapshot live_state
   uint32_t age = ~0u;              // the view's age in presented frames
   int view_kind = -1;              // the fighter the view's tag says it shows
+  int view_seq = -1;               // the sequence byte of the view's tag
+  int anim = -1;                   // snapshot live_anim: 1 playing, 0 a still model
   uint64_t texture = 0;
-  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // the model rectangle, screen pixels
+  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;   // the model rectangle, screen pixels (whole numbers)
 };
 inline LiveDoorDebug& live_door_debug() { static LiveDoorDebug d; return d; }
 
@@ -23,16 +25,35 @@ inline LiveDoorDebug& live_door_debug() { static LiveDoorDebug d; return d; }
 constexpr float kLiveAspect = 320.0f / 400.0f;
 
 // The model rectangle for a portrait rectangle: the view at its own shape, as large as fits, standing
-// on the rectangle's bottom edge, centred.
-inline void live_rect(ImVec2 a, ImVec2 b, ImVec2* out_a, ImVec2* out_b) {
-  const float rw = b.x - a.x, rh = b.y - a.y;
+// on the rectangle's bottom edge, centred. The overlay lays out in 1080-line units and is drawn scaled
+// by fb (pc_settings.cpp game_ui_scale: 1.111 at 1200 lines, 1.333 at 1440p), so the rectangle is
+// snapped to whole screen pixels after that scale (px: x0, y0, x1, y1) and returned in overlay units
+// that land exactly on them: one texel to one screen pixel at every size (live-3d.md 3.1 C, review L3).
+inline void live_rect(ImVec2 a, ImVec2 b, float fb, ImVec2* out_a, ImVec2* out_b, int px[4]) {
+  fb = fb > 0.0f ? fb : 1.0f;
+  const float ax = a.x * fb, ay = a.y * fb, bx = b.x * fb, by = b.y * fb;
+  const float rw = bx - ax, rh = by - ay;
   float w = rw, h = rh;
   if (rw / std::max(rh, 1.0f) > kLiveAspect) w = rh * kLiveAspect;
   else h = rw / kLiveAspect;
-  const float x0 = std::floor(a.x + (rw - w) * 0.5f);
-  const float y1 = std::floor(b.y);
-  *out_a = ImVec2(x0, y1 - std::floor(h));
-  *out_b = ImVec2(x0 + std::floor(w), y1);
+  (void)ay;
+  const int x0 = (int)std::floor(ax + (rw - w) * 0.5f);
+  const int y1 = (int)std::floor(by);
+  const int iw = std::max(0, (int)std::floor(w)), ih = std::max(0, (int)std::floor(h));
+  px[0] = x0; px[1] = y1 - ih; px[2] = x0 + iw; px[3] = y1;
+  *out_a = ImVec2((float)px[0] / fb, (float)px[1] / fb);
+  *out_b = ImVec2((float)px[2] / fb, (float)px[3] / fb);
+}
+
+// When the door shows the live view rather than the portrait (live-3d.md 3.1 C and 7.4): the game says
+// the model is ready and the view's tag is the door's fighter, costume and sequence (the low byte the
+// token carries). A playing model's picture is at most two presented frames old; a still model (Motion
+// Reduced or Off) is drawn once, so for it the tag alone says the picture is current.
+inline bool live_view_current(bool locked, const MuRuiCssLive& lv, int char_kind, int costume,
+                              const gx::live_view::View& view, bool have) {
+  return locked && have && view.texture != 0 && lv.live_state == MU_RUI_LIVE_READY && lv.live_kind == char_kind &&
+         lv.live_costume == costume && view.kind == char_kind && view.costume == costume &&
+         view.seq == (uint8_t)lv.live_seq && (lv.live_anim == 0 || view.age <= 2);
 }
 
 struct MenuAnimState {
@@ -1006,26 +1027,28 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     bool live_shown = false;
     if (i == 0 && (snap.active_flags & MU_RUI_FLAG_LIVE3D) && snap.snapshot_version >= 5) {
       const ImVec2 rest_a(hero_cx - hero_w * 0.5f, hero_y0), rest_b(hero_cx + hero_w * 0.5f, hero_y1);
-      ImVec2 la, lb;
-      live_rect(rest_a, rest_b, &la, &lb);
       // Above 1080 lines the overlay lays out in 1080 units and draws them scaled (pc_settings.cpp
-      // game_ui_scale): the view is asked for at the pixels it covers on screen (live-3d.md L-A, 2).
+      // game_ui_scale): the view is asked for, and drawn at, exactly the whole screen pixels it covers.
       const float fb = ImGui::GetIO().DisplayFramebufferScale.x > 0.0f ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
-      gx::live_view::request(0, (int)std::ceil((lb.x - la.x) * fb), (int)std::ceil((lb.y - la.y) * fb));
+      ImVec2 la, lb;
+      int px[4];
+      live_rect(rest_a, rest_b, fb, &la, &lb, px);
+      gx::live_view::request(0, px[2] - px[0], px[3] - px[1]);
       const MuRuiCssLive& lv = snap.css_live[0];
+      gx::live_view::expect(0, lv.live_state == MU_RUI_LIVE_READY, lv.live_kind, lv.live_costume, (uint8_t)lv.live_seq);
       gx::live_view::View view;
       const bool have = gx::live_view::get(0, &view);
       auto& dbg = live_door_debug();
       dbg.kind = ckind; dbg.state = lv.live_state; dbg.age = have ? view.age : ~0u;
       dbg.view_kind = have ? (int)view.kind : -1; dbg.texture = have ? view.texture : 0;
-      dbg.x0 = la.x * fb; dbg.y0 = la.y * fb; dbg.x1 = lb.x * fb; dbg.y1 = lb.y * fb;   // screen pixels
-      if (cp.locked && lv.live_state == MU_RUI_LIVE_READY && lv.live_kind == cp.char_kind &&
-          lv.live_costume == cp.costume && have && view.kind == cp.char_kind && view.costume == cp.costume &&
-          view.age <= 2 && view.texture != 0) {
+      dbg.view_seq = have ? (int)view.seq : -1; dbg.anim = lv.live_anim;
+      dbg.x0 = (float)px[0]; dbg.y0 = (float)px[1]; dbg.x1 = (float)px[2]; dbg.y1 = (float)px[3];   // screen pixels
+      if (live_view_current(cp.locked != 0, lv, cp.char_kind, cp.costume, view, have)) {
         const ImVec2 c((rest_a.x + rest_b.x) * 0.5f, rest_a.y + (rest_b.y - rest_a.y) * 0.48f);
         theme::draw_radial_glow(dl, c, (rest_b.x - rest_a.x) * 0.72f, (rest_b.y - rest_a.y) * 0.58f, port_cols[i], 0.30f, 44, 10);
         // The hard shadow: the silhouette in void at 45%, (8, 8)u down and right.
-        const ImVec2 off(8.0f * su, 8.0f * su);
+        const float off_px = std::round(8.0f * su * fb) / fb;   // whole screen pixels, as the view
+        const ImVec2 off(off_px, off_px);
         dl->AddImage(ImTextureRef((ImTextureID)view.texture), ImVec2(la.x + off.x, la.y + off.y),
                      ImVec2(lb.x + off.x, lb.y + off.y), ImVec2(0, 0), ImVec2(1, 1), theme::rgba(5, 6, 15, 0.45f));
         dl->AddImage(ImTextureRef((ImTextureID)view.texture), la, lb, ImVec2(0, 0), ImVec2(1, 1), IM_COL32_WHITE);

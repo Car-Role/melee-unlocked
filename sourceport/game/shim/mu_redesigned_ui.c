@@ -48,7 +48,7 @@ typedef s32 int32_t;
 
 unsigned int mu_rui_flags_abi(void);
 void mu_rui_snapshot_abi(const void* snapshot);
-void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us);   /* shim/mu_live3d.c */
+void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us, uint32_t* draw_us);   /* shim/mu_live3d.c */
 void mu_live3d_match_probe(int match_frame);                      /* shim/mu_live3d.c */
 unsigned int mu_hud_scales_abi(void);
 
@@ -1179,7 +1179,7 @@ void mu_rui_publish_frame(void)
         snap.online_mode = g_rui.css_online_mode;
         snap.css_unlocked_mask = g_rui.css_unlocked_mask;
         __builtin_memcpy(snap.css_ports, g_rui.css_ports, sizeof(snap.css_ports));
-        mu_live3d_publish(snap.css_live, &snap.live3d_sim_us);   /* v5: the doors' live fighters */
+        mu_live3d_publish(snap.css_live, &snap.live3d_sim_us, &snap.live3d_draw_us);   /* v5, v6: the doors' live fighters */
 
         if (snap.css_is_online) {
             MuRuiOnlineCssInfo oci;

@@ -110,6 +110,25 @@ int mu_live3d_heap0(unsigned int* free_bytes, unsigned int* largest, unsigned in
     return 1;
 }
 
+/* Tests (MELEE_TEST_LIVE3D_LOG=3): a 64-bit FNV-1a hash of every allocated cell of heap 0 (its place,
+ * size and bytes), for the session rule's test (live-3d.md 5.10). Reads only. */
+static unsigned long long l3_heap0_hash(void)
+{
+    unsigned int size = 0;
+    const MuL3HeapDesc* hd = (const MuL3HeapDesc*) mu_os_heap_descriptor(HSD_GetHeap(), &size);
+    const MuL3Cell* cell;
+    unsigned long long h = 1469598103934665603ull;
+    if (hd == NULL || size != sizeof(MuL3HeapDesc) || hd->size < 0) return 0;
+    for (cell = hd->allocated; cell != NULL; cell = cell->next) {
+        const unsigned char* p = (const unsigned char*) cell;
+        long i, n = cell->size;
+        unsigned long long where = (unsigned long long) (uintptr_t) cell;
+        for (i = 0; i < 8; i++) { h ^= (unsigned char) (where >> (8 * i)); h *= 1099511628211ull; }
+        for (i = 32; i < n; i++) { h ^= p[i]; h *= 1099511628211ull; }
+    }
+    return h;
+}
+
 /* ---- the module ---- */
 
 #define L3_SLOTS 4
@@ -161,6 +180,7 @@ typedef struct L3Slot {
     DObjList no_dobjs;
     FtPartsVis vis;
     u32 load_us;   /* the last load's time on the simulation thread */
+    u8 drawn;      /* this seq's model has been drawn and copied out at least once */
 } L3Slot;
 
 static struct {
@@ -171,16 +191,19 @@ static struct {
     float framing[3];      /* MELEE_TEST_LIVE3D_FRAME=look_y,distance,yaw_degrees (tests: tuning) */
     int heaphash_on;       /* MELEE_TEST_LIVE3D_HEAPHASH=1 (-1: not read yet) */
     unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0: off) */
+    int draw_repeat;       /* MELEE_TEST_LIVE3D_DRAW_REPEAT=n: draw each model n times (cost of n fighters) */
     int on;                /* allowed this visit (flags and session, decided at entry) */
     int stopped;           /* a session started mid-visit: nothing more is loaded, freed or drawn */
     unsigned int frames;
     u32 module_bytes;
     u32 frame_us;          /* this frame's module time (budget line) */
+    u32 draw_us;           /* the camera callback's time this frame: the draws and their decode (budget) */
+    u32 draws;             /* models drawn this frame (budget) */
     HSD_CObj* cobj;
     HSD_LObj* lights;      /* ambient -> key -> rim */
     L3Slot slot[L3_SLOTS];
     __attribute__((aligned(32))) u8 copy_key[2][32];   /* EFB copy destinations: keys only, never written */
-} l3 = { .heaphash_on = -1 };
+} l3 = { .heaphash_on = -1, .draw_repeat = 1 };
 
 MU_EXCLUSIONS(live3d, { &l3, sizeof(l3) })
 
@@ -202,7 +225,8 @@ static void l3_read_env(void)
     if (l3.env_read) return;
     l3.env_read = 1;
     v = mu_test_getenv("MELEE_TEST_LIVE3D_LOG");
-    l3.log_on = v == NULL ? 0 : v[0] == '2' ? 2 : v[0] == '1';   /* 2: the heap line every frame */
+    /* 2: the heap line every frame; 3: with heap 0's hash */
+    l3.log_on = v == NULL ? 0 : v[0] == '3' ? 3 : v[0] == '2' ? 2 : v[0] == '1';
     v = mu_test_getenv("MELEE_TEST_RUI_LIVE3D_FAIL");
     l3.fail = L3_FAIL_NONE;
     if (v != NULL) {
@@ -233,6 +257,8 @@ static void l3_read_env(void)
     if (v != NULL) {
         for (; *v >= '0' && *v <= '9'; ++v) l3.test_session_at = l3.test_session_at * 10u + (unsigned) (*v - '0');
     }
+    v = mu_test_getenv("MELEE_TEST_LIVE3D_DRAW_REPEAT");
+    l3.draw_repeat = v != NULL && v[0] >= '1' && v[0] <= '4' ? v[0] - '0' : 1;
 }
 
 /* Tests (MELEE_TEST_LIVE3D_SESSION_AT=N): from the select's frame N the select acts as if a console
@@ -655,19 +681,21 @@ static void l3_css_frame(int running, const int locked[4], const int kinds[4], c
     L3Slot* s = &l3.slot[0];
     unsigned int motion_still;
     ++l3.frames;
-    if (l3.log_on && (l3.log_on == 2 || (l3.frames % 60) == 0)) {
+    if (l3.log_on && (l3.log_on >= 2 || (l3.frames % 60) == 0)) {
         unsigned int f = 0, big = 0, total = 0;
         mu_live3d_heap0(&f, &big, &total);
         OSReport("live3d: heap0 frame=%u free=%u largest=%u size=%u module=%u locked=%d%d%d%d kinds=%d,%d,%d,%d "
-                 "costumes=%d,%d,%d,%d state=%u\n",
+                 "costumes=%d,%d,%d,%d state=%u draws=%u hash=%016llX\n",
                  l3.frames, f, big, total, l3.module_bytes, locked[0], locked[1], locked[2], locked[3], kinds[0],
                  kinds[1], kinds[2], kinds[3], costumes[0], costumes[1], costumes[2], costumes[3],
-                 (unsigned) s->state);
+                 (unsigned) s->state, l3.draws, l3.log_on == 3 ? l3_heap0_hash() : 0ull);
     }
     /* A session or a setting change mid-visit: stop where we are. Heap 0 is the scene's; the next
      * scene change takes it back. Nothing is freed here, so no seat ever sees a free the other did not. */
     if (!l3_may_run("the select's frame")) {
         l3.frame_us = 0;
+        l3.draws = 0;      /* the camera callback no longer runs: nothing is drawn */
+        l3.draw_us = 0;
         return;
     }
     if (!running) {   /* the select is leaving */
@@ -692,6 +720,7 @@ static void l3_css_frame(int running, const int locked[4], const int kinds[4], c
             s->seq++;
             s->state = MU_RUI_LIVE_NONE;
             s->anim = 0;
+            s->drawn = 0;
             if (want != NULL) {
                 const unsigned long long l0 = mu_live3d_abi_ticks_us();
                 if (l3_make_scene() && l3_build(s, want, want_costume)) {
@@ -746,32 +775,51 @@ static void l3_copy(int slot, int clear_only, int kind, int costume, u32 seq)
     GXCopyTex(l3.copy_key[clear_only ? 1 : 0], GX_TRUE);
 }
 
+/* The camera callback, after the select's camera erased the screen. A playing model is drawn every
+ * frame; a still one (Motion Reduced or Off) once, when it becomes ready, and again only when the host
+ * asks (its texture was recreated or lost: MU_RUI_FLAG_LIVE3D_REDRAW0 << slot) (live-3d.md 3.1 C,
+ * review ruling 4.4). The time is taken with the FIFO drained on both sides, so it includes the host's
+ * decode of the model's commands (the budget line's l3draw). */
 void mu_live3d_css_render(void)
 {
     L3Slot* s = &l3.slot[0];
+    unsigned long long t0;
     u32 seed;
-    int pass;
+    int pass, rep;
+    l3.draws = 0;
+    l3.draw_us = 0;
     if (!l3_may_run("the select's camera") || s->state != MU_RUI_LIVE_READY || s->root == NULL || l3.cobj == NULL ||
         l3.fail == L3_FAIL_LATE) {
         return;
     }
+    if (!s->anim && s->drawn && !(mu_rui_flags() & (MU_RUI_FLAG_LIVE3D_REDRAW0 << 0))) {
+        return;   /* a still model whose picture the host holds */
+    }
+    mu_wg_flush();
+    t0 = mu_live3d_abi_ticks_us();
     seed = *HSD_RandSeedPtr;
     l3_frame_camera(s);
     l3_copy(0, 1, s->kind, s->costume, s->seq);
     if (HSD_CObjSetCurrent(l3.cobj)) {
         HSD_LObj_803668EC(l3.lights);
         HSD_LObjSetupInit(l3.cobj);
-        for (pass = 0; pass < 3; pass++) {
-            HSD_JObjDispAll(s->root, NULL, HSD_GObj_80390EB8(pass), 0);
+        for (rep = 0; rep < l3.draw_repeat; rep++) {
+            for (pass = 0; pass < 3; pass++) {
+                HSD_JObjDispAll(s->root, NULL, HSD_GObj_80390EB8(pass), 0);
+            }
         }
         HSD_CObjEndCurrent();
     }
     l3_copy(0, 0, l3.fail == L3_FAIL_MISMATCH ? (s->kind ^ 1) : s->kind, s->costume, s->seq);
     l3_seed_check(seed, "the select's camera");
+    s->drawn = 1;
+    l3.draws = (u32) l3.draw_repeat;
+    mu_wg_flush();
+    l3.draw_us = (u32) (mu_live3d_abi_ticks_us() - t0);
 }
 
 /* The snapshot's live fields (MuRedesignedUiSnapshot.css_live, version 5), from mu_rui_publish_frame. */
-void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us)
+void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us, uint32_t* draw_us)
 {
     int i;
     for (i = 0; i < 4; i++) {
@@ -783,6 +831,7 @@ void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us)
         live[i].live_seq = s->seq;
     }
     if (sim_us) *sim_us = l3.frame_us;
+    if (draw_us) *draw_us = l3.draw_us;
 }
 
 /* ---- tests: the persistent heaps on match frame 0 (live-3d.md phase L-A criterion 5) ----

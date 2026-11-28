@@ -316,6 +316,32 @@ uint32_t flags() {
   return g_flags.load(std::memory_order_relaxed);
 }
 
+uint32_t screen_flags(const MuRedesignedUiSnapshot& snap, uint32_t host_flags) {
+  // Whole screens (DIRECTION principle 8; live-3d L-A review X1): when the game runs the vanilla select
+  // or stage select (MEX, the lobby, Squad Strike, the ranked animation, a console session, a join),
+  // the overlay draws none of its own over it, whatever this seat's setting says.
+  if ((snap.screen == MU_RUI_SCREEN_CSS || snap.screen == MU_RUI_SCREEN_SSS) && !snap.vanilla_suppressed)
+    return host_flags & ~(MU_RUI_FLAG_CSS | MU_RUI_FLAG_SSS | MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL);
+  return host_flags;
+}
+
+void live_door_rect_px(float ax, float ay, float bx, float by, float fb, int px[4]) {
+  ImVec2 a, b;
+  gx::redesigned::menus::live_rect(ImVec2(ax, ay), ImVec2(bx, by), fb, &a, &b, px);
+}
+
+bool live_door_current(bool locked, const MuRuiCssLive& live, int char_kind, int costume, int slot) {
+  gx::live_view::View view;
+  const bool have = gx::live_view::get(slot, &view);
+  return gx::redesigned::menus::live_view_current(locked, live, char_kind, costume, view, have);
+}
+
+uint32_t game_flags() {
+  const uint32_t f = flags();
+  if (!(f & MU_RUI_FLAG_LIVE3D)) return f;
+  return f | ((gx::live_view::redraw_mask() * MU_RUI_FLAG_LIVE3D_REDRAW0) & MU_RUI_FLAG_LIVE3D_REDRAW_ALL);
+}
+
 uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active) {
   if (!options.redesigned_ui || clean_replay_active) return 0u;
   uint32_t mask = MU_RUI_FLAG_ENABLED;
@@ -526,7 +552,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     for (int i = 0; i < 4; ++i) names[i] = g_online_names[i];
   }
   if (!snap.valid) { g_pause_on_screen.store(false, std::memory_order_relaxed); return; }
-  snap.active_flags = f;
+  snap.active_flags = screen_flags(snap, f);
   static TestSnapOverride test_override = parse_test_override();
   apply_test_override(test_override, snap);
   g_pause_on_screen.store(snap.screen == MU_RUI_SCREEN_MATCH && (f & MU_RUI_FLAG_PAUSE) &&
@@ -541,12 +567,13 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
   // The live fighter's view is wanted only while the select shows it (draw_css asks for its size);
   // anywhere else the backend lets the texture go.
-  if (snap.screen != MU_RUI_SCREEN_CSS || !(f & MU_RUI_FLAG_LIVE3D)) gx::live_view::request(0, 0, 0);
+  if (snap.screen != MU_RUI_SCREEN_CSS || !(snap.active_flags & MU_RUI_FLAG_LIVE3D)) gx::live_view::request(0, 0, 0);
   // MELEE_TEST_RUI_BUDGET=1: the overlay's CPU time and vertex count for every drawn frame
   // (DIRECTION.md section 5), read back by tools/rui_capture.py.
   static const bool budget = [] { const char* v = std::getenv("MELEE_TEST_RUI_BUDGET"); return v && *v == '1'; }();
   const int vtx0 = dl->VtxBuffer.Size;
   const auto t0 = std::chrono::steady_clock::now();
+  gx::redesigned::menus::live_door_debug() = {};   // draw_css fills it; a frame without the select shows nothing
   render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, names);
   // Match glyphs are rasterised while the overlay is on another screen (DIRECTION.md 3.2, round 3);
   // inside the measured time, so its cost shows on the frames that pay it.
@@ -564,15 +591,20 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
       if (h[i].present && g_match.hud.plate[i].fade < 0.999f) fade_mask |= 1 << i;
     // The live fighter's lines (live-3d.md 6): its time on the simulation thread, the views resolved
     // this frame and their recording time, and what door 1 showed (tests read l3show and l3rect).
-    int l3n = 0;
-    double l3res = 0.0;
-    gx::live_view::budget(&l3n, &l3res);
+    // L-B step 0 adds the draw: l3draw (simulation thread, the camera callback with the decode of its
+    // commands), l3rt (render thread, the commands between the slot's two tagged copies and the
+    // resolve, last recorded frame), l3gpu (timestamps over the same spans, a few frames late; -1 none),
+    // l3tok (tagged copies in this frame), l3seq (the view's sequence byte) and l3anim (playing).
+    int l3n = 0, l3tok = 0, l3rtd = 0;
+    double l3res = 0.0, l3rt = 0.0, l3gpu = -1.0;
+    gx::live_view::budget(&l3n, &l3res, &l3rt, &l3gpu, &l3tok, &l3rtd);
     const auto& l3 = gx::redesigned::menus::live_door_debug();
     const bool l3css = snap.screen == MU_RUI_SCREEN_CSS;
     char line[512];
     std::snprintf(line, sizeof line,
                  "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d"
-                 " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d\n",
+                 " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d"
+                 " l3draw=%u l3rt=%.1f l3gpu=%.1f l3tok=%d l3seq=%d l3anim=%d l3rtd=%d\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -584,7 +616,8 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  gx::redesigned::prewarm::stats().glyphs, (unsigned)snap.live3d_sim_us, l3n, l3res,
                  l3css && l3.shown ? 1 : 0, l3css ? l3.kind : -1, l3css ? l3.state : 0,
                  l3css && l3.age != ~0u ? (int)std::min<uint32_t>(l3.age, 9999u) : -1, l3.x0, l3.y0, l3.x1, l3.y1,
-                 l3css ? l3.view_kind : -1);
+                 l3css ? l3.view_kind : -1, (unsigned)snap.live3d_draw_us, l3rt, l3gpu, l3tok,
+                 l3css ? l3.view_seq : -1, l3css ? l3.anim : -1, l3rtd);
     std::fputs(line, stderr);
     std::fflush(stderr);
   }

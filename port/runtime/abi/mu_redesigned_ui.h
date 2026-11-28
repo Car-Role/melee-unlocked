@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
-#define MU_RUI_SNAPSHOT_VERSION 5u
+#define MU_RUI_SNAPSHOT_VERSION 6u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
 #define MU_RUI_FLAG_ENABLED  0x00000001u /* master switch */
@@ -36,6 +36,11 @@ extern "C" {
  * Friends room, the Slippi online select or a replay). Not part of MU_RUI_FLAG_ALL. */
 #define MU_RUI_FLAG_LIVE3D        0x00000080u
 #define MU_RUI_FLAG_LIVE3D_STILL  0x00000100u /* Motion Reduced or Off: hold the idle pose's first frame */
+/* Bit (MU_RUI_FLAG_LIVE3D_REDRAW0 << slot): the host has no current picture of that door's still model
+ * (its texture was recreated or lost, or the last copy never landed), so the game draws it once more.
+ * A still model is otherwise drawn once (live-3d.md 3.1 C). Display only, like every flag. */
+#define MU_RUI_FLAG_LIVE3D_REDRAW0 0x00000200u
+#define MU_RUI_FLAG_LIVE3D_REDRAW_ALL 0x00001E00u
 
 /* MuRuiCssLive.live_state */
 #define MU_RUI_LIVE_NONE    0u
@@ -496,7 +501,7 @@ typedef struct MuRuiCssLive {
 
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (5) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (6) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -634,6 +639,10 @@ typedef struct MuRedesignedUiSnapshot {
     /* v5 (live-3d round 1): the live fighter in each select door, appended so earlier offsets hold. */
     MuRuiCssLive css_live[4];
     uint32_t live3d_sim_us;       /* the module's time on the simulation thread this frame (budget line) */
+
+    /* v6 (live-3d L-B step 0): the camera callback's time on the simulation thread this frame, the
+     * model's draws and the host's decode of their commands (budget line l3draw; 0 when nothing drew). */
+    uint32_t live3d_draw_us;
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus
