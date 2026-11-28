@@ -169,6 +169,7 @@ static struct {
     int fail;
     int framing_set;
     float framing[3];      /* MELEE_TEST_LIVE3D_FRAME=look_y,distance,yaw_degrees (tests: tuning) */
+    int heaphash_on;       /* MELEE_TEST_LIVE3D_HEAPHASH=1 (-1: not read yet) */
     unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0: off) */
     int on;                /* allowed this visit (flags and session, decided at entry) */
     int stopped;           /* a session started mid-visit: nothing more is loaded, freed or drawn */
@@ -179,7 +180,7 @@ static struct {
     HSD_LObj* lights;      /* ambient -> key -> rim */
     L3Slot slot[L3_SLOTS];
     __attribute__((aligned(32))) u8 copy_key[2][32];   /* EFB copy destinations: keys only, never written */
-} l3;
+} l3 = { .heaphash_on = -1 };
 
 MU_EXCLUSIONS(live3d, { &l3, sizeof(l3) })
 
@@ -804,14 +805,13 @@ static unsigned long long l3_fnv(const u8* p, u32 n, unsigned long long h)
 
 void mu_live3d_match_probe(int match_frame)
 {
-    static int on = -1;
     unsigned long long h[3];
     int k;
-    if (on < 0) {
+    if (l3.heaphash_on < 0) {
         const char* v = mu_test_getenv("MELEE_TEST_LIVE3D_HEAPHASH");
-        on = v != NULL && v[0] == '1';
+        l3.heaphash_on = v != NULL && v[0] == '1';
     }
-    if (!on || match_frame != 0) return;
+    if (!l3.heaphash_on || match_frame != 0) return;
     for (k = 0; k < 3; k++) {
         uintptr_t start = 0;
         u32 size = 0;
