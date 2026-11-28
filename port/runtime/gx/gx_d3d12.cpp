@@ -84,9 +84,9 @@ static_assert(MU_RTX_PASS_PARTICLES == 1, "remix_effect_draw (gx_core.h) tests t
 #include "sim_work.h"
 #include "window.h"   // fullscreen toggling lives on the window, not the settings panel
 #include "gecko_data.h"
+#include "live_view.h"   // header-only; the views themselves need the overlay (GX_PC_SETTINGS)
 #ifdef GX_PC_SETTINGS
 #include "pc_settings.h"
-#include "live_view.h"
 #include "arena_panel.h"
 #include "coming_soon_overlay.h"
 #include "lab_view.h"
