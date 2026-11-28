@@ -86,6 +86,7 @@ static_assert(MU_RTX_PASS_PARTICLES == 1, "remix_effect_draw (gx_core.h) tests t
 #include "gecko_data.h"
 #ifdef GX_PC_SETTINGS
 #include "pc_settings.h"
+#include "live_view.h"
 #include "arena_panel.h"
 #include "coming_soon_overlay.h"
 #include "lab_view.h"
@@ -458,6 +459,10 @@ class D3D12Backend : public Backend {
     return {"d3d12", pipeline_recipes_.size(), pipelines_loaded_.load(), pipelines_compiled_.load()};
   }
   ~D3D12Backend() override { if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: backend shutdown / gpu wait");
+    // The live fighter's views die with this renderer (and its overlay): a backend started after it
+    // must not inherit them or the claim that it resolves them.
+    gx::live_view::set_supported(false);
+    for (int i = 0; i < gx::live_view::kSlots; ++i) gx::live_view::set_texture(i, 0, 0, 0);
     fg_presenter_wait(); fg_presenter_stop();
     wait_gpu(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: gpu idle / settings destroy");
     user_shader::d3d12_release();   // the GPU is idle: the preset's resources can go before the device
@@ -799,6 +804,21 @@ class D3D12Backend : public Backend {
   D3D12_GPU_DESCRIPTOR_HANDLE bind_samplers(const DrawCall& dc);
   void execute_draw(const Frame& frame, const DrawCall& dc, const DrawMatrices* override_matrices);
   void execute_copy(const EfbCopy& copy);
+  // The live 3D fighter's door views (live_view.h, shim/mu_live3d.c; docs/redesigned-ui/live-3d.md
+  // 3.1 B): one texture per door slot at the size the overlay asks for, resolved from the copy the
+  // game tags with token 0xF9 (box-filtered colour, alpha from depth), never an EFB copy texture.
+  struct LiveSlot {
+    ComPtr<ID3D12Resource> tex;
+    uint32_t w = 0, h = 0;
+    uint64_t texture_id = 0;
+    const void* ui = nullptr;   // the overlay instance the id belongs to
+  };
+  LiveSlot live_[gx::live_view::kSlots];
+  ComPtr<ID3D12PipelineState> live_pso_;
+  bool live_logged_ = false;
+  bool live_supported() const;
+  void live_views_begin(const Frame& frame);
+  void live_view_resolve(const EfbCopy& copy);
   void present_efb(const EfbCopy& copy, const DxrScene* dxr_scene = nullptr);
   void clear_efb(const EfbCopy& copy);
   void capture_backbuffer();
@@ -1534,6 +1554,35 @@ void D3D12Backend::init() {
   pd.NumRenderTargets = 1; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.SampleDesc.Count = 1;
   check(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&blit_pso_)), "blit pso");
   blit_vs_blob_ = bvs; blit_ps_blob_ = bps;
+  {
+    // The live 3D fighter's resolve (live_view_resolve): the tagged corner of the EFB box-filtered
+    // down to the door's pixels, straight (not premultiplied) colour, alpha from depth: anything drawn
+    // there differs from the clear depth the game's own copy set before it drew.
+    const char* lv =
+        "Texture2D<float4> efb : register(t0);\n"
+        "Texture2D<float> efb_depth : register(t3);\n"
+        "cbuffer Live : register(b0) { float4 src; float4 dst; };\n"   // src: x0 y0 w h (EFB pixels); dst: w h bg_depth taps
+        "float4 VS(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
+        "float4 PS(float4 pos : SV_Position) : SV_Target {\n"
+        "  float2 cell = src.zw / dst.xy; int n = (int)dst.w; float3 acc = 0; float cov = 0;\n"
+        "  for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {\n"
+        "    float2 sp = src.xy + (floor(pos.xy) + (float2(i, j) + 0.5) / n) * cell;\n"
+        "    int3 ip = int3(min(sp, src.xy + src.zw - 1), 0);\n"
+        "    float a = abs(efb_depth.Load(ip) - dst.z) > 1e-7 ? 1.0 : 0.0;\n"
+        "    acc += efb.Load(ip).rgb * a; cov += a;\n"
+        "  }\n"
+        "  return float4(cov > 0 ? acc / cov : 0, cov / (n * n));\n"
+        "}\n";
+    ComPtr<ID3DBlob> lvs, lps, lerr;
+    if (SUCCEEDED(D3DCompile(lv, strlen(lv), nullptr, nullptr, nullptr, "VS", "vs_5_0", 0, 0, &lvs, &lerr)) &&
+        SUCCEEDED(D3DCompile(lv, strlen(lv), nullptr, nullptr, nullptr, "PS", "ps_5_0", 0, 0, &lps, &lerr))) {
+      D3D12_GRAPHICS_PIPELINE_STATE_DESC ld = pd;
+      ld.VS = {lvs->GetBufferPointer(), lvs->GetBufferSize()};
+      ld.PS = {lps->GetBufferPointer(), lps->GetBufferSize()};
+      ld.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+      if (FAILED(device_->CreateGraphicsPipelineState(&ld, IID_PPV_ARGS(&live_pso_)))) host::log("d3d12: live view pipeline failed");
+    } else host::log("d3d12: live view shader failed: %s", lerr ? (const char*)lerr->GetBufferPointer() : "?");
+  }
   {
     // Frame generation's UI layer.
     ComPtr<ID3DBlob> ups, uerr;
@@ -4632,8 +4681,132 @@ void D3D12Backend::clear_efb(const EfbCopy& c) {
   list_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f - (float)c.clear_z / 16777215.0f, 0, 1, &r);
 }
 
+bool D3D12Backend::live_supported() const {
+#ifdef GX_PC_SETTINGS
+  // live-3d.md 7.3: not under the render modes that keep per-present history or treat copies
+  // specially, nor in Low spec, until each is proven.
+#ifdef GX_DLSS5
+  if (opts_.dlss5) return false;
+#endif
+  return live_pso_ && settings_ui_ && !opts_.path_tracing && !rtx_wanted() && !remix_layer_ && !remix_mode_ &&
+         opts_.frame_generation_mode == 0 && fg_applied_ <= 0 && !opts_.low_spec;
+#else
+  return false;
+#endif
+}
+
+void D3D12Backend::live_views_begin(const Frame& frame) {
+  const bool on = live_supported();
+  gx::live_view::set_supported(on);
+  gx::live_view::begin_frame();
+#ifdef GX_PC_SETTINGS
+  for (int i = 0; i < gx::live_view::kSlots; ++i) {
+    LiveSlot& s = live_[i];
+    int want_w = 0, want_h = 0;
+    gx::live_view::requested_size(i, &want_w, &want_h);
+    if (!on || want_w <= 0 || want_h <= 0) {
+      if (s.tex) { frame_garbage_[slot_].push_back(s.tex); s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0); }
+      continue;
+    }
+    want_w = std::min(want_w, 2048); want_h = std::min(want_h, 2048);
+    const bool new_ui = s.ui != settings_ui_.get();
+    if (!s.tex || s.w != (uint32_t)want_w || s.h != (uint32_t)want_h) {
+      // The overlay's heap slot for this view is rewritten below: frames still in flight may draw the
+      // old view, so they finish first. Only when the door's size changes (a window resize).
+      if (s.tex) { wait_gpu(); frame_garbage_[slot_].push_back(s.tex); s.tex.Reset(); }
+      D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+      D3D12_RESOURCE_DESC rd{};
+      rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = (UINT64)want_w; rd.Height = (UINT)want_h;
+      rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
+      rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+      if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                  nullptr, IID_PPV_ARGS(&s.tex)))) {
+        // live-3d.md 7.5: no room in video memory is a quiet fallback to the portrait.
+        s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0);
+        continue;
+      }
+      s.w = (uint32_t)want_w; s.h = (uint32_t)want_h;
+      s.ui = nullptr;
+    }
+    if (new_ui || !s.ui) {
+      s.texture_id = settings_ui_->external_texture(i, s.tex.Get());
+      s.ui = settings_ui_.get();
+      gx::live_view::set_texture(i, s.texture_id, (int)s.w, (int)s.h);
+    }
+  }
+  // This frame's tagged copies resolve before the overlay draws (later on this command list), so the
+  // overlay may show them now. A slot with no copy this frame ages.
+  if (on) {
+    for (const EfbCopy& c : frame.copies) {
+      if (c.live_slot < 0 || c.live_slot >= gx::live_view::kSlots || (c.live_flags & 1) || !live_[c.live_slot].tex) continue;
+      gx::live_view::note_resolve(c.live_slot, c.live_kind, c.live_costume, c.live_seq);
+    }
+  }
+#else
+  (void)frame;
+#endif
+}
+
+void D3D12Backend::live_view_resolve(const EfbCopy& c) {
+  LiveSlot& s = live_[c.live_slot];
+  if (!s.tex || !live_pso_ || !live_supported()) return;
+  const auto t0 = std::chrono::steady_clock::now();
+  D3D12_RESOURCE_BARRIER b[3]{};
+  for (auto& x : b) x.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  b[0].Transition = {efb_color_.Get(), 0, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+  b[1].Transition = {efb_depth_.Get(), 0, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+  b[2].Transition = {s.tex.Get(), 0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET};
+  list_->ResourceBarrier(3, b);
+  const uint32_t slot = reserve_srvs(4);
+  D3D12_CPU_DESCRIPTOR_HANDLE cpu = srv_heap_->GetCPUDescriptorHandleForHeapStart(); cpu.ptr += slot * srv_size_;
+  D3D12_SHADER_RESOURCE_VIEW_DESC depth_view{};
+  depth_view.Format = DXGI_FORMAT_R32_FLOAT; depth_view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+  depth_view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; depth_view.Texture2D.MipLevels = 1;
+  for (int k = 0; k < 4; ++k) {
+    D3D12_CPU_DESCRIPTOR_HANDLE hk = cpu; hk.ptr += k * srv_size_;
+    if (k == 3) device_->CreateShaderResourceView(efb_depth_.Get(), &depth_view, hk);
+    else device_->CreateShaderResourceView(efb_color_.Get(), nullptr, hk);
+  }
+  D3D12_GPU_DESCRIPTOR_HANDLE gpu = srv_heap_->GetGPUDescriptorHandleForHeapStart(); gpu.ptr += slot * srv_size_;
+  D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_heap_->GetCPUDescriptorHandleForHeapStart(); rtv.ptr += 4 * rtv_size_;  // transient slot
+  device_->CreateRenderTargetView(s.tex.Get(), nullptr, rtv);
+  list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+  D3D12_VIEWPORT vp{0, 0, (float)s.w, (float)s.h, 0, 1};
+  D3D12_RECT sc{0, 0, (LONG)s.w, (LONG)s.h};
+  list_->RSSetViewports(1, &vp);
+  list_->RSSetScissorRects(1, &sc);
+  list_->SetPipelineState(live_pso_.Get());
+  list_->SetGraphicsRootSignature(blit_root_.Get());
+  list_->SetGraphicsRootDescriptorTable(0, gpu);
+  const float sx = (float)scale_;
+  const float src_w = std::min((float)c.src_w * sx, (float)efb_w_ - (float)c.src_x * sx);
+  const float src_h = std::min((float)c.src_h * sx, (float)efb_h_ - (float)c.src_y * sx);
+  const float cell = std::max(src_w / (float)s.w, src_h / (float)s.h);
+  const int taps = std::clamp((int)std::ceil(cell), 1, 6);
+  const float k[8] = {(float)c.src_x * sx, (float)c.src_y * sx, src_w, src_h,
+                      (float)s.w, (float)s.h, 1.0f - (float)c.clear_z / 16777215.0f, (float)taps};
+  list_->SetGraphicsRoot32BitConstants(1, 8, k, 0);
+  list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  list_->DrawInstanced(3, 1, 0, 0);
+  for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
+  list_->ResourceBarrier(3, b);
+  bind_efb_targets();
+  if (!live_logged_) {
+    live_logged_ = true;
+    host::log("d3d12: live view %d resolved: EFB %.0fx%.0f at (%u,%u), x%d, into %ux%u, %d taps a side", (int)c.live_slot,
+              src_w, src_h, c.src_x * (unsigned)scale_, c.src_y * (unsigned)scale_, scale_, s.w, s.h, taps);
+  }
+  gx::live_view::note_resolve_time(c.live_slot, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+}
+
 void D3D12Backend::execute_copy(const EfbCopy& c) {
   resolve_efb();
+  // A live 3D fighter's copy (token 0xF9): never an EFB copy texture. Its clear runs after this, as
+  // every copy's does; a clear-only one has nothing else to do.
+  if (c.live_slot >= 0) {
+    if (!(c.live_flags & 1)) live_view_resolve(c);
+    return;
+  }
   // EFB -> texture at guest address: keep a GPU copy and register it for texture lookups.
   // Like Dolphin with "scaled EFB copies": the copy keeps the internal resolution (native size x scale_).
   // A half-scale copy (GX_TRUE mipmap flag on GXCopyTex) is a filtered 2:1 downscale, drawn with the
@@ -5721,6 +5894,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   if (settings_ui_ && settings_textures_dirty()) { wait_gpu(); textures_.clear(); texture_sets_.clear(); }
   if (settings_ui_) { settings_set_game_aspect(output_aspect()); settings_set_hud_snapshot(frame); }
   arena_panel::set_under_hand(settings_ui_ && frame.under_hand_command >= 0, 640.0f * (float)scale_);   // drawn in the command loop
+  live_views_begin(frame);   // before the overlay is built: it decides from these views
   Stopwatch ui_sw;
   if (settings_ui_ && settings_ui_->begin(opts_)) {
     apply_fullscreen_mode();

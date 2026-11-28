@@ -2565,6 +2565,9 @@ class VulkanBackend final : public Backend {
 
   void copy(const EfbCopy& c) {
     if (!c.src_w || !c.src_h) return;
+    // The live 3D fighter's copy (token 0xF9) has no live view on this backend yet (live-3d.md phase
+    // L-B): it only clears, and the door keeps its portrait.
+    if (c.live_slot >= 0) return;
     const uint32_t w = std::max(1u, c.src_w / (c.half_scale ? 2 : 1)) * scale_, h = std::max(1u, c.src_h / (c.half_scale ? 2 : 1)) * scale_;
     Image& e = copies_[c.dest_addr & 0x3FFFFFFFu];
     if (!e.image || e.width != w || e.height != h) {

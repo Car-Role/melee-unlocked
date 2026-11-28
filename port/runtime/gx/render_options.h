@@ -108,6 +108,9 @@ struct RenderOptions {
   bool redesigned_ui_pause = true;
   bool redesigned_ui_menus = true;
   bool redesigned_ui_select = true;
+  // The live 3D fighter in the select's doors (docs/redesigned-ui/live-3d.md), with the select on.
+  // Phase L-A: no panel row yet; the ini line redesigned_ui_live3d 0 turns it off.
+  bool redesigned_ui_live3d = true;
   int redesigned_ui_hud_layout = 0;   // 0: centre console (1v1), 1: classic columns
   int redesigned_ui_motion = 0;       // 0: full, 1: reduced, 2: off
   bool redesigned_ui_delta_chip = true;

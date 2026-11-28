@@ -1740,6 +1740,9 @@ void D3D11Backend::clear_efb(const EfbCopy& c) {
 
 // EFB -> texture at a guest address. Kept at the internal resolution, like Dolphin's scaled EFB copies.
 void D3D11Backend::execute_copy(const EfbCopy& c) {
+  // The live 3D fighter's copy (token 0xF9) has no live view on this backend yet (live-3d.md phase
+  // L-B): it only clears, and the door keeps its portrait.
+  if (c.live_slot >= 0) return;
   resolve_efb();
   unbind_shader_resources();   // the destination may still be bound as a texture from an earlier draw
   uint32_t w = c.src_w, h = c.src_h;

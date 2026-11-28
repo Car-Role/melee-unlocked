@@ -2447,6 +2447,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "redesigned_ui_pause") options.redesigned_ui_pause = value != "0";
       else if (key == "redesigned_ui_menus") options.redesigned_ui_menus = value != "0";
       else if (key == "redesigned_ui_select") options.redesigned_ui_select = value != "0";
+      else if (key == "redesigned_ui_live3d") options.redesigned_ui_live3d = value != "0";
       else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 1);
       else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
       else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
@@ -3942,6 +3943,9 @@ struct PcSettingsUI::Impl {
   uint8_t* card_mapped = nullptr;
   uint32_t card_next = 0;
   bool card_failed = false;
+  // Views of textures the backend owns (the live 3D fighter's door views, live_view.h): one heap slot
+  // per key, kept for the overlay's life and rewritten when the backend's texture changes.
+  std::array<int, 8> external{-1, -1, -1, -1, -1, -1, -1, -1};
 };
 
 void PcSettingsUI::set_hdr_paper_white(float nits) { g_settings_hdr_nits = nits; }
@@ -3989,6 +3993,21 @@ PcSettingsUI::PcSettingsUI(void* window, ID3D12Device* device, ID3D12CommandQueu
 PcSettingsUI::~PcSettingsUI() {
   ImGui_ImplDX12_Shutdown();
   settings_context_destroy();
+}
+
+uint64_t PcSettingsUI::external_texture(int key, ID3D12Resource* resource) {
+  auto& s = *impl_;
+  if (key < 0 || key >= (int)s.external.size() || !resource || !s.heap) return 0;
+  if (s.external[key] < 0) {
+    for (size_t slot = 0; slot < s.used.size(); ++slot) if (!s.used[slot]) { s.used[slot] = true; s.external[key] = (int)slot; break; }
+    if (s.external[key] < 0) return 0;
+  }
+  D3D12_CPU_DESCRIPTOR_HANDLE cpu = s.heap->GetCPUDescriptorHandleForHeapStart();
+  D3D12_GPU_DESCRIPTOR_HANDLE gpu = s.heap->GetGPUDescriptorHandleForHeapStart();
+  cpu.ptr += (SIZE_T)s.external[key] * s.stride;
+  gpu.ptr += (UINT64)s.external[key] * s.stride;
+  s.device->CreateShaderResourceView(resource, nullptr, cpu);
+  return (uint64_t)gpu.ptr;
 }
 
 bool PcSettingsUI::begin(RenderOptions& options) {
@@ -5395,6 +5414,7 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nredesigned_ui_pause " << (options.redesigned_ui_pause ? 1 : 0)
        << "\nredesigned_ui_menus " << (options.redesigned_ui_menus ? 1 : 0)
        << "\nredesigned_ui_select " << (options.redesigned_ui_select ? 1 : 0)
+       << "\nredesigned_ui_live3d " << (options.redesigned_ui_live3d ? 1 : 0)
        << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
        << "\nredesigned_ui_motion " << options.redesigned_ui_motion
        << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
@@ -13491,6 +13511,10 @@ void PcSettingsUI::draw(ID3D12GraphicsCommandList* list) {
   // A panel rebuilt this frame (HDR switched on or off) has not run a frame yet: nothing to draw.
   ImDrawData* data = ImGui::GetCurrentContext() ? ImGui::GetDrawData() : nullptr;
   if (!data) return;
+  // Tests (MELEE_TEST_CAPTURE_GAME_ONLY=1): the presented picture without anything of ours over it,
+  // so a capture shows what the game itself drew (live-3d.md phase L-A criterion 9).
+  static const bool game_only = [] { const char* v = std::getenv("MELEE_TEST_CAPTURE_GAME_ONLY"); return v && *v == '1'; }();
+  if (game_only) return;
   ID3D12DescriptorHeap* heap = impl_->heap.Get(); list->SetDescriptorHeaps(1, &heap);
   ImGui_ImplDX12_RenderDrawData(data, list);
 }

@@ -232,6 +232,10 @@ bool g_native_owner_source = false;
 uint8_t g_native_owner = 0xFF;
 uint8_t g_native_stage_map = 0xFF;
 bool g_native_skinned = false;   // token 0xF2: the current native PObj is an envelope draw
+// Token 0xF9 (shim/mu_live3d.c): the next EFB copy is a live 3D fighter's (slot, flags, kind,
+// costume, sequence). Applied to that copy and cleared.
+struct PendingLiveCopy { bool set = false; uint8_t slot = 0, flags = 0, kind = 0xFF, costume = 0, seq = 0; };
+PendingLiveCopy g_pending_live_copy;
 // Render semantics (tokens 0xF3-0xF6, rtx_semantics.h): the material, light set, camera and pass the
 // draws recorded now belong to. Indices into g_frame.rtx, so it is reset whenever a frame is handed on.
 RtxDecodeState g_rtx_state;
@@ -937,6 +941,14 @@ void bp_write(uint32_t value) {
       c.clear_z = g_bp.reg[BP_CLEAR_Z] & 0xFFFFFF;
       uint32_t yscale = g_bp.reg[BP_COPYYSCALE];
       c.y_scale = bits(masked, 10, 1) ? 256.0f / (float)yscale : (float)yscale / 256.0f;
+      if (g_pending_live_copy.set && !c.to_xfb && g_pending_live_copy.slot < 4) {
+        c.live_slot = (int8_t)g_pending_live_copy.slot;
+        c.live_flags = g_pending_live_copy.flags;
+        c.live_kind = g_pending_live_copy.kind;
+        c.live_costume = g_pending_live_copy.costume;
+        c.live_seq = g_pending_live_copy.seq;
+      }
+      g_pending_live_copy.set = false;
       g_frame.copies.push_back(c);
       g_frame.commands.push_back({FrameCommand::Copy, (uint32_t)g_frame.copies.size() - 1});
       ++g_efb_copies;
@@ -1173,6 +1185,19 @@ static size_t parse_command_inner(const uint8_t* d, size_t len) {
   if (op == 0xF8) {
     if (g_frame.under_hand_command < 0) g_frame.under_hand_command = (int32_t)g_frame.commands.size();
     return 1;
+  }
+  // Private token from the native select's live 3D fighter (shim/mu_live3d.c): the next EFB copy
+  // belongs to door slot d[1] (d[2] bit 0: it only clears), showing external kind d[3], costume d[4],
+  // change sequence d[5].
+  if (op == 0xF9) {
+    if (len < 6) return incomplete(6);
+    g_pending_live_copy.set = true;
+    g_pending_live_copy.slot = d[1];
+    g_pending_live_copy.flags = d[2];
+    g_pending_live_copy.kind = d[3];
+    g_pending_live_copy.costume = d[4];
+    g_pending_live_copy.seq = d[5];
+    return 6;
   }
   // Private token from native HSD_PObjDisp while owners are tracked: the PObj is an envelope draw.
   if (op == 0xF2) {
