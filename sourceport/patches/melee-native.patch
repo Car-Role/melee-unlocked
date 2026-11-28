@@ -179637,7 +179637,7 @@ index cfd3e0527..e6707a8ed 100644
 -#pragma pop
 -#endif
 diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
-index d580c0aa4..70efda38a 100644
+index d580c0aa4..21c145922 100644
 --- a/src/melee/mn/mncharsel.c
 +++ b/src/melee/mn/mncharsel.c
 @@ -1,4 +1,14 @@
@@ -183087,7 +183087,7 @@ index d580c0aa4..70efda38a 100644
      int num_slots;
      u8 slot_type;
      struct GameCache* cache;
-@@ -5359,7 +7066,38 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5359,6 +7066,36 @@ void mnCharSel_Scene_OnFrame(void)
  
      PAD_STACK(8);
  
@@ -183096,20 +183096,10 @@ index d580c0aa4..70efda38a 100644
 +    mu_doubles_css_frame();
 +#endif
 +    if (mu_friends_css_frames < 2) ++mu_friends_css_frames;
-+    /* A room arrival locks before input/START can decide a scene change. */
-+    if (mu_css_join_locked()) { mnCharSel_804D6CF6 = 0; return; }
-+#if MU_SQUAD
-+    /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
-+    mnCharSel_SquadFrame();
-+#endif
-+    mu_te_css_frame();
-+    mu_skin_css_frame();
-+#endif
-     mnCharSel_804D6CEC += 1;
-+#ifdef MU_NATIVE
 +    {
 +        /* Display only: the doors as the preload cache below reads them (a placed coin on a
-+         * fighter), for the live fighter in the door. Reads game state, writes none. */
++         * fighter), for the live fighter in the door. Reads game state, writes none. Called before the
++         * join lock's return so the module sees the lock itself and stops (live-3d.md 5.10). */
 +        int live_locked[4], live_kind[4], live_costume[4];
 +        for (i = 0; i < 4; i++) {
 +            slot_type = mnCharSel_804D6CB0->vs.start.players[i].slot_type;
@@ -183122,11 +183112,19 @@ index d580c0aa4..70efda38a 100644
 +        }
 +        mu_live3d_css_frame(mnCharSel_804D6CF6 <= 1, live_locked, live_kind, live_costume);
 +    }
++    /* A room arrival locks before input/START can decide a scene change. */
++    if (mu_css_join_locked()) { mnCharSel_804D6CF6 = 0; return; }
++#if MU_SQUAD
++    /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
++    mnCharSel_SquadFrame();
 +#endif
++    mu_te_css_frame();
++    mu_skin_css_frame();
++#endif
+     mnCharSel_804D6CEC += 1;
      if (mnCharSel_804D6CF6 <= 1) {
          cache = &lbDvd_GetPreloadCacheScene()->game_cache;
-         if (mnCharSel_804D6CF5 == 1) {
-@@ -5415,9 +7153,45 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5415,9 +7152,45 @@ void mnCharSel_Scene_OnFrame(void)
                  }
              }
          }
@@ -183173,7 +183171,7 @@ index d580c0aa4..70efda38a 100644
          sfxBack();
          lb_800145F4();
          mn_8022F138(1, 8);
-@@ -5444,6 +7218,22 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5444,6 +7217,22 @@ void mnCharSel_Scene_OnFrame(void)
              if (mnCharSel_804D6CF5 == 4) {
                  lbAudioAx_8002411C(0x147);
              }
@@ -183196,7 +183194,7 @@ index d580c0aa4..70efda38a 100644
              sfxForward();
          }
          break;
-@@ -5466,16 +7256,41 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5466,16 +7255,41 @@ void mnCharSel_Scene_OnFrame(void)
          sfxForward();
          break;
      }
@@ -183238,7 +183236,7 @@ index d580c0aa4..70efda38a 100644
      if (mnCharSel_804D6CD0 != NULL) {
          lbArchive_80016EFC(mnCharSel_804D6CD0);
          mnCharSel_804D6CD0 = NULL;
-@@ -5526,3 +7341,35 @@ void mnCharSel_Scene_OnExit(void* unused)
+@@ -5526,3 +7340,35 @@ void mnCharSel_Scene_OnExit(void* unused)
      lbAudioAx_8002702C(4, tmp);
      lbAudioAx_80027168();
  }

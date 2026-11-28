@@ -60,6 +60,7 @@ int mu_online_resim_active(void);
 int mu_replay_on(void);
 unsigned int mu_rui_flags(void);
 int mu_rui_css_active(void);
+int mu_rui_session_vanilla(void);   /* shim/mu_redesigned_ui.c: console session, join, resimulation */
 /* shim/mu_live3d_abi.c: the disc, read straight into the caller's buffer (no DVD queue, no event). */
 int mu_live3d_abi_file(const char* path, unsigned int* start, unsigned int* length);
 int mu_live3d_abi_read(unsigned int start, unsigned int length, void* dst);
@@ -168,6 +169,7 @@ static struct {
     int fail;
     int framing_set;
     float framing[3];      /* MELEE_TEST_LIVE3D_FRAME=look_y,distance,yaw_degrees (tests: tuning) */
+    unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0: off) */
     int on;                /* allowed this visit (flags and session, decided at entry) */
     int stopped;           /* a session started mid-visit: nothing more is loaded, freed or drawn */
     unsigned int frames;
@@ -225,20 +227,49 @@ static void l3_read_env(void)
         }
         l3.framing_set = n == 3;
     }
+    v = mu_test_getenv("MELEE_TEST_LIVE3D_SESSION_AT");
+    l3.test_session_at = 0;
+    if (v != NULL) {
+        for (; *v >= '0' && *v <= '9'; ++v) l3.test_session_at = l3.test_session_at * 10u + (unsigned) (*v - '0');
+    }
+}
+
+/* Tests (MELEE_TEST_LIVE3D_SESSION_AT=N): from the select's frame N the select acts as if a console
+ * session had begun (shim/mu_redesigned_ui.c mu_rui_session_vanilla). */
+int mu_live3d_test_session(void)
+{
+    return l3.test_session_at != 0 && l3.frames >= l3.test_session_at;
 }
 
 /* The session rules (live-3d.md 5.8): offline VS select only. Console sessions (menus in lockstep,
- * a join pending), Friends rooms, the Slippi online select and replays: never. */
+ * a join pending or locked), Friends rooms, the Slippi online select, resimulation and replays: never. */
 static int l3_session_ok(void)
 {
-    return gm_GetCurrentGameMode() == GM_VS && !mu_console_active() && !mu_lobby_css() &&
-           !mu_slippi_css_online() && !mu_online_active() && !mu_online_resim_active() && !mu_replay_on();
+    return gm_GetCurrentGameMode() == GM_VS && !mu_console_active() && !mu_rui_session_vanilla() &&
+           !mu_lobby_css() && !mu_slippi_css_online() && !mu_online_active() && !mu_online_resim_active() &&
+           !mu_replay_on();
 }
 
 static int l3_flags_ok(void)
 {
     const unsigned int f = mu_rui_flags();
     return (f & MU_RUI_FLAG_LIVE3D) != 0 && mu_rui_css_active();
+}
+
+static void l3_log(const char* fmt, ...);
+
+/* The one guard both entry points use (live-3d.md 5.10): the visit's decision at entry, the session
+ * rules and the flags now. Once it fails the module stops for the rest of the visit: nothing more is
+ * loaded, freed or drawn. */
+static int l3_may_run(const char* where)
+{
+    int i;
+    if (!l3.on || l3.stopped) return 0;
+    if (l3_session_ok() && l3_flags_ok()) return 1;
+    l3.stopped = 1;
+    for (i = 0; i < L3_SLOTS; i++) l3.slot[i].state = MU_RUI_LIVE_NONE;
+    l3_log("stopped in %s (session or setting) at select frame %u", where, l3.frames);
+    return 0;
 }
 
 /* ---- heap 0 blocks ---- */
@@ -632,16 +663,9 @@ static void l3_css_frame(int running, const int locked[4], const int kinds[4], c
                  kinds[1], kinds[2], kinds[3], costumes[0], costumes[1], costumes[2], costumes[3],
                  (unsigned) s->state);
     }
-    if (!l3.on || l3.stopped) {
-        l3.frame_us = 0;
-        return;
-    }
     /* A session or a setting change mid-visit: stop where we are. Heap 0 is the scene's; the next
      * scene change takes it back. Nothing is freed here, so no seat ever sees a free the other did not. */
-    if (!l3_session_ok() || !l3_flags_ok()) {
-        l3.stopped = 1;
-        s->state = MU_RUI_LIVE_NONE;
-        l3_log("stopped (session or setting)");
+    if (!l3_may_run("the select's frame")) {
         l3.frame_us = 0;
         return;
     }
@@ -726,8 +750,8 @@ void mu_live3d_css_render(void)
     L3Slot* s = &l3.slot[0];
     u32 seed;
     int pass;
-    if (!l3.on || l3.stopped || s->state != MU_RUI_LIVE_READY || s->root == NULL || l3.cobj == NULL ||
-        mu_online_resim_active() || l3.fail == L3_FAIL_LATE) {
+    if (!l3_may_run("the select's camera") || s->state != MU_RUI_LIVE_READY || s->root == NULL || l3.cobj == NULL ||
+        l3.fail == L3_FAIL_LATE) {
         return;
     }
     seed = *HSD_RandSeedPtr;

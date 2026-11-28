@@ -103,6 +103,7 @@ typedef struct MuRuiState {
     MuRuiCssPort css_ports[4];
     int css_bounds_saved;
     int css_bounds_applied;
+    int bounds_log;   /* MELEE_TEST_RUI_BOUNDS_LOG=1 (tests; -1 not read yet) */
     MuRuiSavedBounds css_vanilla_bounds[MU_RUI_CSS_SLOTS];
     /* SSS */
     uint32_t sss_frame;
@@ -130,7 +131,7 @@ typedef struct MuRuiState {
     uint8_t pause_cursor;
 } MuRuiState;
 
-static MuRuiState g_rui;
+static MuRuiState g_rui = { .bounds_log = -1 };
 
 MU_EXCLUSIONS(redesigned_ui, { &g_rui, sizeof(g_rui) })
 
@@ -233,10 +234,30 @@ int mu_rui_menus_active(void)
     return rui_is_supported_menu((int) mn_804A04F0.cur_menu);
 }
 
+/* Lockstep menus (docs/redesigned-ui/DIRECTION.md decision 14; reviews/live3d-LA.md X1): the select
+ * screens' cursor thresholds, roster test and hit boxes follow mu_rui_css_active() and
+ * mu_rui_sss_active(), which is simulation, while the flags are each seat's own display setting. So in
+ * a console session, with a join pending or locked (a join boot included), and during a rollback
+ * resimulation, both seats run the vanilla screens, whole: both functions return 0.
+ * MELEE_TEST_LIVE3D_SESSION_AT=N (tests) makes the select act as if a session began on its frame N
+ * (shim/mu_live3d.c counts the frames). */
+int mu_console_active(void);
+int mu_css_origin_host(int operation);
+int mu_live3d_test_session(void);   /* shim/mu_live3d.c */
+
+int mu_rui_session_vanilla(void)
+{
+    return mu_console_active() || mu_css_join_locked() || mu_css_origin_host(32) || mu_online_resim_active() ||
+           mu_live3d_test_session();
+}
+
 int mu_rui_css_active(void)
 {
     uint32_t f = rui_flags_raw();
     if ((f & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_CSS)) != (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_CSS)) {
+        return 0;
+    }
+    if (mu_rui_session_vanilla()) {
         return 0;
     }
     if (g_rui.css_is_mex || g_rui.css_fallback) {
@@ -261,7 +282,7 @@ int mu_rui_sss_active(void)
     if ((f & (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_SSS)) != (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_SSS)) {
         return 0;
     }
-    if (g_rui.sss_is_mex) {
+    if (g_rui.sss_is_mex || mu_rui_session_vanilla()) {
         return 0;
     }
     return 1;
@@ -511,6 +532,28 @@ float mu_rui_css_nameplate_hand_y(void)
     return mu_rui_css_ny_to_world(mid_ny) - MU_RUI_CSS_HAND_TO_TIP_Y;
 }
 
+const char* mu_test_getenv(const char* name);
+
+/* Tests (MELEE_TEST_RUI_BOUNDS_LOG=1): one line whenever the select's hit boxes change, with a hash of
+ * all 26, so a run can show they are the vanilla table while a session is active (review X1). */
+static void rui_bounds_log(const char* what, const CSSIcon* icons)
+{
+    unsigned int h = 2166136261u;
+    int i;
+    if (g_rui.bounds_log < 0) {
+        const char* v = mu_test_getenv("MELEE_TEST_RUI_BOUNDS_LOG");
+        g_rui.bounds_log = v != NULL && v[0] == '1';
+    }
+    if (!g_rui.bounds_log) return;
+    for (i = 0; i < MU_RUI_CSS_SLOTS; ++i) {
+        const float v[4] = { icons[i].bound_l, icons[i].bound_r, icons[i].bound_u, icons[i].bound_d };
+        const unsigned char* b = (const unsigned char*) v;
+        unsigned int k;
+        for (k = 0; k < sizeof v; ++k) h = (h ^ b[k]) * 16777619u;
+    }
+    OSReport("rui: css bounds %s hash=%08X\n", what, h);
+}
+
 /* Syncs Melee's 26-entry CSSIcon hit boxes between vanilla 3x9 and Redesigned 2x13 so analog
  * stick selection lands directly on each visual portrait tile (including Slot 25 Random) without
  * breaking vanilla CSS when the player switches the option off. Local menu UI only. */
@@ -530,6 +573,7 @@ void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex)
             g_rui.css_vanilla_bounds[i].bound_d = icons[i].bound_d;
         }
         g_rui.css_bounds_saved = 1;
+        rui_bounds_log("vanilla-saved", icons);
     }
 
     if (want && !g_rui.css_bounds_applied) {
@@ -546,6 +590,7 @@ void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex)
             icons[icon_idx].bound_d = MU_RUI_CSS_GRID_TOP - (float) (row + 1) * row_h;
         }
         g_rui.css_bounds_applied = 1;
+        rui_bounds_log("redesigned", icons);
     } else if (!want && g_rui.css_bounds_applied) {
         for (i = 0; i < MU_RUI_CSS_SLOTS; ++i) {
             icons[i].bound_l = g_rui.css_vanilla_bounds[i].bound_l;
@@ -554,6 +599,7 @@ void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex)
             icons[i].bound_d = g_rui.css_vanilla_bounds[i].bound_d;
         }
         g_rui.css_bounds_applied = 0;
+        rui_bounds_log("vanilla", icons);
     }
 }
 
@@ -1151,6 +1197,11 @@ void mu_rui_publish_frame(void)
         }
 
         snap.vanilla_suppressed = (uint8_t) (mu_rui_css_active() ? 1 : 0);
+        /* Whole screens (DIRECTION principle 8): when the game runs the vanilla select (MEX, the lobby,
+         * Squad Strike, the ranked animation, a console session), the overlay draws none of its own. */
+        if (!snap.vanilla_suppressed) {
+            snap.active_flags &= ~(uint32_t) (MU_RUI_FLAG_CSS | MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL);
+        }
     } else if ((scene_kind == GS_SSS && g_rui.sss_frame != 0) || g_rui.sss_frame == g_rui.frame_counter) {
         snap.screen = MU_RUI_SCREEN_SSS;
         snap.sss_active = 1;
@@ -1170,6 +1221,7 @@ void mu_rui_publish_frame(void)
         snap.sss_cursor_x = g_rui.sss_cursor_x;
         snap.sss_cursor_y = g_rui.sss_cursor_y;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_sss_active() ? 1 : 0);
+        if (!snap.vanilla_suppressed) snap.active_flags &= ~(uint32_t) MU_RUI_FLAG_SSS;
     } else if (major == GM_TITLE || g_rui.title_frame != 0) {
         snap.screen = MU_RUI_SCREEN_TITLE;
         snap.title_ready = g_rui.title_frame != 0 ? g_rui.title_ready : 1;
