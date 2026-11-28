@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
-#define MU_RUI_SNAPSHOT_VERSION 4u
+#define MU_RUI_SNAPSHOT_VERSION 5u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
 #define MU_RUI_FLAG_ENABLED  0x00000001u /* master switch */
@@ -30,6 +30,18 @@ extern "C" {
 #define MU_RUI_FLAG_ALL      (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE | \
                               MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS | MU_RUI_FLAG_CSS |   \
                               MU_RUI_FLAG_SSS)
+/* Live 3D fighter in the select's doors (docs/redesigned-ui/live-3d.md). Set only with the select on,
+ * on a renderer that resolves the tagged copy, outside Clean Replays and the test switch
+ * MELEE_TEST_RUI_NO_LIVE3D; the game adds its own session rules (never in a console session, a
+ * Friends room, the Slippi online select or a replay). Not part of MU_RUI_FLAG_ALL. */
+#define MU_RUI_FLAG_LIVE3D        0x00000080u
+#define MU_RUI_FLAG_LIVE3D_STILL  0x00000100u /* Motion Reduced or Off: hold the idle pose's first frame */
+
+/* MuRuiCssLive.live_state */
+#define MU_RUI_LIVE_NONE    0u
+#define MU_RUI_LIVE_LOADING 1u
+#define MU_RUI_LIVE_READY   2u
+#define MU_RUI_LIVE_FAILED  3u /* the door keeps the portrait */
 
 /* User HUD preference bits published in MuRedesignedUiSnapshot.hud_pref_flags. */
 #define MU_RUI_HUD_PREF_HIDE_PERCENTS    0x00000001u
@@ -473,9 +485,18 @@ static inline float mu_rui_lens_keep_out_y(float y480, float dx_u)
     return y480;
 }
 
+/* What a door's live fighter shows (docs/redesigned-ui/live-3d.md 3.3). */
+typedef struct MuRuiCssLive {
+    uint8_t live_state;    /* MU_RUI_LIVE_* */
+    uint8_t live_kind;     /* external kind the slot shows, 0xFF none */
+    uint8_t live_costume;
+    uint8_t live_anim;     /* 0 holding the first frame, 1 playing */
+    uint32_t live_seq;     /* rises on every change */
+} MuRuiCssLive;
+
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (4) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (5) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -609,6 +630,10 @@ typedef struct MuRedesignedUiSnapshot {
     uint8_t match_pad_v4[2];
     char training_labels[8][16];  /* upper case (UTF-8), e.g. "SPEED" */
     char training_values[8][20];  /* upper case (UTF-8), e.g. "1/2"; empty for an action row */
+
+    /* v5 (live-3d round 1): the live fighter in each select door, appended so earlier offsets hold. */
+    MuRuiCssLive css_live[4];
+    uint32_t live3d_sim_us;       /* the module's time on the simulation thread this frame (budget line) */
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus

@@ -344,7 +344,7 @@ void run_clip_tests() {
 void run_abi_and_options_tests() {
   run_clip_tests();
   expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
-  expect(MU_RUI_SNAPSHOT_VERSION == 4u, "MU_RUI_SNAPSHOT_VERSION is 4 (review round 1 additions)");
+  expect(MU_RUI_SNAPSHOT_VERSION == 5u, "MU_RUI_SNAPSHOT_VERSION is 5 (live-3d round 1: css_live)");
   {
     // Review round 3, H26: the lens keep-out lines (ring outer edge = centre +- (27 x 2.25 + 9)u).
     auto ring_bottom_u = [](float y480) { return y480 * 2.25f + 27.0f * 2.25f + 9.0f; };
@@ -367,6 +367,12 @@ void run_abi_and_options_tests() {
   static_assert(offsetof(MuRedesignedUiSnapshot, match_winner_port) == offsetof(MuRedesignedUiSnapshot, match_frame) + 4,
                 "v3 winner fields follow match_frame");
   static_assert(sizeof(MuRedesignedUiSnapshot) % 4 == 0, "snapshot size stays 4-byte aligned");
+  static_assert(offsetof(MuRedesignedUiSnapshot, css_live) == offsetof(MuRedesignedUiSnapshot, training_values) +
+                    sizeof(((MuRedesignedUiSnapshot*)nullptr)->training_values),
+                "v5 css_live is appended after every v4 field");
+  static_assert(sizeof(MuRuiCssLive) == 8, "MuRuiCssLive is 8 bytes");
+  static_assert((MU_RUI_FLAG_ALL & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL)) == 0,
+                "the live fighter is not part of MU_RUI_FLAG_ALL");
   expect(MU_RUI_CSS_SLOTS == 26, "CSS has 26 slots (2x13)");
   expect(MU_RUI_SSS_PRIMARY_COUNT + MU_RUI_SSS_EXTRA_COUNT == 30, "SSS covers all 30 icons");
 

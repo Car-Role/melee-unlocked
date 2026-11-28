@@ -48,6 +48,8 @@ typedef s32 int32_t;
 
 unsigned int mu_rui_flags_abi(void);
 void mu_rui_snapshot_abi(const void* snapshot);
+void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us);   /* shim/mu_live3d.c */
+void mu_live3d_match_probe(int match_frame);                      /* shim/mu_live3d.c */
 unsigned int mu_hud_scales_abi(void);
 
 extern struct GameSceneInfo* gm_804D6720;
@@ -925,6 +927,7 @@ void mu_rui_publish_frame(void)
         snap.timer_seconds = gm_8016AEEC();
         snap.timer_centiseconds = gm_8016AF0C();
         snap.match_frame = vs != NULL ? vs->state.frame_count : 0;
+        mu_live3d_match_probe((int) snap.match_frame);   /* tests only: MELEE_TEST_LIVE3D_HEAPHASH */
         snap.match_winner_port = -1;
         snap.match_winner_team = -1;
 
@@ -1130,6 +1133,7 @@ void mu_rui_publish_frame(void)
         snap.online_mode = g_rui.css_online_mode;
         snap.css_unlocked_mask = g_rui.css_unlocked_mask;
         __builtin_memcpy(snap.css_ports, g_rui.css_ports, sizeof(snap.css_ports));
+        mu_live3d_publish(snap.css_live, &snap.live3d_sim_us);   /* v5: the doors' live fighters */
 
         if (snap.css_is_online) {
             MuRuiOnlineCssInfo oci;
