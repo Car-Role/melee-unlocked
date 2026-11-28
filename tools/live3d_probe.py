@@ -7,14 +7,16 @@ and replay folders), exactly as tools/rui_capture.py runs the game. Pad input co
 
     python tools/live3d_probe.py gate0        # heap 0 free on the select with four doors locked
     python tools/live3d_probe.py shows        # 1: the model shows, and covers 15-60% of its rectangle
-    python tools/live3d_probe.py resolution   # 2: the view at the window's resolution (1080p, 1440p, 4K)
+    python tools/live3d_probe.py resolution   # 2: pixel-exact at 1080p, 1200 lines, 1440p and 4K
     python tools/live3d_probe.py input        # 3: lock-in and Fox -> Falco bursts: never a wrong fighter
     python tools/live3d_probe.py lives        # 4: the idle animation moves and loops; Motion Off holds
     python tools/live3d_probe.py digest       # 5: state digest, seed and heaps 3-5 the same on and off
-    python tools/live3d_probe.py leak         # 6: 50 pick / take-back cycles leave heap 0 as it was
-    python tools/live3d_probe.py budget       # 7: the budget lines over 20 runs, on and off
+    python tools/live3d_probe.py leak         # 6: no growth over 50 pick / take-back cycles; re-entry equal
+    python tools/live3d_probe.py budget       # 7: l3sim, l3draw, l3rt, l3gpu over 20 runs, on and off
     python tools/live3d_probe.py fallbacks    # 8: each forced failure looks exactly like the feature off
     python tools/live3d_probe.py underneath   # 9: the game's own picture stays the erase colour
+    python tools/live3d_probe.py session      # 5.10: a session from frame N stops the module (L2, X1)
+    python tools/live3d_probe.py rvz --rvz D  # 3.5: the load's time from a compressed image (RVZ, WIA) vs the ISO
     python tools/live3d_probe.py all          # everything above; summary.json
 
 Output goes to captures/rui/live3d/ (git-ignored): one folder per run, PNGs, and <check>.json.
@@ -48,6 +50,10 @@ LOAD_RE = re.compile(r"live3d: load kind=(\d+) costume=(\d+) state=(\d+) module=
 FREED_RE = re.compile(r"live3d: freed kind=(\d+) heap0_free=(\d+) module=(\d+)")
 ENTER_RE = re.compile(r"live3d: enter on=(\d) flags=([0-9A-F]+) heap0_free=(\d+)")
 RESOLVE_RE = re.compile(r"live view (\d) resolved: EFB (\d+)x(\d+) at \((\d+),(\d+)\), x(\d+), into (\d+)x(\d+), (\d+) taps")
+# L-B step 0 (review L1): the draw on the simulation thread, the render thread's span, the GPU's, the
+# tagged copies in the frame, the view's sequence byte, playing or still, draws in the span.
+L3B_RE = re.compile(r"rui-budget seq=(\d+) .*? l3draw=(\d+) l3rt=([\d.]+) l3gpu=(-?[\d.]+) l3tok=(\d+) l3seq=(-?\d+) "
+                    r"l3anim=(-?\d+) l3rtd=(\d+)")
 HASH_RE = re.compile(r"live3d: heaphash match_frame=0 h3=([0-9A-F]+) h4=([0-9A-F]+) h5=([0-9A-F]+) seed=([0-9A-F]+)")
 BAD_LOG_RE = re.compile(r"assert|panic|exception|crash|error|failed|refused|corrupt", re.I)
 # Lines a clean run prints anyway (the private card folder starts empty, no Gecko codes file).
@@ -58,12 +64,12 @@ BENIGN_RE = re.compile(r"no save file|GeckoCodes\.ini not found|card not mounted
 # Running the game
 # ------------------------------------------------------------------------------------------------
 def run(name, script, env_extra, frames, args=None, settings_extra="", capture=None, res="1920x1080",
-        mode="rui", timeout=900):
+        mode="rui", timeout=900, aspect="16:9", iso=None):
     d = OUT / name
     if d.exists():
         shutil.rmtree(d)
     (d / "user").mkdir(parents=True)
-    (d / "settings.ini").write_text(rc.settings_text(mode, res, "16:9") + settings_extra)
+    (d / "settings.ini").write_text(rc.settings_text(mode, res, aspect) + settings_extra)
     (d / "script.txt").write_text(script.text())
     env = os.environ.copy()
     for k in list(env):
@@ -74,7 +80,7 @@ def run(name, script, env_extra, frames, args=None, settings_extra="", capture=N
     env["MELEE_NO_GC_ADAPTER"] = "1"
     env["MELEE_TEST_BIG_WINDOW"] = "1"
     env.setdefault("MELEE_TEST_RUI_BUDGET", "1")
-    iso = rc.find_iso()
+    iso = iso or rc.find_iso()
     if iso is None:
         raise SystemExit("no disc: set MELEE_ISO")
     cmd = [str(EXE), "--iso", str(iso), "--hidden", "--fast", "--volume", "0", "--no-music",
@@ -82,7 +88,8 @@ def run(name, script, env_extra, frames, args=None, settings_extra="", capture=N
            "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
            "--log-file", str(d / "game.log"), "--window", res, "--scale", "auto",
            "--rng-seed", "305419896", "--time-base", "1",
-           "--script", str(d / "script.txt"), "--frames", str(frames), "--true-widescreen=16:9"]
+           "--script", str(d / "script.txt"), "--frames", str(frames),
+           "--true-widescreen=fit" if aspect == "fit" else "--true-widescreen=16:9"]
     if capture:
         cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
         if capture[1] > 1:
@@ -118,11 +125,18 @@ def run(name, script, env_extra, frames, args=None, settings_extra="", capture=N
 
 def l3_lines(text):
     out = []
+    extra = {}
+    for m in L3B_RE.finditer(text):
+        g = m.groups()
+        extra[int(g[0])] = {"draw_us": int(g[1]), "rt_us": float(g[2]), "gpu_us": float(g[3]), "tok": int(g[4]),
+                            "vseq": int(g[5]), "anim": int(g[6]), "rt_draws": int(g[7])}
     for m in L3_RE.finditer(text):
         g = m.groups()
-        out.append({"seq": int(g[0]), "screen": int(g[1]), "us": float(g[2]), "vtx": int(g[3]), "sim_us": int(g[4]),
-                    "n": int(g[5]), "res_us": float(g[6]), "show": int(g[7]), "kind": int(g[8]), "state": int(g[9]),
-                    "age": int(g[10]), "rect": tuple(float(v) for v in g[11:15]), "vk": int(g[15])})
+        row = {"seq": int(g[0]), "screen": int(g[1]), "us": float(g[2]), "vtx": int(g[3]), "sim_us": int(g[4]),
+               "n": int(g[5]), "res_us": float(g[6]), "show": int(g[7]), "kind": int(g[8]), "state": int(g[9]),
+               "age": int(g[10]), "rect": tuple(float(v) for v in g[11:15]), "vk": int(g[15])}
+        row.update(extra.get(row["seq"], {}))
+        out.append(row)
     return out
 
 
@@ -260,21 +274,28 @@ def shows(_args, base=None):
 
 
 def resolution(_args, base=None):
+    """Criterion 2 as reworded by the L-A review: at 1080p, 1200 lines (16:10, True widescreen fitted),
+    1440p and 4K the rectangle has whole edges in screen pixels, the texture is exactly its size, and the
+    source is at least as large."""
     base = base or probe_css_start()
     s, env = lock_script()
     at = css_frame(base, SHOT_AT)
     out = {}
     ok = True
-    for res_s in ("1920x1080", "2560x1440", "3840x2160"):
-        r = run("res_" + res_s, s, env, at + 10, res=res_s)
+    for res_s, aspect in (("1920x1080", "16:9"), ("1920x1200", "fit"), ("2560x1440", "16:9"), ("3840x2160", "16:9")):
+        r = run("res_" + res_s, s, env, at + 10, res=res_s, aspect=aspect)
         m = RESOLVE_RE.search(r["log"])
         ln = line_at(r["lines"], at)
-        row = {"exit": r["code"], "line": ln}
+        row = {"exit": r["code"], "aspect": aspect, "line": ln}
         if m and ln:
             g = [int(v) for v in m.groups()]
-            rect_w, rect_h = ln["rect"][2] - ln["rect"][0], ln["rect"][3] - ln["rect"][1]
-            row.update(source=(g[1], g[2]), scale=g[5], texture=(g[6], g[7]), taps=g[8], rect=(rect_w, rect_h))
-            row["pass"] = (g[6] >= rect_w and g[7] >= rect_h and g[1] >= g[6] and g[2] >= g[7] and ln["show"] == 1)
+            rect = ln["rect"]
+            whole = all(float(v).is_integer() for v in rect)
+            rect_w, rect_h = rect[2] - rect[0], rect[3] - rect[1]
+            row.update(source=(g[1], g[2]), scale=g[5], texture=(g[6], g[7]), taps=g[8], rect=(rect_w, rect_h),
+                       whole_edges=whole)
+            row["pass"] = (whole and g[6] == rect_w and g[7] == rect_h and g[1] >= g[6] and g[2] >= g[7] and
+                           ln["show"] == 1)
         else:
             row["pass"] = False
         ok = ok and row["pass"]
@@ -379,6 +400,9 @@ def digest(_args):
     return save_json("c5_digest", out)
 
 
+HEAPROW2_RE = re.compile(r"live3d: heap0 frame=(\d+) free=(\d+) largest=\d+ size=\d+ module=(\d+) .*? state=(\d+) "
+                         r"draws=(\d+) hash=([0-9A-F]+)")
+BOUNDS_RE = re.compile(r"rui: css bounds (\S+) hash=([0-9A-F]+)")
 HEAPROW_RE = re.compile(r"live3d: heap0 frame=(\d+) free=(\d+) largest=(\d+) size=\d+ module=(\d+) "
                         r"locked=(\d)\d\d\d .*? state=(\d+)")
 
@@ -431,54 +455,192 @@ def leak(_args):
             prev = d
     res["footprint_steps_with_door_empty"] = steps   # (frame, on - off) each time it changes
     res["cycles_after_last_step"] = sum(1 for m in freed) - len(steps)
-    # As the criterion is worded: heap 0's free size back to its starting value after every cycle.
+    # The L-A wording (heap 0 back to its starting value after every cycle), kept for the record.
+    res["pass_la_wording"] = (len(loads) == cycles and len(freed) >= cycles and res["module_bytes_after_each_free"] == [0] and
+                              delta_before == [0] and delta_after == [0])
+    # Criterion 6 as reworded by the L-A review, "no growth": every block the module allocated is
+    # returned (module bytes 0 after each take-back); heap 0's free size with the door empty, against
+    # the feature off, stops changing by the third cycle; what stays is under 256 KB per door; and heap
+    # 0's free size at the next entry to the select equals the first entry's.
+    third_cycle_frame = 100 + 30 * 2 + 15   # select frame of the third take-back
+    late_steps = [f for f, _ in steps if f > third_cycle_frame + 5]
+    stays = max((d for _, d in steps), default=0)
+    res["footprint_bytes"] = stays
+    res["steps_after_third_cycle"] = late_steps
+    reent = reentry()
+    res["reentry"] = reent
     res["pass"] = (len(loads) == cycles and len(freed) >= cycles and res["module_bytes_after_each_free"] == [0] and
-                   delta_before == [0] and delta_after == [0])
-    # No growth: the module's own blocks all come back, and what the HSD object pools keep stops
-    # changing (pools never give memory back inside a scene; the scene change does).
-    res["pass_no_growth"] = (len(loads) == cycles and res["module_bytes_after_each_free"] == [0] and
-                             len(steps) <= 2 and res["cycles_after_last_step"] >= cycles - 2)
+                   not late_steps and stays < 256 * 1024 and reent.get("pass", False))
     return save_json("c6_leak", res)
 
 
+def reentry():
+    """Lock Fox, take the coin back, leave to the menu, come back, lock Fox again: heap 0's free size
+    at the second entry to the select equals the first entry's (the scene change took everything back)."""
+    s, env = lock_script()               # css 120: A (lock Fox)
+    s.press("css", 200, "B", hold=120)   # take back, then hold: back to the menu
+    s.press("css", 420, "A")             # Melee -> the select again
+    s.press("css", 560, "A")             # lock Fox again (hand pinned)
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="1")
+    r = run("reenter", s, env, 580 + 700)
+    enters = [(int(m[0]), int(m[2])) for m in ENTER_RE.findall(r["log"])]
+    loads = LOAD_RE.findall(r["log"])
+    out = {"exit": r["code"], "enters": enters, "loads": len(loads), "load_states": [int(m[2]) for m in loads]}
+    out["pass"] = len(enters) >= 2 and enters[0][1] == enters[1][1] and len(loads) >= 2
+    return out
+
+
+def budget_run(name, s, env, frames, press, **kw):
+    """One budget run: the lines of section 6 over its select frames (lock-in and steady state)."""
+    r = run(name, s, env, frames, **kw)
+    css = [ln for ln in r["lines"] if ln["screen"] == 3]
+    lock = [ln for ln in css if press <= ln["seq"] <= press + 8]
+    steady = [ln for ln in css if ln["seq"] > press + 20]
+    m = LOAD_RE.search(r["log"])
+
+    def med(key):
+        vals = [ln[key] for ln in steady if key in ln and ln[key] >= 0]
+        return statistics.median(vals) if vals else 0
+
+    def worst(key, rows=steady):
+        return max((ln[key] for ln in rows if key in ln), default=0)
+    row = {
+        "load_us": int(m.group(5)) if m else None,
+        "sim_us_lockin_worst": worst("sim_us", lock),
+        "sim_us_steady_worst": worst("sim_us"),
+        "sim_us_steady_median": med("sim_us"),
+        "draw_us_steady_median": med("draw_us"),
+        "draw_us_steady_worst": worst("draw_us"),
+        "rt_us_steady_median": med("rt_us"),
+        "rt_us_steady_worst": worst("rt_us"),
+        "gpu_us_steady_median": med("gpu_us"),
+        "rt_draws": worst("rt_draws"),
+        "frames_drawn_steady": sum(1 for ln in steady if ln.get("draw_us", 0) > 0),
+        "frames_steady": len(steady),
+        "resolve_us_worst": worst("res_us"),
+        "slots": worst("n"),
+        "overlay_us_worst_steady": worst("us"),
+        "overlay_us_worst_lockin": worst("us", lock),
+        "menu_frames_over_500us": sum(1 for ln in css if ln["us"] > 500.0),
+        "lockin_frames_over_500us": sum(1 for ln in lock if ln["us"] > 500.0),
+    }
+    row["cpu_us_steady_median"] = row["sim_us_steady_median"] + row["draw_us_steady_median"] + row["rt_us_steady_median"]
+    shutil.rmtree(r["dir"], ignore_errors=True)
+    return row
+
+
+def summarize(rows):
+    out = {k: statistics.median([row[k] for row in rows if row[k] is not None] or [0]) for k in rows[0].keys()}
+    out["worst_menu_frames_over_500us"] = max(row["menu_frames_over_500us"] for row in rows)
+    return out
+
+
 def budget(_args, base=None, runs=20):
+    """Criterion 7 with the L-A review's lines (L1): l3sim (the module's frame), l3draw (the camera
+    callback: the model's draws and the host's decode of them, simulation thread), l3rt (render thread,
+    the slot's span between its two tagged copies, resolve included), l3gpu (timestamps over the same
+    span). 1080p on and off over `runs` runs each; then fewer runs of: four fighters' draws
+    (MELEE_TEST_LIVE3D_DRAW_REPEAT=4, the one model drawn four times: the draw cost of four playing doors),
+    a still model (Motion Off: drawn once, nothing in steady state), 4K, and 4K with MSAA 8."""
     base = base or probe_css_start()
     s, env = lock_script()
     press = css_frame(base, LOCK_AT)
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="1")
     out = {"runs": runs}
-    per = {"on": [], "off": []}
-    for label, extra in (("on", {}), ("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"})):
-        for i in range(runs):
-            r = run("budget_%s_%02d" % (label, i), s, dict(env, MELEE_TEST_LIVE3D_LOG="1", **extra), press + 200)
-            css = [ln for ln in r["lines"] if ln["screen"] == 3]
-            lock = [ln for ln in css if press <= ln["seq"] <= press + 8]
-            steady = [ln for ln in css if ln["seq"] > press + 20]
-            m = LOAD_RE.search(r["log"])
-            per[label].append({
-                "load_us": int(m.group(5)) if m else None,
-                "sim_us_lockin_worst": max((ln["sim_us"] for ln in lock), default=0),
-                "sim_us_steady_worst": max((ln["sim_us"] for ln in steady), default=0),
-                "sim_us_steady_median": statistics.median([ln["sim_us"] for ln in steady]) if steady else 0,
-                "resolve_us_worst": max((ln["res_us"] for ln in steady), default=0.0),
-                "slots": max((ln["n"] for ln in steady), default=0),
-                "overlay_us_worst_steady": max((ln["us"] for ln in steady), default=0.0),
-                "overlay_us_worst_lockin": max((ln["us"] for ln in lock), default=0.0),
-                "menu_frames_over_500us": sum(1 for ln in css if ln["us"] > 500.0),
-                "lockin_frames_over_500us": sum(1 for ln in lock if ln["us"] > 500.0),
-            })
-            shutil.rmtree(r["dir"], ignore_errors=True)
-    for label in ("on", "off"):
-        rows = per[label]
-        out[label] = {k: statistics.median([row[k] for row in rows if row[k] is not None] or [0])
-                      for k in rows[0].keys()}
-        out[label]["worst_menu_frames_over_500us"] = max(row["menu_frames_over_500us"] for row in rows)
-    on, off = out["on"], out["off"]
-    out["targets"] = {"sim_steady_per_slot_us": 80, "sim_load_frame_us": 1500, "render_resolve_us_4_slots": 300}
-    out["pass"] = (on["sim_us_steady_median"] <= 80 and on["load_us"] <= 1500 and on["sim_us_lockin_worst"] <= 1500 and
-                   on["resolve_us_worst"] <= 300 and
+    per = {}
+    variants = [
+        ("on", {}, {}, runs),
+        ("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"}, {}, runs),
+        ("four_draws", {"MELEE_TEST_LIVE3D_DRAW_REPEAT": "4"}, {}, max(3, runs // 4)),
+        ("still_motion_off", {}, {"settings_extra": "redesigned_ui_motion 2\n"}, max(3, runs // 4)),
+        ("on_4k", {}, {"res": "3840x2160"}, max(3, runs // 4)),
+        ("off_4k", {"MELEE_TEST_RUI_NO_LIVE3D": "1"}, {"res": "3840x2160"}, max(3, runs // 4)),
+        ("on_4k_msaa8", {}, {"res": "3840x2160", "settings_extra": "msaa 8\n", "args": ["--msaa", "8"]}, max(3, runs // 4)),
+        ("four_draws_4k_msaa8", {"MELEE_TEST_LIVE3D_DRAW_REPEAT": "4"},
+         {"res": "3840x2160", "settings_extra": "msaa 8\n", "args": ["--msaa", "8"]}, max(3, runs // 4)),
+    ]
+    for label, extra, kw, n in variants:
+        per[label] = [budget_run("budget_%s_%02d" % (label, i), s, dict(env, **extra), press + 200, press, **kw)
+                      for i in range(n)]
+        out[label] = summarize(per[label])
+    on, off, four, still = out["on"], out["off"], out["four_draws"], out["still_motion_off"]
+    # Section 6 as revised by the L-A review: 0.6 ms of CPU for one playing fighter, 2.0 ms for four
+    # (both threads); a still fighter costs nothing in steady state; the load inside 1.5 ms; the
+    # overlay's frames over 0.5 ms no more than with the feature off (one allowed per lock-in).
+    out["per_fighter_cpu_us"] = on["cpu_us_steady_median"]
+    out["four_fighters_cpu_us"] = four["cpu_us_steady_median"] + 3 * on["sim_us_steady_median"]
+    out["targets"] = {"one_fighter_cpu_us": 600, "four_fighters_cpu_us": 2000, "per_fighter_allowance_us": 155,
+                      "sim_load_frame_us": 1500, "still_steady_draws": 0}
+    out["pass"] = (on["cpu_us_steady_median"] <= 600 and out["four_fighters_cpu_us"] <= 2000 and
+                   on["load_us"] <= 1500 and on["sim_us_lockin_worst"] <= 1500 and
+                   still["frames_drawn_steady"] == 0 and still["draw_us_steady_median"] == 0 and
                    on["menu_frames_over_500us"] <= off["menu_frames_over_500us"] + 1)
+    out["inside_per_fighter_allowance"] = on["cpu_us_steady_median"] <= 155
     out["per_run"] = per
     return save_json("c7_budget", out)
+
+
+def session(_args, base=None):
+    """Section 5 rule 10 and review X1/L2: a session made active on select frame N with the model on
+    show (MELEE_TEST_LIVE3D_SESSION_AT=N). From N no 0xF9 token is sent, the module loads, frees and
+    draws nothing, the select's hit boxes are the vanilla table, and the overlay draws no select of
+    its own (whole screens). Heap 0: its free size stops changing; its hash (every allocated cell)
+    is compared against the same run with the feature off."""
+    base = base or probe_css_start()
+    s, env = lock_script()
+    n_rel = SHOT_AT                     # the session begins a minute after the lock-in
+    at = css_frame(base, n_rel)
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="3", MELEE_TEST_LIVE3D_SESSION_AT=str(n_rel),
+               MELEE_TEST_RUI_BOUNDS_LOG="1")
+    res = {"session_from_select_frame": n_rel, "session_from_seq": at}
+    runs = {}
+    for label, extra in (("on", {}), ("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"})):
+        r = run("session_" + label, s, dict(env, **extra), at + 120, capture=(at + 60, 1))
+        rows = [m for m in HEAPROW2_RE.findall(r["log"])]
+        heap = {int(m[0]): (int(m[1]), int(m[2]), int(m[3]), int(m[4]), m[5]) for m in rows}   # free, module, state, draws, hash
+        css = [ln for ln in r["lines"] if ln["screen"] == 3]
+        before = [ln for ln in css if at - 30 <= ln["seq"] < at]
+        after = [ln for ln in css if ln["seq"] >= at + 5]
+        bounds = BOUNDS_RE.findall(r["log"])
+        frames_after = sorted(f for f in heap if f > n_rel)
+        runs[label] = {
+            "exit": r["code"], "png": str(r.get("png")),
+            "tokens_before": sum(ln.get("tok", 0) for ln in before),
+            "shown_before": sum(ln["show"] for ln in before),
+            "tokens_after": sum(ln.get("tok", 0) for ln in after),
+            "shown_after": sum(ln["show"] for ln in after),
+            "overlay_vtx_before_max": max((ln["vtx"] for ln in before), default=0),
+            "overlay_vtx_after_max": max((ln["vtx"] for ln in after), default=0),
+            "draws_after": sum(heap[f][3] for f in frames_after),
+            "module_bytes_after": sorted({heap[f][1] for f in frames_after}),
+            "states_after": sorted({heap[f][2] for f in frames_after}),
+            "heap0_free_after": sorted({heap[f][0] for f in frames_after}),
+            "heap0_hash_changes_after": sum(1 for a, b in zip(frames_after, frames_after[1:]) if heap[a][4] != heap[b][4]),
+            "heap0_hash_changes_before": sum(1 for f in range(n_rel - 40, n_rel - 1)
+                                             if f in heap and f + 1 in heap and heap[f][4] != heap[f + 1][4]),
+            "bounds_lines": bounds,
+            "stopped_line": [ln for ln in r["log"].splitlines() if "live3d: stopped" in ln],
+        }
+        runs[label]["_hashes_after"] = [heap[f][4] for f in frames_after]
+    on, off = runs["on"], runs["off"]
+    vanilla = [h for what, h in on["bounds_lines"] if what == "vanilla-saved"]
+    last = on["bounds_lines"][-1] if on["bounds_lines"] else None
+    on["bounds_vanilla_after"] = bool(vanilla) and last is not None and last[0] == "vanilla" and last[1] == vanilla[0]
+    # The hashes differ between the runs (the module's blocks and the pools it grew stay until the scene
+    # change, by rule); what must hold is that from N the on run's heap 0 changes exactly when the off
+    # run's does: the module writes nothing more.
+    ch_on = [a != b for a, b in zip(on["_hashes_after"], on["_hashes_after"][1:])]
+    ch_off = [a != b for a, b in zip(off["_hashes_after"], off["_hashes_after"][1:])]
+    res["heap0_change_pattern_equal_after"] = ch_on == ch_off
+    for v in runs.values():
+        v.pop("_hashes_after", None)
+    res.update(runs)
+    res["pass"] = (on["tokens_before"] > 0 and on["shown_before"] > 0 and on["tokens_after"] == 0 and
+                   on["shown_after"] == 0 and on["draws_after"] == 0 and len(on["module_bytes_after"]) == 1 and
+                   on["overlay_vtx_before_max"] > 1000 and on["overlay_vtx_after_max"] < 100 and
+                   len(on["heap0_free_after"]) == 1 and on["bounds_vanilla_after"] and
+                   res["heap0_change_pattern_equal_after"] and bool(on["stopped_line"]))
+    return save_json("session", res)
 
 
 def fallbacks(_args, base=None):
@@ -555,11 +717,39 @@ def underneath(_args, base=None):
     return save_json("c9_underneath", res)
 
 
+def rvz(args, base=None, runs=10):
+    """Section 3.5 (L-A review): the load's time on the simulation thread from a compressed disc image
+    against the plain ISO, `runs` runs each. Over 1.5 ms means the host worker of 3.5."""
+    if not args.rvz:
+        raise SystemExit("rvz: pass --rvz <image>")
+    base = base or probe_css_start()
+    s, env = lock_script()
+    press = css_frame(base, LOCK_AT)
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="1")
+    out = {"image": args.rvz}
+    for label, iso in (("iso", None), ("image", Path(args.rvz))):
+        loads = []
+        for i in range(runs):
+            r = run("rvz_%s_%02d" % (label, i), s, env, press + 40, iso=iso)
+            m = LOAD_RE.search(r["log"])
+            loads.append({"exit": r["code"], "load_us": int(m.group(5)) if m else None,
+                          "state": int(m.group(3)) if m else None,
+                          "disc_line": next((ln for ln in r["log"].splitlines() if "rvz" in ln.lower() or "disc:" in ln.lower()), None)})
+            shutil.rmtree(r["dir"], ignore_errors=True)
+        us = [row["load_us"] for row in loads if row["load_us"] is not None]
+        out[label] = {"runs": loads, "load_us_median": statistics.median(us) if us else None,
+                      "load_us_worst": max(us) if us else None, "loaded": sum(1 for row in loads if row["state"] == 2)}
+    img = out["image"]
+    out["pass"] = img["loaded"] == runs and img["load_us_worst"] is not None and img["load_us_worst"] <= 1500
+    return save_json("rvz_load", out)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("check", choices=["gate0", "shows", "resolution", "input", "lives", "digest", "leak", "budget",
-                                      "fallbacks", "underneath", "all"])
+                                      "fallbacks", "underneath", "session", "rvz", "all"])
     ap.add_argument("--runs", type=int, default=20, help="budget: runs per side")
+    ap.add_argument("--rvz", help="rvz: a compressed image of the same disc (RVZ or WIA)")
     args = ap.parse_args()
     if args.check == "all":
         base = probe_css_start()
@@ -567,13 +757,14 @@ def main():
                    "2_resolution": resolution(args, base)["pass"], "3_input": input_first(args, base)["pass"],
                    "4_lives": lives(args, base)["pass"], "5_digest": digest(args)["pass"],
                    "6_leak": leak(args)["pass"], "7_budget": budget(args, base, args.runs)["pass"],
-                   "8_fallbacks": fallbacks(args, base)["pass"], "9_underneath": underneath(args, base)["pass"]}
+                   "8_fallbacks": fallbacks(args, base)["pass"], "9_underneath": underneath(args, base)["pass"],
+                   "5.10_session": session(args, base)["pass"]}
         save_json("summary", summary)
         print(json.dumps(summary, indent=2))
         return
     fn = {"gate0": gate0, "shows": shows, "resolution": resolution, "input": input_first, "lives": lives,
           "digest": digest, "leak": leak, "budget": lambda a: budget(a, None, a.runs), "fallbacks": fallbacks,
-          "underneath": underneath}[args.check]
+          "underneath": underneath, "session": session, "rvz": rvz}[args.check]
     print(json.dumps(fn(args), indent=2, default=str))
 
 

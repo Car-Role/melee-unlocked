@@ -11,6 +11,17 @@ Option 1 (disc art enlarged at load, commit a4136a47, `port/runtime/gx/ui_source
 
 **Live-3d L-A review** (2026-11-28). Phase L-A is built and reviewed: `reviews/live3d-LA.md`, 76 of 100, the proof holds. Changed here, each marked "live-3d L-A review": 2.5, 3.1 B and C, 3.4, 3.5, 5 (rules 10 to 12), 6, 7.3, 7.4, 8 (status, criteria 2, 6 and 7, L-B's step 0) and 9.
 
+**L-B step 0** (2026-11-28, built, not yet reviewed). X1, L1 to L6 are in; L7 waits for the new doors (decision 15). What changed against this text, and the measurements:
+
+- X1 and L2: `mu_rui_css_active()` and `mu_rui_sss_active()` are 0 in a console session, with a join pending or locked (a join boot too) and during resimulation; the overlay draws nothing of its own on a select the game runs vanilla. The live module has one guard (`l3_may_run`) in both entry points, and the select's frame call sits above the join lock's return. Test switch `MELEE_TEST_LIVE3D_SESSION_AT=N`; `tools/live3d_probe.py session`.
+- L1: the budget line carries `l3draw`, `l3rt`, `l3gpu` (and `l3tok`, `l3seq`, `l3anim`, `l3rtd`). Measured, Fox playing, median of 20 runs at 1080p: `l3sim` 0.006 ms, `l3draw` 0.150 ms, `l3rt` 0.165 ms (102 draws), `l3gpu` 0.017 ms; 0.32 ms of CPU a fighter, twice the 0.155 ms allowance, inside the 0.6 ms ceiling. Four draws of the model (`MELEE_TEST_LIVE3D_DRAW_REPEAT=4`, one span: close to, not the same as, four doors): 1.15 to 1.17 ms of CPU, inside 2.0 ms. 4K: the same CPU, GPU 0.036 to 0.038 ms; 4K with MSAA 8: GPU 0.19 ms (four draws 0.24 ms). A still model is drawn once: Motion Off, 0 draws over 178 steady frames. The host asks for a still model again through `MU_RUI_FLAG_LIVE3D_REDRAW0 << slot` when its picture is missing, recreated or of another tag (the game now reads these bits besides the flag, 5.5). The first draw of a fighter costs the render thread about 8 ms once (texture decode): the one frame over 4 ms section 6 allows per lock-in.
+- L3: the rectangle is snapped to whole screen pixels after the overlay's scale and the texture is exactly its size (1080p 324 x 406, 1200 lines 324 x 406, 1440p 433 x 541, 4K 649 x 812).
+- L4: the sequence byte is compared; a resized or recreated slot texture holds no picture until a copy lands in it.
+- L5: DLSS, XeSS and FSR switch the live view off (`dlss_active_`); not run, this build has none of them.
+- L6: the static is in `l3`; `shim/mu_live3d.imports` is checked by a PRE_LINK step (`sourceport/tools/check_live3d_imports.py`).
+- 3.5, compressed images: the game never reads one. `melee_source.exe` refuses an RVZ ("no readable file table"); the launcher unpacks RVZ, WIA and CISO to a full ISO when one is picked. The load is therefore always from a plain image: 0.26 ms median, 0.44 ms worst over 10 runs.
+- Snapshot version 6 appends `live3d_draw_us`.
+
 Nothing in this round was built or run. Every claim about the code cites the file read. File sizes were read from the file table of the NTSC 1.02 disc on this machine. Every time, memory and heap figure that is not a file size is an **estimate** and is marked so; phase A exists to replace the estimates with measurements.
 
 Paths: `M/` is `sourceport/extern/melee/src/melee/`, `B/` is `sourceport/extern/melee/src/sysdolphin/baselib/`, `SH/` is `sourceport/game/shim/`, `GX/` is `port/runtime/gx/`.
