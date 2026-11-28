@@ -10,6 +10,8 @@ Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects a
 
 **Live-3d round 1** (2026-11-27). Carl chose live 3D fighters in the doors and engine-rendered stages on the stage select. The feasibility study and the build spec are in `live-3d.md`; this document carries the design side. Changed here, each marked "live-3d round 1": 1 (the table), 3.8, 4.5, 5, 6.1, 6.5, 6.7, 6.8, 6.12, 7, 8 and 10.
 
+**Live-3d L-A review** (2026-11-28). Phase L-A (one live fighter in door 1) is built and reviewed: `reviews/live3d-LA.md`, 76 of 100, the proof holds. Changed here, each marked "live-3d L-A review": 3.8, 5, 6.5, 7, 8 and 10 (decisions 14 to 16).
+
 ---
 
 ## 1. Point of view
@@ -213,7 +215,7 @@ Portraits, stock icons and stage previews come from the player's disc and are sm
 - Stock icons are 34u, each on a hard `void` disc that shows 3u around the art, with a (3, 3) `void` 55% hard shadow. Sampling: at an integer ratio of the native size use nearest; otherwise scale up with nearest to the next integer multiple and then down with bilinear (sharp-bilinear). Never plain bilinear up, never uneven nearest pixels.
 - Stage previews used full-bleed are deliberately upscaled with bilinear filtering and graded with the two scrim gradients; treat them as atmosphere, not as pictures.
 - Menu art (portraits at 3x, select-screen head icons and stage previews at 4x) is enlarged once at load, on a worker thread, with Lanczos-3 on premultiplied colour plus a light unsharp mask and a firmer alpha edge (`upscale.inl`). The native texture shows until the enlarged one is ready, so no frame waits. Stock icons are pixel art and are not enlarged this way. Test switches: `MELEE_TEST_RUI_NO_UPSCALE=1`, `MELEE_TEST_RUI_UPSCALE_SYNC=1`.
-- **Engine pictures** (live-3d round 1; `live-3d.md`). Two things are no longer disc art when the engine can draw them: the fighter in a character-select door (a live model, 6.5) and the stage behind the stage select, its cards and the loading band (a stage picture, 6.7). They are drawn at the window's resolution, one picture pixel to one screen pixel, and are never enlarged, sharpened or halftoned. The enlarged disc art of the bullet above is their fallback, shown whenever a picture is missing or not allowed (`live-3d.md` section 7); the layout is the same either way.
+- **Engine pictures** (live-3d round 1; `live-3d.md`). Two things are no longer disc art when the engine can draw them: the fighter in a character-select door (a live model, 6.5) and the stage behind the stage select, its cards and the loading band (a stage picture, 6.7). They are drawn at the window's resolution, one picture pixel to one screen pixel, and are never enlarged, sharpened or halftoned. Live-3d L-A review: at every window size, not only where the overlay's scale is whole; the picture's rectangle is snapped to screen pixels after the scale (L-A resampled the fighter at 1440p and at 1200 lines). The enlarged disc art of the bullet above is their fallback, shown whenever a picture is missing or not allowed (`live-3d.md` section 7); the layout is the same either way.
 - With no disc, draw the neutral stand-ins used in the style frames (bust silhouette, ringed disc, platform bar). Never an empty box.
 - HD texture packs, when present, replace the disc art through the existing path and need no layout change.
 
@@ -318,6 +320,12 @@ Live-3d round 1:
 - **The 3D work has its own lines**, because it runs elsewhere: on the simulation thread 0.08 ms per fighter on show and 1.5 ms on the one frame a fighter loads; on the render thread 0.3 ms for four fighters; on the GPU 0.6 ms at 1080p and 1.5 ms at 4K. They are targets until phase L-A measures them (`live-3d.md` section 6), and they are printed on the same budget line and read the same way.
 - **Nothing waits for a picture.** A model or a stage picture that is not ready is not a loading state: the fallback art is on screen and the picture replaces it on a later frame.
 
+Live-3d L-A review:
+
+- **What L-A measured.** One fighter: 0.005 ms a frame of animation, 0.27 ms on the frame it loads, under 0.02 ms to record its resolve; the overlay's own time and vertices did not move. All inside the lines above.
+- **What it did not.** The drawing of the model, on either thread, and the GPU. The reviewer's wall-clock runs put the drawing at about 0.5 ms a frame for one fighter, at any resolution, moving or still. The simulation and render lines above are therefore suspended: the budget line must time the draw on both threads and on the GPU, and until it does the ceiling is 2.0 ms of CPU a frame for four fighters that are playing (`live-3d.md` section 6).
+- **A still fighter is drawn once.** Choosing, Motion Reduced and Motion Off hold one picture; it is not drawn again until it changes. Only a playing idle animation has a steady cost.
+
 ---
 
 ## 6. Surfaces
@@ -420,10 +428,10 @@ Layout (16:9 targets; the published rects are the truth, expect a few percent of
 - What: the door's fighter in its current costume, drawn by the game's own engine at the window's resolution, cut out on a transparent ground. It replaces the portrait and nothing else.
 - Where: a window 300u wide and the field's full 304u high, 10u in from the field's right edge, bottom on the bottom bar. Layer order in the field, bottom to top: gradient, halftone, ghost numeral, the fighter's hard shadow, the fighter, series and name, the `micro` flash. The name is always in front of the fighter. The fighter never leaves the field and never covers the top bar's controls.
 - Framing: three-quarter view, turned 25 degrees toward the name. A tall fighter is cut at the knee by the bottom bar with its head about 20u under the top bar; a fighter under 12 world units tall stands whole on the bottom bar. Framing comes from one table of 26 rows, tuned from captures.
-- Light: key light `paper` from the name's side and above, ambient 35%, and a **rim light in the door's colour** from behind on the far side (the port's bright colour; the team's in teams; CPU grey on a CPU door). The fighter's own colours stay true; the rim is what ties it to the door.
+- Light: key light `paper` from the name's side and above, ambient 35%, and a **rim light in the door's colour** from behind on the far side (the port's bright colour; the team's in teams; CPU grey on a CPU door). The fighter's own colours stay true; the rim is what ties it to the door. Live-3d L-A review: "true" is tested. With ambient at 35% the fighter came out at half the brightness of the portrait it replaces and the rim tinted a tenth of it. The ambient level rises to 55 to 60%, the key moves toward the camera and the rim further behind, until Fox in his default costume on the P1 door measures: mean luminance 100 of 255 or more inside his silhouette, under 10% of it below 32, under 6% of it tinted by the rim.
 - Separation: a hard shadow, the fighter's silhouette in `void` 45% offset (8, 8)u and clipped to the field. No outline, no glow. Acceptance includes each port colour's own-coloured costume on its door (a red fighter on the red door).
 - States: **choosing**, the fighter holds the first frame of its idle pose at 55% opacity; **locked**, full opacity and the idle animation plays (ambient, 4.5: Reduced and Off hold the first frame). Lock-in is therefore visible in motion, in opacity and in the word.
-- Input first: on the frame a selection changes, the name changes and the door shows the portrait; the fighter replaces it when ready (target: within three frames at 60 Hz). No frame may show a fighter that is not the door's fighter. Nothing fades or slides: the portrait is there, then the fighter is.
+- Input first: on the frame a selection changes, the name changes and the door shows the portrait; the fighter replaces it when ready (target: within three frames at 60 Hz). No frame may show a fighter that is not the door's fighter. Nothing fades or slides: the portrait is there, then the fighter is. Live-3d L-A review: L-A reached the door two frames after the press, on the frame the game reported it ready.
 - The active look (cel shading and the others) applies to the fighter as it does in a match.
 - Fallback: the enlarged portrait of 3.8, at once and silently, for every case listed in `live-3d.md` section 7 (the setting, Friends rooms and console sessions, renderers that cannot, memory, a fighter not yet on the allow-list, Random). The door's layout is identical in both.
 
@@ -652,7 +660,7 @@ Character select:
 - `css_door_rect[4][4]` and, per door, the kind toggle, name tag, slider and team zones in the same space.
 - `css_ports[i].hover_icon` (0xFF when none), `is_local`, `connected`.
 - Rules as fields: item switch on or off, and a short free-text slot for build tags such as the UCF version.
-- Live-3d round 1 (snapshot version 5), per port: `live_state` (0 none, 1 loading, 2 ready, 3 failed), `live_kind`, `live_costume`, `live_seq` (rises on every change), `live_anim` (0 holding the first frame, 1 playing). The overlay draws the fighter only when the texture the host holds carries the same kind, costume and sequence as the door. A new flag bit, `MU_RUI_FLAG_LIVE3D`, is the only thing the game reads; it is zero in Friends rooms and console sessions.
+- Live-3d round 1 (snapshot version 5), per port: `live_state` (0 none, 1 loading, 2 ready, 3 failed), `live_kind`, `live_costume`, `live_seq` (rises on every change), `live_anim` (0 holding the first frame, 1 playing). The overlay draws the fighter only when the texture the host holds carries the same kind, costume and sequence as the door. (Live-3d L-A review: L-A compares kind and costume only; the sequence is added in L-B's step 0, where it becomes the only proof that a still picture is current.) A new flag bit, `MU_RUI_FLAG_LIVE3D`, is the only thing the game reads; it is zero in Friends rooms and console sessions.
 
 Stage select: `sss_picker_port`; `sss_pick_seconds_left` (or -1). Stage pictures need nothing from the snapshot: the overlay finds them by `sss_hovered_stkind` and `sss_frozen_stadium`, which exist.
 
@@ -688,13 +696,15 @@ Live-3d round 1 takes the live fighter out of P5 and gives it, and the stage pic
 
 | Phase | Scope | Kind | Cost |
 |---|---|---|---|
-| **L-A Proof** | One fighter in door 1, locked, D3D12, offline VS select. Measures the heap, the budgets and the digest before anything else is built. | Game shim, engine, overlay | About 1 week |
-| **L-B Doors** | Four doors, choosing and locked, costumes, teams, CPU, 4:3, all 26 fighters by allow-list, D3D11 and Vulkan, the setting. Needs P2's doors. | Game shim, engine, overlay | 2 to 3 weeks |
+| **L-A Proof** | One fighter in door 1, locked, D3D12, offline VS select. Measures the heap, the budgets and the digest before anything else is built. **Done, reviewed 2026-11-28: 76 (`reviews/live3d-LA.md`).** | Game shim, engine, overlay | About 1 week |
+| **L-B Doors** | Live-3d L-A review: starts with a step 0 of about three days (review items L1 to L6 and X1). Then four doors, choosing and locked, costumes, teams, CPU, 4:3, all 26 fighters by allow-list, D3D11 and Vulkan, the setting. The engine work can run on today's door; the look needs P2's doors. | Game shim, engine, overlay | 2 to 3 weeks |
 | **L-C Online and after** | The Slippi-protocol online select proven by test; VS splash; results winner. Needs P4's blocks for the last two. | Game shim, overlay | 1 to 2 weeks |
 | **L-D Stage pictures** | The hidden producer, its cache and scheduler; stage select recomposed (6.7), cards, loading band. Independent of L-A to L-C. | Host, overlay | 2 to 3 weeks |
 | **L-E Optional** | Two-plane stage pictures; a live stage feed from the producer. | Host | Small; large |
 
 Order rationale: P1 is where players spend their time and it needs nothing from the engine. P2 carries the one risky change (cursor geometry) and should land early enough to be play-tested online. P4 is last because it needs the most new game-side plumbing. L-A can start as soon as P2's doors draw, because it is the cheapest way to find out whether the live fighter holds its budget; L-D depends on nothing in the game and can run beside any phase.
+
+Live-3d L-A review: L-A was built before P2's doors, on the retired draft of the select (the two-row strip and floating heroes of decision 1). It proved the mechanism and the netplay rules, which do not depend on the door. Its place, layer order, port field and halftone could not be scored, and the draft's soft glow behind the fighter (against principle 7) stays until the door of 6.5 replaces it. One fault found on the way is P2's, not L-A's, and comes first: the Redesigned select must be off in console sessions (decision 14).
 
 Each phase ends with a capture set and a score against section 9.
 
@@ -785,3 +795,11 @@ The reasoning for each is in `live-3d.md`; its section 10 has the same list.
 11. **ACCEPTED 2026-11-28 by Carl (all five, as recommended). Friends rooms and console sessions never show live fighters**; they keep the enlarged portraits. Menus are lockstep there and one seat's memory must equal the other's. Confirm, or ask for a setting synced between seats to be priced.
 12. **ACCEPTED 2026-11-28 by Carl (all five, as recommended). Choosing shows a still fighter at 55%; locking brings it to life.** The cheaper variant shows the fighter only once locked. Recommendation: locked first (L-A), choosing in L-B, judged by the budget.
 13. **ACCEPTED 2026-11-28 by Carl (all five, as recommended). The stage select is recomposed** so the stage can be seen: the schematic moves under the name as a section drawing and loses its blast-zone frame. Look at `mockups/stage-select.html` and confirm.
+
+### Open since the live-3d L-A review
+
+The evidence for each is in `reviews/live3d-LA.md`.
+
+14. **Console sessions show the vanilla select.** The Redesigned character select and stage select change the game's own cursor logic and hit boxes, from each player's own setting. In a Friends console session the menus are lockstep, so two players with different settings cannot hold a session. Recommendation: both screens are switched off for everyone inside a console session (players see the vanilla select there), until a setting synced between the seats exists. Confirm, or ask for the synced setting to be priced.
+15. **The live fighter's look waits for the Main Stage doors.** The select on screen is still the retired draft. Recommendation: the engine work of L-B goes ahead now; lighting, the rim colour per door and placement are done on P2's doors. Confirm, or ask for the look to be tuned on the draft first.
+16. **Brighter than L-A.** The live fighter is lit at about half the brightness of the portrait, with the rim light washing over light clothing. The direction is to light it so its own colours stay true (6.5). Say so if the darker look was what you wanted.

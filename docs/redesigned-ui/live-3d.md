@@ -9,6 +9,8 @@ This is the feasibility study and the buildable spec for two decisions Carl has 
 
 Option 1 (disc art enlarged at load, commit a4136a47, `port/runtime/gx/ui_sources/redesigned/upscale.inl`) is done. It is the fallback whenever 3 or 4 cannot show.
 
+**Live-3d L-A review** (2026-11-28). Phase L-A is built and reviewed: `reviews/live3d-LA.md`, 76 of 100, the proof holds. Changed here, each marked "live-3d L-A review": 2.5, 3.1 B and C, 3.4, 3.5, 5 (rules 10 to 12), 6, 7.3, 7.4, 8 (status, criteria 2, 6 and 7, L-B's step 0) and 9.
+
 Nothing in this round was built or run. Every claim about the code cites the file read. File sizes were read from the file table of the NTSC 1.02 disc on this machine. Every time, memory and heap figure that is not a file size is an **estimate** and is marked so; phase A exists to replace the estimates with measurements.
 
 Paths: `M/` is `sourceport/extern/melee/src/melee/`, `B/` is `sourceport/extern/melee/src/sysdolphin/baselib/`, `SH/` is `sourceport/game/shim/`, `GX/` is `port/runtime/gx/`.
@@ -92,6 +94,8 @@ There are two online systems and they differ.
 
 One thing found on the way, outside this feature: with the redesigned character select on, `mu_rui_sync_css_bounds` rewrites the icon hit boxes in game memory (`SH/mu_redesigned_ui.c:515-556`) and the flag is per user. The redesigned select is already kept off in the Friends lobby (`mu_lobby_css()`, `mu_redesigned_ui.c:245`); whether every console session goes through that check was not verified. It should be, before P2 is called online-safe.
 
+Live-3d L-A review: verified by reading, and it does not. A console session runs the offline VS select, where `mu_lobby_css()` is false; `mu_rui_css_active()` and `mu_rui_sss_active()` (`mu_redesigned_ui.c:236, 258`) never ask `mu_console_active()`; and over thirty branches of `mncharsel.c` (cursor thresholds, the roster test, header and name-tag hits) and the stage select's hit test follow them, from each seat's own display setting. Two seats with different settings desynchronise. Ruling: both functions return 0 in a console session, with a join pending or locked, and during resimulation; this is fixed before phase L-B starts (`reviews/live3d-LA.md`, X1 and 4.2).
+
 ---
 
 ## 3. Option 3: live fighter in the door
@@ -121,14 +125,14 @@ One thing found on the way, outside this feature: with the redesigned character 
 **B. Host side: tag, resolve, hand over.**
 
 - `GX/gx_core.cpp`: decode token `0xF9` beside `0xF8` (`:1173`); the next `EfbCopy` gets `live_slot`, `live_kind`, `live_costume`, `live_seq` (new fields, `gx_core.h:184`).
-- Each backend, in its copy function: a copy with `live_slot >= 0` does not go into the address map. It runs a **live-view resolve**: one blit from the EFB colour and depth rectangle into a per-slot RGBA8 texture whose size is the door's size in screen pixels. The shader box-filters the supersampled source and writes premultiplied colour with alpha taken from depth (anything drawn is opaque; the cleared background is transparent), raised by the EFB's own alpha where the pixel format keeps one. This is where anti-aliasing of the silhouette comes from: at 1080p the source is 960 x 1200 for a 300 x 304 destination.
+- Each backend, in its copy function: a copy with `live_slot >= 0` does not go into the address map. It runs a **live-view resolve**: one blit from the EFB colour and depth rectangle into a per-slot RGBA8 texture whose size is the door's size in screen pixels. The shader box-filters the supersampled source and writes straight colour (live-3d L-A review: not premultiplied; the overlay blends straight alpha, and the texture is never filtered because it is drawn one texel to one screen pixel) with alpha taken from depth (anything drawn is opaque; the cleared background is transparent), raised by the EFB's own alpha where the pixel format keeps one (not built in L-A; due with the allow-list in L-B). When the source cell is smaller than a destination pixel (internal resolution set below the door's size) the taps are bilinear, never one nearest tap (live-3d L-A review). This is where anti-aliasing of the silhouette comes from: at 1080p the source is 960 x 1200 for a 300 x 304 destination.
 - `GX/gx_backend.h`: two calls. `set_live_view_size(slot, w, h)` from the overlay; `live_view(slot, LiveView*)` returning the texture as an `ImTextureID`, its size, the tag bytes and its age in presented frames.
 - ImGui handle: D3D12 takes a slot from the allocator at `pc_settings.cpp:3973` and creates a view of the slot texture; D3D11 passes the view; Vulkan calls `ImGui_ImplVulkan_AddTexture` once per slot texture.
 - D3D12 first (`execute_copy`, `gx_d3d12.cpp:4635`), then D3D11 (`gx_d3d11.cpp:1742`) and Vulkan (`gx_vulkan.cpp:2566`).
 
 **C. Overlay: draw it.**
 
-- `menus::draw_css` (`GX/ui_sources/redesigned/menus.inl:837`) asks for slot `i` when it draws door `i`. If the view's tag equals the door's fighter and costume in the snapshot, and it is no older than two presented frames, it draws the model (3.4). Otherwise it draws today's portrait (`DiscAssetBank::csp_portrait`, `assets.inl:641`). Section 7 lists every case.
+- `menus::draw_css` (`GX/ui_sources/redesigned/menus.inl:837`) asks for slot `i` when it draws door `i`. If the view's tag equals the door's fighter, costume and sequence in the snapshot (live-3d L-A review: the sequence was missing from this sentence, though DIRECTION section 7 has it; the low byte the token carries is compared), and it is no older than two presented frames, it draws the model (3.4). A still model (choosing, Motion Reduced or Off) is drawn and resolved once, when it becomes ready and whenever the slot texture is recreated; for it the age rule does not apply and the tag alone says the picture is current (live-3d L-A review). The door's rectangle is snapped to whole screen pixels after the overlay's scale, and the view is requested and drawn at exactly that size (live-3d L-A review: at 1440p and at 1200 lines L-A drew a 542-row texture into 541.33 pixels). Otherwise it draws today's portrait (`DiscAssetBank::csp_portrait`, `assets.inl:641`). Section 7 lists every case.
 - Cost to the overlay: two textured quads per door.
 
 ### 3.2 Why this and not the others
@@ -156,7 +160,7 @@ Camera framing comes from a host table (`GX/ui_sources/redesigned/tables.inl`, 2
 - **Where.** A rectangle 300u wide and 304u high (the field's full height), 10u in from the field's right edge, bottom on the bottom bar. At 4:3 it is flush right. It replaces the portrait; nothing else in the door moves.
 - **Layer order in the field**, bottom to top: port gradient, halftone, ghost numeral, **model shadow, model**, series label and name, `micro` flash. The name is always in front of the model.
 - **Framing.** Three-quarter view, turned 25 degrees toward the name. Tall fighters are cut at the knee by the bottom bar with the head about 20u under the top bar; fighters under 12 world units tall (the round and the small) stand whole on the bottom bar. The model never leaves the field and never covers the costume pips.
-- **Light.** Key light `paper` from the name's side and above; ambient at 35%; **rim light in the door's colour** from behind on the far side: the port's bright colour, the team's colour in teams, CPU grey on a CPU door. The rim is how "port-colour lit" is done; the fighter's own colours stay true.
+- **Light.** Key light `paper` from the name's side and above; ambient at 35%; **rim light in the door's colour** from behind on the far side: the port's bright colour, the team's colour in teams, CPU grey on a CPU door. The rim is how "port-colour lit" is done; the fighter's own colours stay true. Live-3d L-A review: at 35% ambient the fighter came out at half the portrait's brightness (Fox: mean luminance 68 of 255 against 137, 30% of the model under 32) and the rim tinted 12% of it. L-B retunes the rig (ambient 55 to 60%, the key nearer the camera, the rim further behind) to this reference test, Fox in the default costume on the P1 door: mean luminance 100 or more inside the matte, under 10% of it below 32, under 6% of it tinted by the rim.
 - **Separation.** A hard shadow: the model's silhouette in `void` at 45%, offset (8, 8)u, clipped to the field. It is one more quad with the same texture and a `void` tint. A red fighter on the red door must still read; acceptance is a capture of each port colour's own-coloured costume.
 - **Choosing** (coin in hand): the model holds the first frame of its idle pose at 55% opacity. **Locked**: full opacity and the idle animation plays; the field flashes `paper` for `micro` as today. Lock-in is therefore visible in motion as well as in the word LOCKED.
 - **Motion setting.** The idle animation is ambient: Reduced and Off hold the first frame. Nothing about the model tweens in or out; it is there or the portrait is.
@@ -174,6 +178,7 @@ Camera framing comes from a host table (`GX/ui_sources/redesigned/tables.inl`, 2
 | Slot texture | VRAM | door pixels x 4 bytes: 0.4 MB at 1080p, 1.5 MB at 4K, per door |
 | Fighter textures in the host's cache | VRAM | the same ones a match would load |
 
+- Live-3d L-A review, measured (Fox, one door): files 633,152 bytes in heap 0; about 149 KB more stays in the engine's object pools after the first load and is reused by later loads (it does not grow, and the scene change returns it); the load takes 0.26 to 0.35 ms from a plain ISO; heap 0 has 15.79 MB free of 21.44 MB with four doors locked and the feature off (gate 0). The pools' share counts against the module cap, and the heap floor is tested again, with 256 KB added, just before the model is built.
 - Module cap: 6 MB of heap 0. A load that would pass the cap, or leave heap 0 with under 1 MB free, is refused and the door keeps the portrait (7.5).
 - Load on a selection change (estimates): disc read under 1 ms warm from a plain ISO; parse and model build 0.2 to 1 ms; first draw on the render thread decodes 10 to 20 textures and may compile pipelines once (the pipeline cache and `GX/prewarm.h` exist for this). The frame the load lands on is the "one frame on a lock-in" of the menu budget; see section 6.
 - If compressed disc images push the read past the budget, phase B moves the read to a host worker that fills a block the module owns and flips `live_state` on a frame boundary.
@@ -266,6 +271,9 @@ The stage pictures need no rules: they are another process. These are for `SH/mu
    - **YouGame console sessions and Friends rooms: off, always.** Menus are lockstep there and a joining guest is checked with a full memory hash; one seat's heap 0 must equal the other's. The flag reads as zero whenever `menus_lockstep` is true or `mu_lobby_css()` is. This is a hard rule, not a phase.
    - Slippi-protocol online select: the screen is local, the seed is replaced at match start and heap 0 is rebuilt, so the rules above are sufficient in principle. It stays off until phase C proves it by test.
 9. **Clean Replays**: the flag is zero with the rest of the Redesigned UI (`redesigned_ui.cpp:318-319`).
+10. **Every entry point checks the session** (live-3d L-A review). The frame call and the camera callback share one guard (session rules, flags, join lock), and either one stops the module. L-A checked in the frame call only, and the select's frame function returns before reaching that call while a join is locked, so the camera callback kept drawing. Drawing writes game memory (the light list is rebuilt in the pools every drawn frame), and drawn frames are not lockstep.
+11. **The import list is the rule** (live-3d L-A review). Beyond the HSD, GX and OS calls it uses today, `mu_live3d.c` may link against exactly `ftParts_8007487C`, `lbAnim_8001E6D8`, `viGetCharAnimByIndex`, `gm_GetCurrentGameMode`, the read-only tables `ftData_803C1F40`, `ftData_803C2360`, `ftData_803C2468`, `ftData_UnkIntPairs` and `CostumeListsForeachCharacter`, and `HSD_RandSeedPtr`. The list is checked in, and a build step fails on any other symbol (`nm -u` on the object).
+12. **No static outside the exclusions** (live-3d L-A review), test switches included.
 
 What cannot be made safe: turning it on in a lockstep session for one seat only. Making it identical on both seats (a synced setting) is possible but is new session protocol; not proposed.
 
@@ -283,6 +291,14 @@ DIRECTION section 5 budgets the overlay: 0.5 ms and 15k vertices a frame, with t
 | GPU | 0.6 ms at 1080p, 1.5 ms at 4K, four slots. | None. |
 | Stage picture | One full-screen quad; 0 ms extra on the overlay. | Decode on the worker; the swap frame stays inside the 0.5 ms. |
 
+Live-3d L-A review. Measured in L-A, one fighter: animation 0.005 ms a frame (inside 0.08); load 0.27 ms (inside 1.5); recording the resolve 0.008 to 0.017 ms; overlay unchanged. **Not measured in L-A: the draw.** `live3d_sim_us` timed the animation step only; the model's GX commands (simulation thread, in the camera callback) and their execution (render thread) were in no line, and the GPU was not timed. The reviewer's wall-clock runs put the whole of it at +0.49 ms a frame for one fighter, the same at 1080p and 4K and the same with the pose held. Until measurements replace them, these stand in for the table's simulation and render rows:
+
+- The budget line gains `l3draw` (simulation thread, the camera callback), `l3rt` (render thread, the commands between a slot's two tagged copies) and `l3gpu` (a timestamp query over the same span and the resolve).
+- Provisional ceiling: 2.0 ms of CPU a frame across both threads for four fighters that are playing; 0.6 ms for one.
+- A still fighter (choosing, Motion Reduced or Off) is drawn once (3.1 C) and costs nothing in steady state.
+- If four playing fighters cannot hold 2.0 ms on the reference machine, the idle animation is drawn on every second frame before anything else is cut.
+- The GPU targets of the table stand and are confirmed or revised by `l3gpu`, also with MSAA 8, where each tagged copy forces a full-frame resolve.
+
 - `MELEE_TEST_RUI_BUDGET=1` (`redesigned_ui.cpp:533`) gains `live3d_sim_us`, `live3d_slots`, `live3d_resolve_us` on its line, and `tools/rui_measure.py budget` reads them with the same rule as today: the median over at least 20 runs of each run's worst frame per event.
 - A lock-in may therefore cost, once: the overlay's existing one frame over 0.5 ms, plus one simulation frame up to 1.5 ms of module time. Neither may repeat within four frames.
 - The producer process is outside every budget because it never runs during a match and is not the game the player is in; its only limit is that menu frames of the main process stay inside theirs while it runs (checked in phase D).
@@ -295,8 +311,8 @@ The door shows the enlarged disc portrait, exactly as today, whenever any of the
 
 1. **Off.** The setting is off, the Redesigned select is not active (`mu_rui_css_active()` is 0: MEX builds, lobby, Squad Strike, ranked animation), or Clean Replays is on.
 2. **Session.** A console session or Friends room, always. The Slippi online select until phase C passes.
-3. **Renderer.** A backend without the live-view resolve (D3D11 and Vulkan until phase B); path tracing, RTX, the Remix layer, DLSS 5, frame generation; low-spec mode. The backend reports "no live view" and the game is told through the flag, so it creates nothing.
-4. **Not ready or not matching.** `live_state` is not 2; the texture's tag differs from the door's fighter or costume; the texture is more than two presented frames old; the screen is leaving.
+3. **Renderer.** A backend without the live-view resolve (D3D11 and Vulkan until phase B); path tracing, RTX, the Remix layer, DLSS 5, frame generation; low-spec mode; DLSS, XeSS and FSR until each has passed a still-model matte burst with no changing frame (live-3d L-A review: they draw at a lower scale with a moving sub-pixel offset, and no build with them was at hand). The backend reports "no live view" and the game is told through the flag, so it creates nothing.
+4. **Not ready or not matching.** `live_state` is not 2; the texture's tag differs from the door's fighter, costume or sequence; a playing model's texture is more than two presented frames old; the slot texture was recreated and has not been resolved into since (live-3d L-A review); the screen is leaving.
 5. **Memory.** The load would pass the 6 MB module cap or leave heap 0 under 1 MB; an object pool is exhausted; the slot texture cannot be created (out of video memory). Checked before allocating. A refusal sets `live_state = 3` and never asserts.
 6. **Fighter.** Not on the allow-list; Random; a locked fighter; an empty or closed door.
 7. **Data.** The costume file fails the parse check (a malformed mod).
@@ -312,8 +328,8 @@ Test switches: `MELEE_TEST_RUI_NO_LIVE3D=1` (never create slots); `MELEE_TEST_RU
 
 | Phase | Scope | Size |
 |---|---|---|
-| **L-A Proof** | One fighter in door 1, locked state, D3D12, offline VS select, 1080p. Fox and Falco only (the harness can already select them). | About 1 week |
-| **L-B Doors** | Four doors, choosing and locked, costumes, teams and CPU doors, 4:3, the 26-fighter allow-list, D3D11 and Vulkan, the setting, the budget lines. | 2 to 3 weeks |
+| **L-A Proof** | One fighter in door 1, locked state, D3D12, offline VS select, 1080p. Fox and Falco only (the harness can already select them). **Built and reviewed 2026-11-28: 76, the proof holds (`reviews/live3d-LA.md`).** | About 1 week |
+| **L-B Doors** | Step 0 (live-3d L-A review, about three days): review items L1 to L6 and X1, the load measured from a compressed image, criteria 2, 6 and 7 run again. Then: four doors, choosing and locked, costumes, teams and CPU doors, 4:3, the 26-fighter allow-list, D3D11 and Vulkan, the setting, the budget lines. The engine work can start on today's door; the look (lighting, rim colour per door, placement) needs P2's doors. | 2 to 3 weeks |
 | **L-C Online and after** | Slippi online select proven by test; VS splash; results winner. | 1 to 2 weeks |
 | **L-D Stage pictures** | Producer mode, scheduler, cache, stage select and loading band layout, cards. Independent of A to C; can run in parallel. | 2 to 3 weeks |
 | **L-E Optional** | Two-plane pictures; stage live feed. | Small; large |
@@ -327,12 +343,12 @@ Scope: `SH/mu_live3d.c` with one slot; the three call sites in `mncharsel.c`; to
 Pass criteria, all measured hands-off:
 
 1. **It shows.** `css_live3d_p1` at 1920 x 1080 on D3D12: inside the door's model rectangle the picture differs from the same shot taken with `MELEE_TEST_RUI_NO_LIVE3D=1`, and the model's alpha covers between 15% and 60% of the rectangle (`rui_measure.py live3d`).
-2. **It is at the window's resolution.** The logged slot texture is at least the rectangle's pixel size at 1080p, 1440p and 4K, and the source rectangle is at least as large.
+2. **It is at the window's resolution.** At 1080p, 1200 lines, 1440p and 4K, with the internal resolution on auto, the door's rectangle has whole edges in screen pixels, the slot texture is exactly that size, and the source rectangle is at least as large. (Live-3d L-A review: was "the texture is at least the rectangle's size at 1080p, 1440p and 4K", which L-A met while resampling at 1440p.)
 3. **Input first, never wrong.** In `burst_css_live3d_lockin` every frame shows either the portrait or the model of the door's fighter; the name is correct on frame 0; the model is up within three presented frames of `live_state = 2`. Switching Fox to Falco never shows Fox under Falco's name.
 4. **It lives.** Over 60 frames of the locked burst the silhouette changes and the first and last loop frames match; with Motion: Off it does not change.
 5. **Display-only, by digest.** A scripted run (select, stage select, 600 match frames, fixed `--rng-seed`) produces the same `--state-digest` file with the feature on and off (`tools/digest_compare.py`), the same seed on match frame 0, and the same hash of heaps 3, 4 and 5 on match frame 0.
-6. **No leak.** Fifty pick and take-back cycles return heap 0's free size to its starting value exactly.
-7. **Budget.** The lines of section 6 hold over 20 runs; the count of menu frames over 0.5 ms is no higher than with the feature off, except the one allowed per lock-in.
+6. **No growth.** Over fifty pick and take-back cycles, every block the module allocated is returned (module bytes 0 after each take-back); heap 0's free size with the door empty, against a feature-off run, stops changing by the third cycle; what stays is under 256 KB per door; and heap 0's free size at the next entry to the select equals the first entry's. (Live-3d L-A review: was "No leak: return heap 0's free size to its starting value exactly". The engine's object pools keep their pages until the scene change, as they do for every vanilla object; L-A measured 149 KB, constant from the second cycle to the fiftieth, and returned in full at the scene change.)
+7. **Budget.** The lines of section 6 hold over 20 runs; the count of menu frames over 0.5 ms is no higher than with the feature off, except the one allowed per lock-in. (Live-3d L-A review: not proven in L-A, because the draw and the GPU were not measured. It is run again in L-B's step 0 with `l3draw`, `l3rt` and `l3gpu`.)
 8. **Fallbacks.** Each `MELEE_TEST_RUI_LIVE3D_FAIL` value yields a capture identical to the feature-off door and a clean log. With `--rui off` the picture is byte-identical with and without the flag.
 9. **The picture underneath.** A debug dump of the presented game picture (before the overlay) is the erase colour in every pixel.
 
@@ -340,6 +356,7 @@ L-A does not need: hover loads, costumes other than the default, other ports, ot
 
 ### Later phases, acceptance in brief
 
+- **L-B, added by the live-3d L-A review:** criterion 7 for four playing doors inside section 6 as revised, and no steady cost for four still doors; the session test (a session made active on frame N with a model on show: from N no `0xF9` token is sent, and heap 0's free size and hash stop changing); heap 0 still over 7 MB free with four doors on show; the lighting reference test of 3.4; one HDR capture beside a portrait; START pressed on the lock-in frame.
 - **L-B:** a 26 x default-costume capture sheet with each fighter either correct or on the portrait by rule; each port's own-coloured costume reads against its door; 4:3 and 21:9 captures; the L-A criteria on D3D11 and Vulkan; a state differing between backends is scored on the worst (DIRECTION section 9).
 - **L-C:** 200 scripted Slippi-protocol sessions (the existing two-instance harness: `--online-test`, `--p2p-*`, `--state-digest`) with the feature on at one seat and off at the other, zero digest differences; the console-session flag check proven by a test that asserts no slot is ever created with `menus_lockstep` true.
 - **L-D:** a contact sheet of every stage's picture with no fighter, HUD or effect pixel; `sss_hover` and `sss_confirm` captures with pictures present and with `MELEE_TEST_RUI_NO_STAGE_PHOTOS=1`; main-process menu frames inside budget while the producer runs; deleting the cache mid-session leaves option 1 art and no error.
@@ -373,7 +390,8 @@ python tools/digest_compare.py <off.csv> <on.csv>
 ```
 
 - The reference "off" set is the same run with `MELEE_TEST_RUI_NO_LIVE3D=1`.
-- `redesigned_ui_test --render-previews` gets a synthetic slot texture (the mannequin of the style frames) so the door layout can be scored with no disc.
+- `redesigned_ui_test --render-previews` gets a synthetic slot texture (the mannequin of the style frames) so the door layout can be scored with no disc. (Live-3d L-A review: not built in L-A; it is in L-B's scope.)
+- Live-3d L-A review: L-A's checks are `tools/live3d_probe.py` (gate 0 and the nine criteria, results in `captures/rui/live3d/`), which stands in for the `rui_capture.py` and `rui_measure.py` commands above. The reviewer's extra runs (aspects, MSAA, internal resolution, re-entry, wall-clock cost, upscalers) are in `captures/rui/live3d_review/_scripts/`; they become probe checks in L-B.
 - The style frames: `mockups/character-select.html`, `character-select-ready.html`, `character-select-43.html`, `stage-select.html`, `loading.html`, rendered by `mockups/render.ps1` (headless).
 
 ---
