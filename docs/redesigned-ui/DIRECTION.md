@@ -18,6 +18,8 @@ Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects a
 
 **Mockup round 3, designer A** (2026-11-29). The frames were scored in `reviews/mockups-r2.md` (mean 89.5). This round answers it for the match, the select screens and the screens after the match: the missing states are drawn, the frames that contradicted the text are made true, series emblems and pixel stock icons are in, and three motion conflicts are settled in favour of the principles. Changed here, each marked "mockup round 3": 3.8, 4.2, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.12, 6.14, 6.17, 6.18 and 10 (questions 25 to 28). No principle and no token changed.
 
+**Mockup round 3, designer A, second pass** (2026-11-29). Added: the 4:3 frame of every surface in A's scope (21 renders at 1440 x 1080; `#r43` on any of those files), seven motion strips (`mockups/motion.html`), the HUD's preference states and the gutter layout, stage select confirmed, ranked set picked and timeout. Changed here, marked "mockup round 3": 4:3 notes written for 6.1, 6.12 and 6.14 (they had none) and corrected in 6.7, 6.8, 6.13 and 6.17; 6.9 (GO! is 320u on every aspect); 6.10; and question 29.
+
 **Mockup round 3, designer B** (2026-11-29). The same review listed whole surfaces with no frame. This round draws them: the menus under the main menu (submenus, rules and the two switches, Tournament Melee, event match, trophies, records, sound test, options and the confirm), the online menu's other states with the sign-in panel, an online match that stops, the arena room, the seven other pages of F1 settings with four new controls, the controller test, the replay bar, the Practice menu and warm-up, the readouts in a match and the host's prompts. Changed here, each marked "mockup round 3": 6.15, 6.16, new 6.19 to 6.34 and 10 (questions 29 to 33). No principle and no token changed.
 
 ---
@@ -360,6 +362,7 @@ Each entry gives layout, hierarchy, states and the signature. Style frames are n
   - Mockup round 3: the two name tags above the band are gone. **The match's HUD is already in place**: the plates of 6.10 at their match positions, reading what a match reads before GO (0%, every stock, the timer at its start). From confirm to GO three things stay put: the picture, the band and the plates. More than two sides: columns, and `paper` end-caps on the band. Under the band, one `mono` line at y 664: mode left, rules right. Frames: `loading.html`, `#ready`, `#four`, `#online`.
   - The picture and its scrim run to the bottom edge; nothing under the band is flat ink (mockup round 3).
   - An online load reads "CONNECTING" with the opponent's code and ping in place of "LOADING STAGE" and the legality word; the line under the band names the set and the game.
+  - 4:3 (mockup round 3; there was no note): the band is the READY band and is the same at every aspect; the stage name is 120u from x 136 and the loader ends at x 1304; the plates follow 6.10.
   - When the game reports the stage ready the name and the loader are replaced by "READY" on the same frame; the band does not move, resize or re-wipe.
 - Anything longer than 400 ms must show the scan bar and a noun ("LOADING STAGE", "CONNECTING"). A bare spinner is never enough.
 
@@ -547,14 +550,14 @@ States:
 - Random hovered: hero name "RANDOM"; the schematic cycles the legal stages' outlines every 400 ms with no tween.
 - Confirmed (`sss_confirmed`): the card flashes `paper` (`micro`), then everything but the full-bleed preview leaves in 80 ms and the load band of 6.1 wipes in.
 - Online: a chip under the tools (ending at x 1810, y 96 to 130) says whose pick it is, with the remaining time in tabular cells when the game provides it.
-- Frames (mockup round 3): `stage-select.html`, `#nohover`, `#random`, `#casual` (a stage outside the hand table: an outlined "CASUAL" chip, dashes for the facts that are not known, the blast-zone frame and "NO SCHEMATIC"), `#counterpick` (an inverted `paper` "COUNTERPICK" chip, the online pick chip).
+- Frames (mockup round 3): `stage-select.html`, `#nohover`, `#random`, `#casual` (a stage outside the hand table: an outlined "CASUAL" chip, dashes for the facts that are not known, the blast-zone frame and "NO SCHEMATIC"), `#counterpick` (an inverted `paper` "COUNTERPICK" chip, the online pick chip). `#confirmed`: the card is `paper` (its picture at 15%, its name bar `paper` with `void` type) for `micro`.
 - MEX builds: vanilla.
 
 Signature: the schematic. Mockup round 3: on a hover the drawing is shown complete on frame 0, with its numbers; once the cursor has rested on the stage for `fast` the body and platforms draw on once over 700 ms (`swift`, stroke-dash reveal). A moving cursor never starts the draw, so nothing a player triggers more than once a second runs longer than `fast` (4.2). With reduced motion it stays complete. Live-3d round 1: it is now read against the stage itself, the drawing at the left and the real thing at the right, both changing on the same frame.
 
 Schematic data: phase 2 ships a hand table of line segments for the seven legal stages, taken from the decomp's stage data and verified there (the numbers in the style frame are illustrative). Other stages show the blast-zone frame and "NO SCHEMATIC". Phase 5 may publish live collision instead.
 
-4:3: stage name at 120u; the picture's ledge line is centred on (1040, 300) at 3.3u per unit (the same file, scaled by 0.75) and the left gradient ends at x 800; the facts stay 2 x 2 and the schematic is 420 x 140u at (400, 356), at 1.2u per unit; cards about 168u wide.
+4:3: stage name at 120u; the picture's ledge line is centred on (1040, 300) at 3.3u per unit (the same file, scaled by 0.75) and the left gradient ends at x 800; the facts stay 2 x 2 and the schematic is 420 x 140u at (400, 356), at 1.2u per unit; seven cards of 172u with 9u gaps and 21u between groups, from x 77; the 23 other stages stand in three rows of eight, 156 x 52u with 8u gaps, so their names keep their size (mockup round 3; frame `stage-select.html#r43`).
 
 ### 6.8 Ranked set screen, rank reveal, VS splash
 
@@ -581,9 +584,9 @@ Three rows, read top to bottom: who, what and how long, on what. Select-screen m
   - Picked: the card flashes `paper` (`micro`), everything but that stage's picture leaves in 80 ms and the load band of 6.1 wipes in.
 - Footer: "A Strike" (or "A Pick"), the stick glyph and "Move"; right, the rules in `mono`. When the local player is not the one to act, the prompts are replaced by "WAITING FOR NOVA" in `haze`.
 
-4:3: doors 400u wide; the centre column 480u with "GAME 1" at 120u and the order list 400u wide; band text 58u and countdown 68u, starting at x 140 and ending at x 1300; five cards of 252u.
+4:3: doors 400u wide; the centre column 480u with "GAME 1" at 120u and the order list 400u wide; band text 58u and countdown 68u, starting at x 140 and ending at x 1300; five cards of 245u in a row inset by its shear (six: 202u), names at 23u (mockup round 3; frame `ranked-set.html#r43`).
 
-Frames (mockup round 3): `ranked-set.html`; `#waiting` (the other player acts: their door carries the signal frame, yours is at 70%, the band's cap is on their side, the countdown is `paper`, no cursor is drawn and the footer reads "WAITING FOR NOVA"); `#counterpick` (game 2: a pip filled, six cards, the loser picks, the countdown in `danger`).
+Frames (mockup round 3): `ranked-set.html`; `#waiting` (the other player acts: their door carries the signal frame, yours is at 70%, the band's cap is on their side, the countdown is `paper`, no cursor is drawn and the footer reads "WAITING FOR NOVA"); `#counterpick` (game 2: a pip filled, six cards, the loser picks, the countdown in `danger`). `#picked`: on the frame of the pick the card is `paper` for `micro` and the band names the stage ("VESPER PICKED POKEMON STADIUM"), with no countdown; 80 ms later everything but that stage's picture leaves. `#timeout`: at 0:00 the game acts for the player at random on that frame; the band reads "TIME · STRUCK AT RANDOM" (or "TIME · PICKED AT RANDOM") for one second and the chip on the card adds "· TIME".
 
 #### VS splash
 
@@ -620,7 +623,7 @@ A menu-class screen of its own (64u margins, grid at 55%, registration marks), n
 
 Sequence (mockup round 3: **the rating no longer counts**; principle 2 outranks this surface, and its test, no captured frame shows an intermediate digit, holds here too). Frame 0: everything is on screen with the **new** rating and its delta blade; the rank's name is the old rank's (in `paper`, no plate) and the ladder is filled to the old rating (frame `#frame0`). 0 to 300 ms: only the ladder's span grows to the new rating (`swift`). 300 ms: on a change of rank the plate wipes in from the left (`base`, `snap`) and the name is redrawn as the new rank in the plate's style inside the plate's current rect (the split-colour rule of 4.7), so no frame shows the new rank without its plate. Then it holds. A or START on the first press jumps to the end state; the second continues. Reduced and Off: the end state on frame 0.
 
-4:3: the plate is 990u wide and the rank's name fits by shrinking (to no less than 150u); the rating is 150u; the set plate is 480u wide at x 900 and loses the connect code; the facts are not drawn.
+4:3 (frame `rank-reveal.html#r43`): the plate is 930u wide, so it ends 50u before the set plate (mockup round 3: it was 990u and ran under it), and the rank's name fits by shrinking (to no less than 150u); the rating is 150u; the set plate is 480u wide at x 900 and loses the connect code; the facts are not drawn.
 
 Frames (mockup round 3): `rank-reveal.html` (promotion, at rest), `#frame0`, `#down`, `#same` (a lost set, no change of rank), `#placement` ("UNRANKED" in `haze`, no rating, and five slots in the ladder's place: `paper` for a set won, hatched for a set lost, `ink-600` for sets to come).
 
@@ -629,7 +632,7 @@ Frames (mockup round 3): `rank-reveal.html` (promotion, at rest), `#frame0`, `#d
 Frames: `mockups/hud.html#ready`, `#go`, `#intro`, `#game`, and (mockup round 3) `#four ready` (`paper` caps), `#four game` (a team's underline and chip), `#time timeup`, `#sudden`, `#complete`, `#failure`. The READY and GO frames show a match that has not started: 0%, every stock, the timer at its start, no game won. Driven by `match_banner` and `match_banner_frame`; timings below are in game frames at 60 Hz. Hidden entirely when `MU_RUI_HUD_PREF_NO_GO_TEXT` is set.
 
 - **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands. The moving edge of every wipe leans 10 degrees like the blades; no wipe cuts on a vertical (round 2).
-- **GO!**: `display-xxl` 400u, `signal`, 14u `void` outline, (14, 14) shadow. The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). Both scale with the type (4:3: 320u type, 11u outline, (11, 11) shadow). Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
+- **GO!**: BC 900 **320u on every aspect** (mockup round 3: at 400u it covered both fighters at their spawn points for the half second in which the first input of a match is made; frame `hud.html#go`), `signal`, 11u `void` outline, (11, 11) shadow. GAME! and TIME! end a match and stay at 400u with 14u (320u and 11u at 4:3). The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). Both scale with the type (4:3: 320u type, 11u outline, (11, 11) shadow). Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
 - **GAME!**: same construction in `paper`, with a 16u underline (13u at the 4:3 size; round 2, was 12u) in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, 16u below the baseline, as wide as the word. Round 2: a tag-style chip, 44u high and outlined, is docked at the underline's left end with the winner's port label ("P1", "CP3", or the team name), because colour alone fails the grayscale test of principle 3. Holds as long as the game holds.
 - **TIME!**: as GAME!, without an underline and with nothing beneath it. (Round 1 removed the 96u timer digits: at TIME! they can only read 00:00.00, and the timer at the top already says so.)
 - **SUDDEN DEATH**: the READY band with its two edges in `danger` and hatched `danger` end-caps (170u, 8u stripes on a 14u pitch); the band's field stays `ink-900`, because `danger` is never a field (3.1); text `paper`, tracking 0.12em.
@@ -638,7 +641,7 @@ Frames: `mockups/hud.html#ready`, `#go`, `#intro`, `#game`, and (mockup round 3)
 
 ### 6.10 Match HUD
 
-Frames: `mockups/hud.html`, `#bright`, `#four bright`, `#game`, and (mockup round 3) `#ffa` and `#ffa bright` (four port colours, "× 7" stocks, two CPUs as CP3 and CP4, an eliminated plate), `#time` (the timer under 60 s, a score per player, an empty port's empty column), `#coin`, `#stamina` (the timer under 10 s), `#classic` (1v1 in Classic columns, Nana's value, a timer counting up), `#emblems`, `#strip` (the stock loss, six frames at 60 Hz). Mockup round 2 redrew the frame to this text as it stands after review round 4 (the tag's outline and anchor edge, the delta chip's notch, the two-column set score, the last-stock comb, a CPU in its port's colour, the lens ring, GAME! with its underline and chip). Nothing in this section changed.
+Frames: `mockups/hud.html`, `#bright`, `#four bright`, `#game`, and (mockup round 3) `#ffa` and `#ffa bright` (four port colours, "× 7" stocks, two CPUs as CP3 and CP4, an eliminated plate), `#time` (the timer under 60 s, a score per player, an empty port's empty column), `#coin`, `#stamina` (the timer under 10 s), `#classic` (1v1 in Classic columns, Nana's value, a timer counting up), `#emblems`, `#strip` (the stock loss, six frames at 60 Hz). Second pass: `#minimal` (percents hidden and the timer hidden: the stock row and the tag close up), `#hours`, `#fade` (a plate at 35% while its own fighter stands in it), `#gutter`, and the 4:3 frames `#r43`, `#four bright r43`, `#ffa r43`, `#go r43`, `#game r43`. Mockup round 2 redrew the frame to this text as it stands after review round 4 (the tag's outline and anchor edge, the delta chip's notch, the two-column set score, the last-stock comb, a CPU in its port's colour, the lens ring, GAME! with its underline and chip). Nothing in this section changed.
 
 **Position.** Bottom of the frame, as in every Smash game. What changes is the horizontal layout for two players.
 
@@ -692,7 +695,7 @@ When damage falls (healing, respawn) the value just changes.
 
 **Legibility over every stage.** The 6u outline and the hard shadow are the mechanism. Acceptance is by capture on Fountain of Dreams (bright floor), Yoshi's Story (saturated), Pokemon Stadium (busy), Final Destination (dark), Brinstar (red) and Dream Land, at 0%, 60%, 120% and 180%. No per-stage tuning and no backing panels.
 
-**Gutter layout** (optional, phase 5): when the game is 4:3 inside a 16:9 window, the 240u gutters can hold the plates as vertical cards (portrait, tag, digits at 112u, stocks), leaving the game frame untouched, as on a tournament stream. Off by default.
+**Gutter layout** (optional, phase 5): when the game is 4:3 inside a 16:9 window, the 240u gutters can hold the plates as vertical cards (portrait, tag, digits at 112u, stocks), leaving the game frame untouched, as on a tournament stream. Off by default. Mockup round 3 (frame `#gutter`): a card is 240u wide from y 250: a 56u port block (the label in BC 800 40u), a 200u port-colour field with the fighter's stock icon at 120u (nearest-neighbour, it is pixel art), the name on a 44u `ink-900` bar with the 3u port edge, the digits, then the stock row. 1v1 puts P1 in the left gutter and P2 in the right; with three or four players each gutter holds two cards at 0.5 height without the field. The timer stays at the top centre of the game's picture.
 
 4:3: nothing changes for 1v1; four-player columns start at `60 + 345k` u at scale 0.72.
 
@@ -733,6 +736,7 @@ Frame: `mockups/results.html`. Needs the results block of section 7; vanilla unt
 - Frames (mockup round 3): `results.html`, `#four` (offline, a CPU wins in its port's colour), `#teams` (two figures, both names at 150u, rows under a chip per team), `#nocontest`.
 - Sequence: blade 0 ms; winner (or portrait) 120 ms; label 140; name 180; tag 240; right column 200 to 380; bars grow from the centre over 420 ms starting at 380. A or START skips to the end state on the first press and continues on the second; nothing delays the first press being accepted.
 - 1-P results (Classic, Adventure, All-Star, Stadium records) keep vanilla in this round.
+- 4:3 (mockup round 3; there was no note; frame `results.html#r43`): the blade's edge stands at x 590 at the bottom edge; the figure is 620u; the name fits to 520u (250u for a three-letter name); the column runs from x 850 to the 60u margin with names at 36u and values at 38u.
 
 Signature: the winner blade.
 
@@ -765,7 +769,7 @@ Motion: the scrim fades in over `fast`; the window is there on frame 0 and does 
 
 Content: the Redesigned UI section (Customize) holds Enable Redesigned UI and under it Match HUD, timer and banners; Pause menu; Title and main menus; Character and stage select (note: "Vanilla in Friends rooms", decision 14); then HUD layout (Centre console / Classic columns / Gutter when available), Motion (Full / Reduced / Off), Damage delta chip, Live 3D fighters, Colour-blind port palette, Damage size, Stock icon size. The 320x240 preview thumbnail in `menu_previews/assets/redesigned.png` is regenerated from the new theme.
 
-4:3: the window is 1320u wide at x 60; the rail is 240u; the side column's sections follow the page column's and the help becomes two lines above the footer.
+4:3 (frame `settings.html#r43`): the window is 1320u wide at x 60; the rail is 240u; the page column runs from x 280 to 840 and the side column from x 880 to 1280, still side by side (mockup round 3: drawn, they fit; the round-2 note stacked them).
 
 ### 6.14 Toasts and notifications
 
@@ -784,6 +788,7 @@ Frames: `mockups/toasts.html` (the stack over the real main menu), `#select` (do
 - **In a match**: one toast at a time, the line, 360u wide, centred under the timer in slot 2 (top at y 128; 6.10, the strip under the timer). Over the game it takes a **3u `void` outline in place of the hard shadow** (principle 4).
 - A chat line (6.6) is the toast cut to 36u: `ink-900` 96%, the 6u edge in the sender's port colour, a 22u port chip, `body-s`, the age in `mono` at the right.
 - Existing host toasts (friends, invites, practice, replay) adopt this component.
+- 4:3 (mockup round 3; there was no note): the peek panel starts at x 820, so menu-class screens have no room for the stack; every screen uses the docked line, at x 460 to 980. In a match and in Training the line is where it is at 16:9, centred.
 
 ### 6.15 Other host overlays
 
@@ -816,7 +821,7 @@ States: empty (the first cell is next, DONE at 35%); typing; full (no next cell,
 
 Motion: the keys enter by row (stagger of 4.3). Frames (mockup round 3): `name-entry.html`, `#empty`, `#full` (the cursor on DONE, which becomes the signal plate), `#dup` (the saved name's blade turns `paper`), `#code`, `#code error`. A typed glyph is in its cell on frame 0 and the cell flashes `paper` for `micro`. A deleted glyph is gone on frame 0. Nothing else moves.
 
-4:3: cells 120 x 160u with a 140u glyph (code cells 60 x 112u); keys 76 x 84u with 8u gaps from x 560; the preview keeps the HUD tag only; five saved names.
+4:3 (frames `name-entry.html#r43`, `#code r43`): the left column is 430u wide; four cells of 100 x 150u with a 126u glyph (code cells 50 x 100u, glyph 76u); keys 76 x 84u with 8u gaps from x 540 (mockup round 3: the round-2 sizes did not fit 1320u); the preview keeps the HUD tag only; five saved names.
 
 ### 6.18 Training live panel (mockup round 2)
 
@@ -1109,7 +1114,7 @@ Each phase ends with a capture set and a score against section 9.
 
 ## 9. Scoring rubric
 
-Scores are given per surface and then combined. A reviewer needs, for each surface: a 1920x1080 capture and a 1440x1080 capture of every state named in section 6; for anything that moves, a frame strip at 60 Hz from the trigger frame to rest; for the HUD, the six-stage, four-percent matrix of 6.10. Captures come from `redesigned_ui_test --render-previews` and from the running game. A surface with missing evidence scores 0 on the affected category.
+Scores are given per surface and then combined. A reviewer needs, for each surface: a 1920x1080 capture and a 1440x1080 capture of every state named in section 6; for anything that moves, a frame strip at 60 Hz from the trigger frame to rest; (the reference strips are `mockups/motion.html`: `#banners`, `#lockin`, `#hover`, `#pause`, `#results`, `#splash`, `#rank`; each is eight frames of the real frame file, frozen at the printed time; mockup round 3) for the HUD, the six-stage, four-percent matrix of 6.10. Captures come from `redesigned_ui_test --render-previews` and from the running game. A surface with missing evidence scores 0 on the affected category.
 
 **Budget evidence** (round 4). Every frame of every run in a capture set counts, not only the frames of a shot; `tools/rui_measure.py budget <set>` reads them all. A frame over budget is scored when the same event and frame offset (the n-th frame after a banner starts, a pause opens, a screen is entered) is over in two or more runs of a set. A single frame over budget whose state and vertex count equal the frame before it, in one run only, is read as preemption by the capture machine: it is listed and not scored. Captures are taken on every backend the capture tool offers; a state that differs between backends is scored on the worst one.
 
@@ -1237,3 +1242,4 @@ Each is drawn in `mockups/`; look at the frame named.
 31. **The launcher window is outside this direction** (6.26). It is a separate program with its own themes; only its prompts over the game are restyled (6.34). Confirm, or ask for a Main Stage launcher as a round of its own.
 32. **The Practice menu has one look** (`practice-menu.html`): a sheet on the left edge. Bars, Rails, Slots and Strip are not offered while Redesigned UI is on. Confirm, or name the look to keep beside it.
 33. **Erase data is held, not pressed** (`data.html#erase`): the safe answer is focused and A must be held for 2 s to erase. New behaviour on the game's own confirm. Confirm.
+29. **GO! is 320u, not 400u** (`hud.html#go`, and the strip `motion.html#banners`). At 400u it covered both fighters at their spawn points while the first input of the match is made. Confirm, or ask for 400u back.

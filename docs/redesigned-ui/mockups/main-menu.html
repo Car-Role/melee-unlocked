@@ -86,6 +86,13 @@
     animation: peekin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
   .figcap b { color: var(--mist); font-weight: 500; }
   .figcap i { flex: 1; height: 1px; background: rgba(91,108,255,0.5); }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.3: the peek panel moves to x 820 with a 556u width; the preview and the stage mark are not drawn; the ghost word is 420u under the peek text, its right edge at the margin */
+  body.s-r43 .eyebrow { left: 60px; } body.s-r43 .row { padding-left: 60px; } body.s-r43 .plate { width: 840px; } body.s-r43 .row .go { margin-right: 190px; }
+  body.s-r43 .peek { left: 820px; width: 560px; } body.s-r43 .peek .desc { width: 540px; } body.s-r43 .inside { width: 560px; gap: 0 20px; } body.s-r43 .inside .h2 { font-size: 23px; } body.s-r43 .inside div { gap: 12px; }
+  body.s-r43 .fig, body.s-r43 .figcap, body.s-r43 .mark { display: none; } body.s-r43 .plane { left: -816px; }
+  body.s-r43 .ghost { font-size: 420px; right: 60px; top: 610px; clip-path: none; }
 </style>
 </head>
 <body>

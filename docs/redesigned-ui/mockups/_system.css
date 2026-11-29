@@ -185,3 +185,6 @@ html.shot .note { display: none; }
 
 /* capture aid (?shot): every animation jumps to its resting state so headless captures are deterministic */
 html.shot *, html.shot *::before, html.shot *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+
+/* 4:3 (#r43): menu-class chrome keeps to the 60u margins */
+body.s-r43 .crumb { left: 60px; } body.s-r43 .status { right: 60px; } body.s-r43 .footer { left: 60px; right: 60px; }

@@ -121,6 +121,20 @@
   .ret::before { left: 27px; top: 0; width: 3px; height: 56px; } .ret::after { top: 27px; left: 0; height: 3px; width: 56px; }
   .ret i { position: absolute; inset: 10px; border: 3px solid var(--signal); border-radius: 50%; box-shadow: 0 0 0 2px var(--void), inset 0 0 0 2px var(--void); }
   @keyframes ret { from { transform: translate(-14px, 10px); } to { transform: translate(10px, -6px); } }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.7: name 120u; the picture is the same file at 0.75, its ledge line centred on (1040, 300); facts 2 x 2; schematic 420 x 140 at (400, 356); seven cards of 172u;
+     the 23 other stages in three rows of eight, 156 x 52u, so their names keep their size */
+  body.s-r43 .hero-art { background-size: 1440px auto; background-position: 43px 59px; background-color: #17134d; }
+  body.s-r43 .tools, body.s-r43 .pick, body.s-r43 .bd-tag { right: 60px; }
+  body.s-r43 .hero { left: 60px; width: 760px; } body.s-r43 .hero .name { font-size: 120px; margin-top: 20px; } body.s-r43 .hero .name[style] { font-size: 96px !important; margin-top: 44px !important; }
+  body.s-r43 .facts { margin-top: 24px; } body.s-r43 .schem { left: 400px; top: 356px; width: 420px; height: 140px; }
+  body.s-r43 .strip { left: 77px; width: 1287px; } body.s-r43 .c { width: 172px; margin-right: 9px; } body.s-r43 .c.gap { margin-right: 21px; }
+  body.s-r43 .c .nm { font-size: 19px; padding: 0 10px; letter-spacing: 0.01em; } body.s-r43 .c .nm .mono { display: none; } body.s-r43 .c .ph-tag { display: none; }
+  body.s-r43 .ghdr[style*="left:127px"] { left: 77px !important; width: 172px !important; } body.s-r43 .ghdr[style*="left:378px"] { left: 270px !important; width: 896px !important; }
+  body.s-r43 .ghdr[style*="left:1569px"] { left: 1187px !important; width: 172px !important; } body.s-r43 .ghdr[style*="top:806px"] { left: 60px !important; width: 1320px !important; }
+  body.s-r43 .extras { left: 68px; width: 1310px; top: 834px; display: flex; flex-wrap: wrap; gap: 8px; } body.s-r43 .erow { display: contents; } body.s-r43 .e { width: 156px; height: 52px; }
+  body.s-r43 .e .th.pic { background-position: -164px -40px; }
 </style>
 </head>
 <body>
@@ -272,6 +286,10 @@
     [].forEach.call(document.querySelectorAll('.hov'), function (e) { e.classList.remove('hov'); });
     var t = T[st]; if (t[0]) document.getElementById(t[0]).classList.add('hov');
     var r = document.getElementById('ret'); r.style.left = t[1] + 'px'; r.style.top = t[2] + 'px';
+    if (document.body.classList.contains('s-r43') && t[0]) {      /* r43ret: at 4:3 the reticle is placed on the hovered element itself */
+      var stage = document.querySelector('.stage'), sr = stage.getBoundingClientRect(), k = sr.width / stage.offsetWidth, er = document.getElementById(t[0]).getBoundingClientRect();
+      r.style.left = ((er.left - sr.left + er.width / 2) / k - 28) + 'px'; r.style.top = ((er.top - sr.top + er.height * 0.36) / k - 28) + 'px';
+    } else if (document.body.classList.contains('s-r43')) { r.style.left = '900px'; r.style.top = '470px'; }
     var art = document.querySelector('.hero-art');
     art.style.filter = st === 'nohover' ? 'saturate(0.2) brightness(0.5)' : st === 'random' ? 'saturate(0.2) brightness(0.5)' : 'hue-rotate(' + t[3] + 'deg)';
   }

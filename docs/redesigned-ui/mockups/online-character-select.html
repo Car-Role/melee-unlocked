@@ -84,6 +84,13 @@
   .cons .bot { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; background: var(--ink-900); border-top: 3px solid var(--ec); display: flex; align-items: center; gap: 26px; padding: 0 18px 0 22px; }
   .cons .bot .hint { color: var(--mist); }
   .cons .bot .me { margin-left: auto; display: flex; align-items: center; gap: 10px; } .cons .bot .me .rt { font: 700 26px/1 'Barlow Condensed'; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.6: your door and the opponent's 318u, the console 652u; the state word 54u; the steps drop the last two; one chat line */
+  body.s-r43 .doors .door { flex: 0 0 318px; } body.s-r43 .cons .word, body.s-r43 .cons .el { font-size: 54px; } body.s-r43 .cons .mid { padding: 20px 22px 0 28px; }
+  body.s-r43 .cons .steps span:nth-child(n+4) { display: none; } body.s-r43 .chat div:nth-child(n+2) { display: none; } body.s-r43 .chat, body.s-r43 .cons .net, body.s-r43 .qc { left: 28px; right: 22px; }
+  body.s-r43 .cons .net .h1 { font-size: 28px; } body.s-r43 .rules .lock { font-size: 0; gap: 0; } body.s-r43 .mode { font-size: 52px; } body.s-r43 .door.opp .hid { width: 190px; }
+  body.s-r43 .door.opp .cname, body.s-r43 .door .cname { font-size: 66px; } body.s-r43 .cons .bot { gap: 14px; padding: 0 12px 0 16px; }
 </style>
 </head>
 <body>
@@ -257,6 +264,7 @@
 (function () {
   var all = ['searching', 'starting', 'error', 'chat', 'unranked', 'doubles'];
   function apply() {
+    if (document.body.classList.contains('s-r43')) document.body.classList.add('r43');      /* _select.css keys its 4:3 lengths on body.r43 */
     var st = 'found';
     all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
     [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });

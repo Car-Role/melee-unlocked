@@ -49,7 +49,10 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 | `practice-menu.html` | 6.32 | The Practice menu in Training; `#queue`; `#warmup`, the warm-up room. |
 | `net-overlay.html` | 6.33 | The host's readouts in a match; `#unstable`; `#bright`. |
 | `prompts.html` | 6.34 | Host prompts: Update to play online; `#gecko`; `#reach`; `#soon`. |
+| `motion.html` | 4, 6 | Motion strips: eight key frames of a real frame file, each frozen at the printed time with `?at=<ms>` (`_stage.js`). `#banners`, `#lockin`, `#hover`, `#pause`, `#results`, `#splash`, `#rank`. |
 | `index.html` | | Contact sheet linking every frame, with the JPEGs in `renders/`. |
+
+**4:3.** Any of designer A's frames takes `#r43` in its state and is then drawn on the 1440 x 1080 canvas (`hud.html#four bright r43`); each file's own `<style>` ends with its 4:3 block. `character-select-43.html` is the older, separate file for the offline select.
 
 The three character-select files hold the same markup and differ only in the class on `<body>` (`s-ready`, `r43`); the layout lives in `_select.css`. Change one, change all three.
 

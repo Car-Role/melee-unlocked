@@ -75,6 +75,12 @@
   .btns { position: absolute; right: 40px; bottom: 76px; display: flex; gap: 14px; }
   .ft { position: absolute; left: 40px; right: 40px; bottom: 0; height: 56px; border-top: 1px solid rgba(244,246,255,0.14); display: flex; align-items: center; gap: 26px; color: var(--mist); }
   .ft .hint { font-size: 14px; letter-spacing: 0.1em; } .ft .sv { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--ok); }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.13: the window is 1320u wide at x 60; the rail 240u; the page column x 280 to 840 and the side column x 880 to 1280 still stand side by side */
+  body.s-r43 .win { left: 60px; width: 1320px; } body.s-r43 .rail { width: 240px; } body.s-r43 .rail .on::before { right: 6px; }
+  body.s-r43 .col[style*="left:340px"] { left: 280px !important; width: 560px !important; } body.s-r43 .col[style*="left:1040px"] { left: 880px !important; }
+  body.s-r43 .under .row { left: 60px; } body.s-r43 .ft { gap: 16px; }
 </style>
 </head>
 <body>

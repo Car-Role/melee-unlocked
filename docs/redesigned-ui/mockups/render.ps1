@@ -174,6 +174,28 @@ $frames = [ordered]@{
   'prompts-gecko'                     = F 'prompts' 'gecko' 1920 'prompts-gecko'
   'prompts-reach'                     = F 'prompts' 'reach' 1920 'prompts-reach'
   'prompts-soon'                      = F 'prompts' 'soon' 1920 'prompts-soon'
+  # 4:3 (1440 x 1080)
+  'title-43'                         = F 'title' 'r43' 1440 'title-43'
+  'main-menu-43'                     = F 'main-menu' 'r43' 1440 'main-menu-43'
+  'online-character-select-43'       = F 'online-character-select' 'r43' 1440 'online-character-select-43'
+  'name-entry-43'                    = F 'name-entry' 'r43' 1440 'name-entry-43'
+  'name-entry-code-43'               = F 'name-entry' 'code r43' 1440 'name-entry-code-43'
+  'ranked-set-43'                    = F 'ranked-set' 'r43' 1440 'ranked-set-43'
+  'vs-splash-43'                     = F 'vs-splash' 'r43' 1440 'vs-splash-43'
+  'rank-reveal-43'                   = F 'rank-reveal' 'r43' 1440 'rank-reveal-43'
+  'stage-select-43'                  = F 'stage-select' 'r43' 1440 'stage-select-43'
+  'loading-43'                       = F 'loading' 'r43' 1440 'loading-43'
+  'results-43'                       = F 'results' 'r43' 1440 'results-43'
+  'hud-43'                           = F 'hud' 'r43' 1440 'hud-43'
+  'hud-four-43'                      = F 'hud' 'four bright r43' 1440 'hud-four-43'
+  'hud-ffa-43'                       = F 'hud' 'ffa r43' 1440 'hud-ffa-43'
+  'hud-go-43'                        = F 'hud' 'go r43' 1440 'hud-go-43'
+  'hud-game-43'                      = F 'hud' 'game r43' 1440 'hud-game-43'
+  'training-43'                      = F 'training' 'r43' 1440 'training-43'
+  'pause-43'                         = F 'pause' 'r43' 1440 'pause-43'
+  'pause-four-43'                    = F 'pause' 'p3 four r43' 1440 'pause-four-43'
+  'pause-training-43'                = F 'pause' 'training r43' 1440 'pause-training-43'
+  'settings-43'                      = F 'settings' 'r43' 1440 'settings-43'
   # end of designer A's round-3 block
 }
 if ($Jpg) {

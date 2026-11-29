@@ -85,3 +85,15 @@ body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
 .pl .nana small { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); -webkit-text-stroke: 4px var(--void); paint-order: stroke fill; text-shadow: none; }
 /* series emblem (preference, off by default): behind the digits, paper 16%, no outline */
 .pl .dmg .emb { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -70px 0 0 -84px; fill: rgba(244,246,255,0.16); z-index: -1; transform: skewX(var(--unslant)); }
+
+/* ---------- 4:3 (#r43, 1440 x 1080; 6.10): the console sits at the frame's centre, so everything placed by x moves 240u left;
+   the four columns start at 60 + 345k u at scale 0.72 ---------- */
+body.s-r43 .game > .plat, body.s-r43 .game > .fighter, body.s-r43 .pl, body.s-r43 .ftag, body.s-r43 .setpips, body.s-r43 .gline, body.s-r43 .gchip, body.s-r43 .ct { margin-left: -240px; }
+body.s-r43 .lens .ftag, body.s-r43 .prev .ftag { margin-left: 0; }
+body.s-r43 .blk > .fighter { margin-left: -240px; }
+body.s-r43 .cols .pl { margin-left: 0; transform: skewX(var(--slant)) scale(0.72) !important; }
+body.s-r43 .cols .pl[style*="left:150px"] { left: 60px !important; } body.s-r43 .cols .pl[style*="left:590px"] { left: 405px !important; }
+body.s-r43 .cols .pl[style*="left:1030px"] { left: 750px !important; } body.s-r43 .cols .pl[style*="left:1470px"] { left: 1095px !important; }
+/* Training (6.18): the counters are centred on x 520, 720 and 920 */
+body.s-r43 .ct { margin-left: -390px; }      /* -240 for the frame, -150 for its own centring */
+body.s-r43 .ct[style*="left:700px"] { left: 760px !important; } body.s-r43 .ct[style*="left:1220px"] { left: 1160px !important; }

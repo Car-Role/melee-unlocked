@@ -120,6 +120,15 @@
   .ret b { position: absolute; left: 46px; top: 40px; padding: 0 9px; height: 26px; background: var(--pc); color: var(--void); font: 800 20px/26px 'Barlow Condensed'; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px var(--void); }
 
   .footer { left: 110px; right: 110px; bottom: 20px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.8: doors 400u; the centre column 480u with the game at 120u and the order 400u wide; band text 58u from x 140, countdown 68u ending at x 1300; five cards of 245u (six: 202u) */
+  body.s-r43 .vd { width: 400px; } body.s-r43 .vd.l { left: 60px; } body.s-r43 .vd.r { left: 980px; } body.s-r43 .vd .top { gap: 8px; padding: 0 10px; } body.s-r43 .vd .top .mono-l { font-size: 14px; }
+  body.s-r43 .set { left: 480px; width: 480px; } body.s-r43 .set .g { font-size: 120px; margin-top: 22px; } body.s-r43 .ord { width: 400px; margin-top: 30px; } body.s-r43 .ord .w { font-size: 23px; }
+  body.s-r43 .act { left: 140px; gap: 18px; } body.s-r43 .act .w { font-size: 58px; } body.s-r43 .clock { right: 140px; gap: 14px; } body.s-r43 .clock .t { font-size: 68px; } body.s-r43 .clock .trk { width: 150px; }
+  body.s-r43 .ghdr { left: 60px; width: 1320px; } body.s-r43 .strip { left: 84px; width: 1272px; gap: 12px; } body.s-r43 .c { width: 245px; } body.s-r43 .strip.six .c { width: 202px; }
+  body.s-r43 .c .th { background-position: -460px -26px; } body.s-r43 .strip.six .c .th { background-position: -482px -26px; } body.s-r43 .c .nm { font-size: 23px; padding: 0 14px; } body.s-r43 .strip.six .c .nm { font-size: 19px; padding: 0 10px; }
+  body.s-r43 .c .ph-tag { display: none; } body.s-r43 .ret { left: 692px; } body.s-r43 .ret[style] { left: 1227px !important; }
 </style>
 </head>
 <body>

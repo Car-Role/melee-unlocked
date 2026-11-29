@@ -127,6 +127,11 @@
   .half.a { clip-path: polygon(0 0, 62% 0, 38% 100%, 0 100%); } .half.b { clip-path: polygon(62% 0, 100% 0, 100% 100%, 38% 100%); }
   .slot { width: 34px; height: 34px; position: relative; transform: skewX(var(--unslant)); } .slot .stock { transform: none !important; }
   .slash { position: absolute; right: 0; top: 94px; height: 14px; background: var(--p1); box-shadow: 0 0 0 3px var(--void); z-index: 3; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* GAME! and TIME! are 320u at 4:3 with an 11u outline and shadow, the underline 13u (6.9); GO! is 320u on every aspect */
+  body.s-r43 .gametxt { font-size: 320px; top: 330px; -webkit-text-stroke-width: 22px; text-shadow: 11px 11px 0 rgba(5,6,15,0.6); }
+  body.s-r43 .gline { left: 592px; width: 736px; top: 628px; height: 13px; } body.s-r43 .gchip { left: 566px; top: 616px; height: 36px; font-size: 26px; line-height: 36px; }
 </style>
 </head>
 <body>

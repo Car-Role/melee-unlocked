@@ -97,6 +97,16 @@
   .ct .l { display: block; width: max-content; margin: 6px auto 0; height: 26px; padding: 0 12px; background: rgba(10,12,28,0.94); box-shadow: 0 0 0 3px var(--void); border-bottom: 3px solid var(--paper);
     font: 700 18px/23px 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); text-transform: uppercase; }
   .ct.hero .v { font-size: 96px; font-weight: 800; line-height: 0.84; } .ct.hero .v b { font-weight: 800; } .ct.hero { top: 26px; } .ct.side { top: 54px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.11: the blade is 400u wide at the bottom edge (590u at the top), so its edge passes left of the timer and of a two-digit
+     console plate. Content starts at x 60 and scales by 0.8; glyphs stay at 1.0; a row's buttons end 40u inside the edge. */
+  body.s-r43 { --bw: 495px; } body.s-r43.s-training { --bw: 640px; }
+  body.s-r43 .pmenu { left: 60px; } body.s-r43 .ttl { font-size: 120px; }
+  body.s-r43 .rows { left: 60px; top: 330px; width: 433px; } body.s-r43 .mrow { height: 68px; } body.s-r43 .mrow .n { font-size: 46px; } body.s-r43 .mrow.pri .n { font-size: 56px; }
+  body.s-r43 .mrow .k { right: calc(var(--i) * 12px); } body.s-r43 .selp { height: 68px; width: 706px; }
+  body.s-r43 .train .ttl { font-size: 96px; } body.s-r43 .trows { left: 60px; top: 262px; width: 588px; } body.s-r43 .trow { height: 50px; } body.s-r43 .trow .n { font-size: 37px; }
+  body.s-r43 .trow .val { right: calc(var(--i) * 8.8px); width: 220px; } body.s-r43 .tsel { height: 50px; width: 862px; } body.s-r43 .tleg { left: 60px; top: 690px; gap: 14px; }
 </style>
 </head>
 <body>

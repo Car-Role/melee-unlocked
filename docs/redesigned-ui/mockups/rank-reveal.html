@@ -98,6 +98,13 @@
   .facts { position: absolute; left: 1250px; width: 606px; top: 640px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 24px; animation: fade var(--t-base) linear both; animation-delay: 200ms; }
   .facts div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
   .facts .mono { color: var(--haze); display: block; } .facts .h1 { display: block; margin-top: 6px; font-size: 38px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.8: the plate ends at x 850, the name fits by shrinking (170u here); the rating is 150u; the set plate is 480u wide at x 900 without the connect code; no facts */
+  body.s-r43 .eyebrow, body.s-r43 .who, body.s-r43 .rt { left: 60px; } body.s-r43 .plate { width: 930px; }
+  body.s-r43 .rank { left: 60px; width: 740px; gap: 22px; } body.s-r43 .rank .n { font-size: 170px; } body.s-r43 .rank .from .o { font-size: 32px; }
+  body.s-r43 .rt .v { font-size: 150px; } body.s-r43 .lad { left: 60px; right: 60px; }
+  body.s-r43 .card { left: 900px; width: 480px; padding: 26px 26px 22px; } body.s-r43 .card .opp .mono-l { display: none; } body.s-r43 .card .hd .w, body.s-r43 .card .hd .s { font-size: 72px; } body.s-r43 .facts { display: none; }
 </style>
 </head>
 <body>

@@ -80,6 +80,19 @@
   .ak.done.sel { background: var(--signal); color: var(--signal-ink); box-shadow: 8px 8px 0 var(--signal-deep); transform: skewX(var(--slant)) translateY(-6px); }
   .ak.done.sel .gc.st { border-color: var(--signal-ink); color: var(--signal-ink); }
   .ak.off { opacity: 0.35; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.17: the field 430u wide (name: four cells of 100 x 150u, glyph 126u; code: cells of 50 x 100u, glyph 76u); keys 76 x 84u with 8u gaps from x 540; the preview keeps the HUD tag; five saved names */
+  body.s-r43 .eyebrow, body.s-r43 .cells, body.s-r43 .dimn, body.s-r43 .prev, body.s-r43 .saved { left: 60px; }
+  body.s-r43 .cells { gap: 10px; } body.s-r43 .cells div { width: 100px; height: 150px; font-size: 126px; } body.s-r43 .cells .cur::after { left: 14px; right: 14px; bottom: 20px; }
+  body.s-r43.s-code .cells { gap: 6px; } body.s-r43.s-code .cells div { width: 50px; height: 100px; font-size: 76px; } body.s-r43.s-code .cells .sep { width: 34px; font-size: 60px; }
+  body.s-r43 .dimn { top: 390px; width: 430px; } body.s-r43.s-code .dimn { top: 340px; width: 430px; font-size: 11px; letter-spacing: 0.02em; }
+  body.s-r43 .prev { top: 440px; width: 430px; } body.s-r43 .prev .ex > :nth-child(n+3) { display: none; }
+  body.s-r43 .saved { top: 580px; width: 430px; } body.s-r43.s-code .saved { top: 396px; } body.s-r43 .saved .gr span:nth-child(6) { display: none; } body.s-r43 .saved .gr span { font-size: 24px; padding: 0 14px; }
+  body.s-r43 .rec .t { font-size: 36px; width: 120px; } body.s-r43 .rec .mono-l { width: 104px; font-size: 14px; } body.s-r43 .rec .mono { display: none; }
+  body.s-r43 .keys { left: 540px; width: 832px; grid-template-columns: repeat(10, 76px); gap: 8px; } body.s-r43 .k { height: 84px; font-size: 40px; } body.s-r43 .k.sel { font-size: 50px; }
+  body.s-r43.s-code .k { height: 100px; }
+  body.s-r43 .acts { left: 540px; width: 832px; grid-template-columns: 316px 164px 164px 164px; gap: 8px; top: 692px; } body.s-r43.s-code .acts { top: 664px; } body.s-r43 .ak { height: 72px; font-size: 22px; gap: 8px; }
 </style>
 </head>
 <body>
