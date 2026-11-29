@@ -7,7 +7,11 @@
 <link rel="stylesheet" href="_system.css">
 <link rel="stylesheet" href="_hud.css">
 <style>
-  /* ---------- hit feedback demo (P2): value is instant, the container reacts ---------- */
+  /* Mockup round 2: the frame redrawn to what review rounds 1 to 4 settled and P1 built (DIRECTION 6.9, 6.10):
+     the tag inside one void outline with its port segment at the anchor edge, the delta chip in the notch above the
+     percent sign, the set score as two columns, the last-stock comb, a CPU in its port's colour, the lens ring,
+     and GAME! with the winner's underline and chip. Nothing here is a new design decision. */
+  /* ---------- hit feedback demo: the value is instant, the container reacts ---------- */
   .v { position: absolute; left: 0; top: 0; white-space: nowrap; visibility: hidden; }
   .vbox { position: relative; display: inline-block; width: 3.1em; height: 0.84em; }
   html.shot .v2 { visibility: visible; }
@@ -22,8 +26,10 @@
     3% { transform: scale(1.10) translateX(-8px); } 5% { transform: scale(1.04) translateX(6px); }
     7% { transform: scale(1.0) translateX(-4px); } 9% { transform: translateX(2px); } 11%, 100% { transform: none; }
   }
-  .delta.d1 { animation: dl 6s infinite; animation-delay: 2s; } .delta.d2 { animation: dl 6s infinite; animation-delay: 4s; }
+  .delta { opacity: 0; animation: dl 6s infinite; animation-delay: 2s; }
   @keyframes dl { 0% { opacity: 0; transform: translateY(14px) scale(0.8); } 1.6% { opacity: 1; transform: none; } 13% { opacity: 1; transform: none; } 16%, 100% { opacity: 0; transform: translateY(-10px); } }
+  html.shot .delta { opacity: 1; animation: none; }
+  body.s-ready .delta, body.s-go .delta, body.s-intro .delta { display: none; }      /* nobody has been hit before GO */
 
   /* ---------- 4-player / teams variant ---------- */
   .four { display: none; }
@@ -31,8 +37,10 @@
   .four .pl { width: 300px; transform: skewX(var(--slant)) scale(0.8); text-align: left; transform-origin: 0 100%; }
   .four .pl .stocks { padding-left: 10px; }
   .four .pl .dmg.ko { opacity: 0.28; }
+  .lastlbl { position: absolute; left: 10px; top: -26px; font: 600 18px/1 'Barlow'; letter-spacing: 0.10em; color: var(--paper); white-space: nowrap;
+    -webkit-text-stroke: 5px var(--void); paint-order: stroke fill; transform: skewX(var(--unslant)); }
 
-  /* ---------- READY / GO signature ---------- */
+  /* ---------- READY / GO / GAME ---------- */
   .intro { display: none; position: absolute; inset: 0; }
   body.s-intro .intro, body.s-ready .intro, body.s-go .intro { display: block; }
   body.s-ready .band, body.s-ready .ready { animation: none; } body.s-ready .gotxt { display: none; }
@@ -46,12 +54,20 @@
   .ready { position: absolute; left: 0; right: 0; top: 478px; text-align: center; font: 800 148px/0.84 'Barlow Condensed'; letter-spacing: 0.14em; color: var(--paper); text-transform: uppercase;
     transform: skewX(var(--slant)); animation: ready 3.2s infinite var(--e-snap); }
   @keyframes ready { 0% { opacity: 0; letter-spacing: 0.4em; } 8%, 46% { opacity: 1; letter-spacing: 0.14em; } 49%, 100% { opacity: 0; } }
-  .gotxt { position: absolute; left: 0; right: 0; top: 360px; text-align: center; font: 900 400px/0.84 'Barlow Condensed'; color: var(--signal);
-    -webkit-text-stroke: 22px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant)); animation: go 3.2s infinite; }
+  .gotxt, .gametxt { position: absolute; left: 0; right: 0; top: 360px; text-align: center; font: 900 400px/0.84 'Barlow Condensed'; color: var(--signal);
+    -webkit-text-stroke: 28px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant)); }
+  .gotxt { animation: go 3.2s infinite; }
   @keyframes go { 0%, 49.9% { opacity: 0; transform: skewX(var(--slant)) scale(1.7); }
     50% { opacity: 1; transform: skewX(var(--slant)) scale(1.7); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
     54% { opacity: 1; transform: skewX(var(--slant)) scale(1); } 62% { opacity: 1; transform: skewX(var(--slant)) scale(1); animation-timing-function: cubic-bezier(0.4, 0, 1, 1); }
     67%, 100% { opacity: 0; transform: skewX(var(--slant)) scale(1.06) translateX(60px); } }
+  /* GAME!: paper; under it a 16u blade in the winner's colour with a 3u void outline, as wide as the word, and the
+     winner's port chip docked at its left end (colour alone fails the grayscale test) */
+  .game-b { display: none; position: absolute; inset: 0; } body.s-game .game-b { display: block; }
+  .gametxt { color: var(--paper); top: 330px; }
+  .gline { position: absolute; left: 500px; width: 920px; top: 696px; height: 16px; background: var(--p1); box-shadow: 0 0 0 3px var(--void), 6px 6px 0 3px rgba(5,6,15,0.55); transform: skewX(var(--slant)); }
+  .gchip { position: absolute; left: 468px; top: 682px; height: 44px; padding: 0 16px; background: var(--p1); color: var(--void); font: 800 32px/44px 'Barlow Condensed'; letter-spacing: 0.03em;
+    box-shadow: 0 0 0 3px var(--void); transform: skewX(var(--slant)); }
 </style>
 </head>
 <body>
@@ -71,8 +87,8 @@
 
   <!-- ================= 1v1: the centre console ================= -->
   <div class="two">
-    <div class="ftag p1" style="left:694px;top:540px">P1</div>
-    <div class="ftag p2" style="left:1186px;top:380px">MANG0</div>
+    <div class="ftag p1" style="left:706px;top:540px">P1</div>
+    <div class="ftag p2" style="left:1196px;top:380px">NOVA</div>
 
     <div class="pl l p1" style="left:504px">
       <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
@@ -80,44 +96,50 @@
       <div class="tag"><span class="name">Vesper</span><span class="port">P1</span></div>
     </div>
 
+    <!-- set score: best of 3, P1 has won one game -->
     <div class="setpips">
-      <i style="background:var(--p1)"></i><i style="background:var(--ink-600)"></i><i style="background:var(--ink-600)"></i>
+      <div class="col p1"><i></i><i class="e"></i></div>
+      <div class="col p2"><i class="e"></i><i class="e"></i></div>
     </div>
 
     <div class="pl r p2" style="left:1016px">
       <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
       <div class="dmg o hit"><span class="vbox">
         <span class="v v1" style="color:#FFB65C"><b>6</b><b>4</b><span class="pct">%</span></span>
-        <span class="v v2" style="color:#FF9E4B"><b>7</b><b>8</b><span class="pct">%</span></span>
+        <span class="v v2" style="color:#FF9E4B"><b>7</b><b>8</b><span class="pct">%<span class="delta">+14</span></span></span>
         <span class="v v3" style="color:#FF7A40"><b>9</b><b>5</b><span class="pct">%</span></span>
-      </span>
-        <span class="delta d1">+14</span><span class="delta d2">+31</span>
-      </div>
-      <div class="tag"><span class="port">P2</span><span class="name">Mang0</span></div>
+      </span></div>
+      <div class="tag"><span class="port">P2</span><span class="name">Nova</span></div>
     </div>
   </div>
 
-  <!-- ================= 4 players / teams ================= -->
+  <!-- ================= 4 players, teams: red P1 + P2, blue P3 + a CPU on port 4 ================= -->
   <div class="four">
+    <div class="ftag p1" style="left:706px;top:540px">P1</div>
+    <div class="ftag p2" style="left:1190px;top:380px">CPU</div>
+    <!-- P2 is off screen to the left: the lens ring and its chip, on the side away from the edge -->
+    <div class="lens p1" style="left:36px;top:420px"><div class="fighter"></div><div class="ftag p1" style="left:104px">P2</div></div>
+
     <div class="pl p1" style="left:150px">
       <div class="stocks"><i class="stock"></i><i class="stock"></i></div>
       <div class="dmg o" style="--dc:#FF7A40"><b>9</b><b>7</b><span class="pct">%</span></div>
       <div class="tag"><span class="port">P1</span><span class="name">Vesper</span></div>
     </div>
     <div class="pl p1" style="left:590px">
+      <span class="lastlbl">LAST STOCK</span>
       <div class="stocks"><i class="stock"></i></div>
       <div class="dmg o" style="--dc:#F0283C"><b>1</b><b>4</b><b>3</b><span class="pct">%</span></div>
-      <div class="tag"><span class="port">P2</span><span class="name">Zain</span><span class="hz"></span></div>
+      <div class="tag"><span class="port">P2</span><span class="name">Kite</span><span class="hz"></span></div>
     </div>
     <div class="pl p2" style="left:1030px">
       <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
       <div class="dmg o ko" style="--dc:#F4F6FF"><b>0</b><span class="pct">%</span></div>
-      <div class="tag"><span class="port">P3</span><span class="name">Mang0</span></div>
+      <div class="tag"><span class="port">P3</span><span class="name">Nova</span></div>
     </div>
     <div class="pl p2" style="left:1470px">
       <div class="stocks"><i class="stock"></i><i class="stock"></i></div>
       <div class="dmg o" style="--dc:#FFE08A"><b>3</b><b>8</b><span class="pct">%</span></div>
-      <div class="tag"><span class="port" style="background:var(--cpu)">CPU</span><span class="name">Lv 9</span></div>
+      <div class="tag"><span class="port">CPU</span><span class="name">Lv 9</span></div>
     </div>
   </div>
 
@@ -127,8 +149,16 @@
     <div class="ready">Ready</div>
     <div class="gotxt">GO!</div>
   </div>
+
+  <!-- ================= GAME! ================= -->
+  <div class="game-b">
+    <div class="gametxt">GAME!</div>
+    <div class="gline"></div>
+    <div class="gchip">P1</div>
+  </div>
 </div>
-<div class="dev"><a href="#">1v1 dark</a><a href="#bright">1v1 bright</a><a href="#four">4P teams</a><a href="#four bright">4P bright</a><a href="#ready">READY (still)</a><a href="#go">GO (still)</a><a href="#intro">READY &rarr; GO (loop)</a></div>
+<div class="dev"><a href="#">1v1 dark</a><a href="#bright">1v1 bright</a><a href="#four">4P teams</a><a href="#four bright">4P bright</a><a href="#ready">READY (still)</a><a href="#go">GO (still)</a><a href="#game">GAME! (still)</a><a href="#intro">READY &rarr; GO (loop)</a></div>
+<div class="note">MATCH HUD AND BANNERS · DIRECTION 6.9, 6.10 · mockup round 2 · style frame, not a game capture · the stage, the fighters and the stock icons are neutral stand-ins; tags are invented</div>
 <script src="_stage.js"></script>
 </body>
 </html>

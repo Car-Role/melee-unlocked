@@ -23,32 +23,44 @@ body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
 .timer .cs { font-size: 40px; color: var(--mist); margin-left: 2px; }
 .timer .cs b { width: 0.47em; }
 
-/* ---------- player plate ---------- */
+/* ---------- player plate (6.10; mockup round 2 brings the frame up to review rounds 1 to 4) ---------- */
 .pl { position: absolute; bottom: 40px; width: 400px; transform: skewX(var(--slant)); }
 .pl.l { transform-origin: 100% 100%; text-align: right; }
 .pl.r { transform-origin: 0 100%; text-align: left; }
 .pl .stocks { display: flex; gap: 8px; height: 40px; align-items: center; }
 .pl.l .stocks { justify-content: flex-end; padding-right: 10px; } .pl.r .stocks { padding-left: 10px; }
 .pl .stocks .stock { transform: skewX(var(--unslant)); }
+.pl .stocks .more { font: 700 28px/1 'Barlow Condensed'; color: var(--paper); margin-left: 4px; }
 .pl .dmg { display: inline-flex; align-items: baseline; font: 800 140px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); margin-top: 2px; position: relative; }
 .pl .dmg b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
-.pl .dmg .pct { font-size: 66px; margin-left: 6px; }
-.pl .tag { display: flex; margin-top: 10px; height: 34px; }
-.pl.l .tag { justify-content: flex-end; }
+.pl .dmg .pct { font-size: 66px; margin-left: 6px; position: relative; }
+/* the tag: port segment at the plate's anchor edge, name beside it, the whole tag inside one 3u void outline */
+.pl .tag { display: flex; width: max-content; margin-top: 10px; height: 34px; box-shadow: 0 0 0 3px var(--void); }
+.pl.l .tag { margin-left: auto; }
 .pl .tag .port { background: var(--pc); color: var(--void); font: 800 24px/34px 'Barlow Condensed'; padding: 0 12px; letter-spacing: 0.03em; }
 .pl .tag .name { background: rgba(10,12,28,0.94); color: var(--paper); font: 700 24px/31px 'Barlow Condensed'; padding: 0 16px; letter-spacing: 0.04em;
   text-transform: uppercase; border-bottom: 3px solid var(--pc); }
-.pl .tag .hz { width: 44px; background: var(--pc); position: relative; }       /* last-stock hazard end-cap (static) */
-.pl .tag .hz::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, var(--void) 7px 13px); }
-.p1 { --pc: var(--p1); } .p2 { --pc: var(--p2); } .p3 { --pc: var(--p3); } .p4 { --pc: var(--p4); } .pc { --pc: var(--cpu); }
-.delta { position: absolute; top: 2px; background: var(--paper); color: var(--void); font: 800 30px/38px 'Barlow Condensed'; padding: 0 10px; opacity: 0;
-  -webkit-text-stroke: 0; text-shadow: none; box-shadow: 0 0 0 3px var(--void); letter-spacing: 0.02em; }
-.pl.r .delta { left: 262px; } .pl.l .delta { right: 262px; }
-.setpips { position: absolute; left: 960px; bottom: 96px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.setpips i { display: block; width: 14px; height: 14px; transform: rotate(45deg); box-shadow: 0 0 0 3px var(--void); }
-.setpips .mono { color: var(--paper); text-shadow: 0 0 0 var(--void); background: rgba(10,12,28,0.9); padding: 2px 6px; }
+/* last stock: a 44u comb at the end away from the port segment. 5u void stripes on an 11u pitch hang from the tag's
+   3u port-colour rail and are closed by a solid 8u band at the far end. Static. */
+.pl .tag .hz { width: 44px; position: relative; background: rgba(10,12,28,0.94); border-bottom: 3px solid var(--pc); }
+.pl .tag .hz::before { content: ''; position: absolute; left: 0; right: 8px; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, var(--pc) 0 6px, var(--void) 6px 11px); }
+.pl .tag .hz::after { content: ''; position: absolute; right: 0; top: 0; bottom: -3px; width: 8px; background: var(--pc); }
+.pl.l .tag .hz::before { left: 8px; right: 0; } .pl.l .tag .hz::after { right: auto; left: 0; }
+.p1 { --pc: var(--p1); --pcd: var(--p1d); } .p2 { --pc: var(--p2); --pcd: var(--p2d); } .p3 { --pc: var(--p3); --pcd: var(--p3d); } .p4 { --pc: var(--p4); --pcd: var(--p4d); } .pc { --pc: var(--cpu); }
+/* delta chip: in the notch above the percent sign, left edges aligned, 8u above the sign, growing away from the digits */
+.delta { position: absolute; left: 0; bottom: 100%; margin-bottom: 2px; background: var(--paper); color: var(--void); font: 800 30px/38px 'Barlow Condensed'; padding: 0 10px; white-space: nowrap;
+  -webkit-text-stroke: 0; text-shadow: none; box-shadow: 0 0 0 3px var(--void), 3px 3px 0 3px rgba(5,6,15,0.55); letter-spacing: 0.02em; }
+/* set score (ranked): two columns of 14u diamonds either side of the centre line, one slot per game needed, filled
+   bottom-up in that side's colour, hollow until won */
+.setpips { position: absolute; left: 960px; bottom: 50px; transform: translateX(-50%); display: flex; gap: 22px; }
+.setpips .col { display: flex; flex-direction: column-reverse; gap: 12px; }
+.setpips i { display: block; width: 14px; height: 14px; transform: rotate(45deg); background: var(--pc); box-shadow: 0 0 0 3px var(--void); }
+.setpips i.e { background: var(--void); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4), 0 0 0 3px var(--void); }
 
-/* over-fighter tag + off-screen pointer */
+/* over-fighter tag */
 .ftag { position: absolute; transform: skewX(var(--slant)); font: 800 22px/28px 'Barlow Condensed'; color: var(--void); background: var(--pc); padding: 0 10px; box-shadow: 0 0 0 3px var(--void); }
 .ftag::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -7px; border: 7px solid transparent; border-top: 9px solid var(--pc); }
-
+/* off-screen fighter: the game's lens picture inside one ring (3u void, 6u port colour), the port chip docked to it */
+.lens { position: absolute; width: 124px; height: 124px; border-radius: 50%; background: var(--ink-900); border: 6px solid var(--pc); box-shadow: 0 0 0 3px var(--void), inset 0 0 0 3px var(--void); overflow: visible; }
+.lens .fighter { left: 36px; top: 20px; width: 40px; height: 70px; border-radius: 20px; }
+.lens .ftag { top: -6px; } .lens .ftag::after { display: none; }

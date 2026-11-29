@@ -2,9 +2,11 @@
 
 Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fixed 1920 x 1080 canvas (1440 x 1080 for the 4:3 frame). They are the visual side of `../DIRECTION.md`; each frame names its section. They are pictures of the plan, not captures of the game.
 
-**No game art is in here.** Character icons, the avatar and the game's own title scene are neutral stand-ins (bust silhouettes, hatch fields, outlined slots), marked with a small `mono` tag where they are large. The real game decodes that art from the player's own disc at runtime. Tags, ranks and numbers are invented.
+**No game art is in here.** Character icons, the avatar and the game's own title scene are neutral stand-ins (bust silhouettes, hatch fields, outlined slots), marked with a small `mono` tag where they are large. The real game decodes that art from the player's own disc at runtime. Tags, ranks and numbers are invented, and no tag is a real player's (Vesper, Nova, Kite and the rest are made up).
 
 **Live-3d round 1** (`../live-3d.md`). Two things on the select screens are no longer disc art but pictures the game's own engine renders on the player's machine, so their stand-ins changed: the door figure is an original faceted mannequin (an inline SVG symbol, `#man`, with its rim light in the door's colour), tagged "LIVE 3D · STAND-IN"; the stage picture is an original flat-shaded blockout of a slab and three platforms (`_blockout.svg`), tagged "STAGE PICTURE · STAND-IN BLOCKOUT". Neither resembles a character or a stage of the game, on purpose.
+
+**Mockup round 2** (`../DIRECTION.md`, same heading). Frames for every surface that had none (online character select, ranked set, VS splash, rank reveal, name entry and connect code, F1 settings, toasts, the Training live panel), and the HUD and pause frames redrawn to what review rounds 1 to 4 settled. The live fighter's stand-in now also lives in `_man.js` (the same mannequin, plus a standing cut), so the new frames do not each carry a copy.
 
 ## Frames
 
@@ -18,24 +20,33 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 | `character-select-43.html` | 6.5 | The same screen at 4:3 (1440 x 1080): narrower tiles and doors, names fitted by shrinking. |
 | `stage-select.html` | 6.7 | Stage select: a legal stage hovered, its stage picture full-bleed in the upper right, hero block with the section schematic under the name, struck and frozen cards. |
 | `loading.html` | 6.1 | Stage load: the READY band's own geometry carrying the stage name, the loader and both name tags, over the chosen stage's picture. |
-| `hud.html` | 6.9, 6.10 | Match HUD and banners (`#bright`, `#four bright`, `#ready`, `#go`, `#intro`). Built in P1; kept as reference. |
-| `pause.html` | 6.11 | Pause. Built in P1; kept as reference. |
+| `hud.html` | 6.9, 6.10 | Match HUD and banners (`#bright`, `#four bright`, `#ready`, `#go`, `#game`, `#intro`). Built in P1; redrawn in mockup round 2 to the text as it stands after review round 4. |
+| `pause.html` | 6.11 | Pause: the command sheet, and `#training`, the Training pause. Built in P1; redrawn in mockup round 2. |
 | `results.html` | 6.12 | Results. |
+| `online-character-select.html` | 6.6 | Online character select, Slippi-style flow: your door, the console, the opponent's door with their pick hidden. `#searching` is the queue. |
+| `ranked-set.html` | 6.8 | Ranked set, stage strike: two facing doors and the set between them, the turn band, five stage cards (idle, hovered, struck by each side). |
+| `vs-splash.html` | 6.8 | VS splash: the two doors opened to the full height, the live fighters (stand-ins), the lower third. |
+| `rank-reveal.html` | 6.8 | Rank reveal, a promotion: the signal plate under the new rank, the rating and its delta, the ladder, the set. |
+| `name-entry.html` | 6.17 | Name entry (four cells, the real tag as preview, saved names, the key grid). `#code` is connect-code entry. |
+| `settings.html` | 6.13 | F1 PC settings, the Customize page: rail, rows, every control, an open dropdown under the focus ring. |
+| `toasts.html` | 6.14 | Toasts: the stack over a menu; `#match`, the one-line toast under the timer; `#sheet`, a component sheet (every owner, the anatomy). The sheet is not a screen. |
+| `training.html` | 6.18 | Training live panel: the mode tag, the three counters in the timer's place, the host's hint. `#bright` is the same on the white stage. |
 | `index.html` | | Contact sheet linking every frame, with the JPEGs in `renders/`. |
 
 The three character-select files hold the same markup and differ only in the class on `<body>` (`s-ready`, `r43`); the layout lives in `_select.css`. Change one, change all three.
 
-Shared files: `_system.css` (tokens, type roles, primitives, the three bundled font families loaded from `port/runtime/gx/ui_sources/redesigned/assets/fonts/`), `_select.css`, `_hud.css`, `_blockout.svg` (the stage-picture stand-in used by `stage-select.html` and `loading.html`), `_stage.js` (fits the frame to the window; `?shot` hides the caption strip and freezes animation for captures).
+Shared files: `_system.css` (tokens, type roles, primitives, the three bundled font families loaded from `port/runtime/gx/ui_sources/redesigned/assets/fonts/`), `_select.css` (the roster and the doors; also used by `online-character-select.html`), `_hud.css` (the stand-in game frame and the HUD marks; used by `hud.html`, `pause.html`, `training.html`, `toasts.html` and `name-entry.html`), `_r2.css` (small pieces shared by the round-2 frames; no new token), `_man.js` (the live fighter's stand-in as an SVG symbol), `_blockout.svg` (the stage-picture stand-in used by `stage-select.html`, `loading.html` and `ranked-set.html`), `_stage.js` (fits the frame to the window; mirrors `#state` onto `<body class="s-state">`; `?shot` hides the caption strip and freezes animation for captures).
 
 ## Rendering
 
-`render.ps1` renders the eight menu and select frames to PNG with headless Edge or Chrome. It opens no window and touches neither mouse nor keyboard.
+`render.ps1` renders every frame and every state to PNG with headless Edge or Chrome. It opens no window and touches neither mouse nor keyboard. A name is a file (`vs-splash`) or a file and a state (`hud-four` opens `hud.html#four bright`); the table at the top of the script lists them all.
 
 ```
-powershell -File docs\redesigned-ui\mockups\render.ps1                  # all eight
+powershell -File docs\redesigned-ui\mockups\render.ps1                  # every frame and state
 powershell -Command "& docs\redesigned-ui\mockups\render.ps1 -Only title,loading"   # -File would pass the list as one name
+powershell -Command "& docs\redesigned-ui\mockups\render.ps1 -Only hud,pause -Jpg"  # also refresh renders\*.jpg
 ```
 
-Output: `captures/rui/mockups/<frame>.png` (that folder is git-ignored). `renders/*.jpg` are copies of those PNGs for `index.html`.
+Output: `captures/rui/mockups/<name>.png` (that folder is git-ignored). `renders/*.jpg` are JPEG copies of those PNGs for `index.html`, written by `-Jpg`.
 
 Opened in a browser, a frame scales to the window and plays its entrance once; the strip under the frame says what is a stand-in. The strip is not part of the design and is absent from the PNGs.

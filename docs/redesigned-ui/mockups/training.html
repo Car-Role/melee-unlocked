@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Training</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.18): the Training mode live panel. The game's five boxes and its mode mark become HUD
+     marks built like the plates: outlined digits over a tag, no panel in the playfield. Training has no timer, so
+     the three counters take the timer's place at the top centre and the playfield's right side is given back.
+     Words are the game's own in our caps (training-wording.md). #bright is the same frame on the white stage. */
+  /* one tag for the mode and its two standing settings, top left */
+  .mode { position: absolute; left: 110px; top: 40px; display: flex; height: 34px; transform: skewX(var(--slant)); transform-origin: 0 100%; box-shadow: 0 0 0 3px var(--void); }
+  .mode .m { background: var(--signal); color: var(--signal-ink); font: 800 24px/34px 'Barlow Condensed'; letter-spacing: 0.06em; padding: 0 14px; }
+  .mode .s { background: rgba(10,12,28,0.94); color: var(--paper); font: 700 24px/34px 'Barlow Condensed'; letter-spacing: 0.04em; padding: 0 14px; display: flex; gap: 10px; box-shadow: inset 1px 0 0 var(--ink-500); }
+  .mode .s small { font: 600 14px/34px 'Barlow'; letter-spacing: 0.14em; color: var(--haze); }
+
+  /* the host's practice hint: one tag, top right */
+  .hintp { position: absolute; right: 110px; top: 40px; height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: rgba(10,12,28,0.94); box-shadow: 0 0 0 3px var(--void);
+    font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--mist); text-transform: uppercase; }
+  .hintp .gc { transform: scale(0.82); margin: 0 -3px; } .hintp i { font-style: normal; color: var(--haze); } .hintp span { margin-left: 8px; }
+
+  /* the counters: digits in the timer's role over a tag in the name tag's construction */
+  .ct { position: absolute; top: 30px; width: 300px; margin-left: -150px; text-align: center; transform: skewX(var(--slant)); }
+  .ct .v { display: inline-flex; align-items: baseline; font: 700 68px/1 'Barlow Condensed'; color: var(--paper); }
+  .ct .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; } .ct .v small { font-size: 0.58em; font-weight: 700; margin-left: 3px; }
+  .ct .l { display: block; width: max-content; margin: 6px auto 0; height: 26px; padding: 0 12px; background: rgba(10,12,28,0.94); box-shadow: 0 0 0 3px var(--void); border-bottom: 3px solid var(--paper);
+    font: 700 18px/23px 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); text-transform: uppercase; }
+  .ct.hero .v { font-size: 96px; font-weight: 800; line-height: 0.84; } .ct.hero .v b { font-weight: 800; }
+  .ct.hero { top: 26px; }
+  .ct.side { top: 54px; }
+
+  .pl .stocks { visibility: hidden; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="game">
+    <div class="stars"></div>
+    <div class="plat main"></div>
+    <div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div>
+    <div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
+    <div class="fighter" style="left:800px;top:592px"></div>
+    <div class="fighter" style="left:950px;top:560px"></div>
+  </div>
+
+  <div class="mode"><span class="m">TRAINING</span><span class="s"><small>SPEED</small>×1</span><span class="s"><small>CPU</small>STAND</span></div>
+  <div class="hintp"><b class="gc st">START</b><i>+</i><b class="gc dp"></b><i>+</i><b class="gc z">Z</b><span>Find a match · Practice menu</span></div>
+
+  <!-- DAMAGE (the last hit), CONSECUTIVE HITS, TOTAL DAMAGE -->
+  <div class="ct side" style="left:700px"><span class="v o-s"><b>1</b><b>4</b><small>%</small></span><span class="l">Damage</span></div>
+  <div class="ct hero" style="left:960px"><span class="v o"><b>4</b></span><span class="l">Consecutive hits</span></div>
+  <div class="ct side" style="left:1220px"><span class="v o-s"><b>8</b><b>6</b><small>%</small></span><span class="l">Total damage</span></div>
+
+  <div class="ftag p1" style="left:806px;top:540px">P1</div>
+  <div class="ftag p2" style="left:942px;top:508px">CPU</div>
+
+  <div class="pl l p1" style="left:504px">
+    <div class="stocks"><i class="stock"></i></div>
+    <div class="dmg o" style="--dc:#F4F6FF"><b>0</b><span class="pct">%</span></div>
+    <div class="tag"><span class="name">Vesper</span><span class="port">P1</span></div>
+  </div>
+  <div class="pl r p2" style="left:1016px">
+    <div class="stocks"><i class="stock"></i></div>
+    <div class="dmg o" style="--dc:#FF9A49"><b>8</b><b>6</b><span class="pct">%<span class="delta">+14</span></span></div>
+    <div class="tag"><span class="port">CPU</span><span class="name">Lv 1</span></div>
+  </div>
+</div>
+<div class="dev"><a href="#">Dark stage</a><a href="#bright">Bright stage</a></div>
+<div class="note">TRAINING LIVE PANEL · DIRECTION 6.18 · mockup round 2 · style frame, not a game capture · the stage and the fighters are neutral stand-ins; tags are invented</div>
+<script src="_stage.js"></script>
+</body>
+</html>

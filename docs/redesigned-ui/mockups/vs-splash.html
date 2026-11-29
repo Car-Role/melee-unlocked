@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / VS Splash</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.8): the two doors of the character select, opened to the full height of the frame.
+     Same anatomy, same order of layers: field, halftone, ghost numeral, the fighter and its hard shadow, the name in
+     front, and a bottom bar that cuts the fighter at the knee. The bar is the lower third of the broadcast. */
+  .side { position: absolute; top: -80px; bottom: -80px; transform: skewX(var(--slant)); }
+  .side.l { left: -300px; width: 1248px; transform-origin: 100% 50%; z-index: 2; box-shadow: 3px 0 0 var(--void), 21px 0 0 var(--paper), 24px 0 0 var(--void);
+    animation: inl var(--t-slow) var(--e-snap) both; }
+  .side.r { left: 960px; right: -300px; transform-origin: 0 50%; background: linear-gradient(192deg, var(--pc) 0%, var(--pcd) 82%); animation: inr var(--t-slow) var(--e-snap) both; }
+  @keyframes inl { from { transform: skewX(var(--slant)) translateX(-1100px); } 80% { transform: skewX(var(--slant)) translateX(6px); } }
+  @keyframes inr { from { transform: skewX(var(--slant)) translateX(1100px); } 80% { transform: skewX(var(--slant)) translateX(-6px); } }
+  .side .ht { -webkit-mask-image: linear-gradient(90deg, transparent 10%, #000 100%); mask-image: linear-gradient(90deg, transparent 10%, #000 100%); }
+  .side.r .ht { -webkit-mask-image: linear-gradient(270deg, transparent 10%, #000 100%); mask-image: linear-gradient(270deg, transparent 10%, #000 100%); }
+  .side .num { top: -40px; font-size: 1100px; color: rgba(5,6,15,0.16); transform: none; }
+  .side.l .num { right: 250px; } .side.r .num { left: 330px; }
+
+  /* the fighters: 750u high, standing on the bar, facing each other */
+  .fig { top: 180px; width: 682px; height: 750px; z-index: 3; animation: figin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .fig.a { left: 214px; } .fig.b { left: 1024px; }
+  @keyframes figin { from { opacity: 0; } }
+  .ph-tag.fa { left: 300px; top: 150px; z-index: 3; color: rgba(5,6,15,0.7); } .ph-tag.fb { right: 300px; top: 150px; z-index: 3; color: rgba(5,6,15,0.7); }
+
+  .meta { position: absolute; top: 44px; z-index: 4; display: flex; gap: 14px; align-items: center; color: rgba(5,6,15,0.82); }
+  .meta b { font-weight: 700; color: var(--void); } .meta i { width: 18px; height: 1px; background: rgba(5,6,15,0.5); }
+  .meta.l { left: 110px; } .meta.r { right: 110px; }
+
+  /* names: always in front of the fighter */
+  .nm { position: absolute; bottom: 170px; z-index: 5; font: 800 200px/0.82 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); letter-spacing: -0.01em; white-space: nowrap;
+    transform: skewX(var(--slant)); text-shadow: 12px 12px 0 rgba(5,6,15,0.55); animation: nmin var(--t-base) var(--e-snap) both; animation-delay: 120ms; }
+  .nm small { display: block; font: 600 18px/1 'Barlow'; letter-spacing: 0.10em; color: rgba(5,6,15,0.82); text-shadow: none; margin-bottom: 12px; transform: skewX(var(--unslant)); }
+  .nm.l { left: 110px; transform-origin: 0 100%; } .nm.l small { transform-origin: 0 100%; }
+  .nm.r { right: 110px; text-align: right; transform-origin: 100% 100%; } .nm.r small { transform-origin: 100% 100%; }
+  @keyframes nmin { from { opacity: 0; } }
+
+  /* VS: paper, void outline equal to its shadow offset (the rule of GO! and the damage digits) */
+  .vs { position: absolute; left: 0; right: 0; top: 372px; z-index: 6; text-align: center; font: 900 300px/0.84 'Barlow Condensed'; color: var(--paper); letter-spacing: -0.02em;
+    -webkit-text-stroke: 28px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant));
+    animation: vsin var(--t-fast) var(--e-snap) both; animation-delay: 220ms; }
+  @keyframes vsin { from { opacity: 0; transform: skewX(var(--slant)) scale(1.5); } }
+
+  /* the lower third: one bar under both fighters, each side's edge in its own colour */
+  .bar { position: absolute; left: 0; right: 0; top: 930px; height: 110px; z-index: 4; background: var(--ink-900); }
+  .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p1) 0 50%, var(--p2) 50% 100%); }
+  .who { position: absolute; top: 18px; display: grid; gap: 10px; }
+  .who.l { left: 110px; } .who.r { right: 110px; justify-items: end; }
+  .who .r1 { display: flex; align-items: center; gap: 14px; }
+  .who .chip { height: 44px; font-size: 30px; padding: 0 14px; }
+  .who .tg { font: 800 56px/44px 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
+  .who .r2 { display: flex; align-items: center; gap: 12px; color: var(--mist); }
+  .who .r2 .rt { font: 700 26px/1 'Barlow Condensed'; color: var(--paper); }
+  .who .r2 .mono-l { color: var(--haze); }
+  .mid { position: absolute; left: 770px; top: 918px; width: 380px; height: 134px; z-index: 5; background: var(--paper); color: var(--void); transform: skewX(var(--slant));
+    box-shadow: 10px 10px 0 rgba(5,6,15,0.55); display: grid; place-content: center; justify-items: center; gap: 8px; animation: vsin var(--t-fast) var(--e-snap) both; animation-delay: 220ms; }
+  .mid .g { font: 900 64px/0.84 'Barlow Condensed'; letter-spacing: 0.02em; text-transform: uppercase; }
+  .mid .mono { font-weight: 700; transform: skewX(var(--unslant)); }
+  .pips { position: absolute; top: 973px; z-index: 5; display: flex; gap: 14px; } .pips.l { left: 700px; } .pips.r { left: 1180px; }
+  .pips i { width: 14px; height: 14px; transform: rotate(45deg); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); }
+  .foot { position: absolute; left: 110px; right: 110px; top: 1050px; z-index: 4; display: flex; justify-content: space-between; color: rgba(5,6,15,0.82); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="side r p2 pfield"><div class="ht halftone"></div><div class="num">2</div></div>
+  <div class="side l p1 pfield"><div class="ht halftone"></div><div class="num">1</div></div>
+
+  <div class="meta l mono"><b>RANKED SINGLES</b><i></i>SLIPPI<i></i>GAME 1 OF 3</div>
+  <div class="meta r mono"><b>BATTLEFIELD</b><i></i>4 STOCK<i></i>8:00</div>
+
+  <!-- the live 3D fighters (stand-ins): P1 faces right, P2 faces left; each rim light is its own blade's colour -->
+  <div class="fig a p1 flip"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig b p2"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <span class="ph-tag fa">LIVE 3D · STAND-IN</span><span class="ph-tag fb">LIVE 3D · STAND-IN</span>
+
+  <div class="nm l"><small>STAR FOX</small>Fox</div>
+  <div class="nm r"><small>FIRE EMBLEM</small>Marth</div>
+
+  <div class="vs">VS</div>
+
+  <div class="bar">
+    <div class="who l">
+      <div class="r1"><span class="chip p1">P1</span><span class="tg">Vesper</span></div>
+      <div class="r2"><span class="rkb">Gold II</span><span class="rt tnum">1642.8</span><span class="mono-l">VSPR#417</span></div>
+    </div>
+    <div class="who r">
+      <div class="r1"><span class="tg">Nova</span><span class="chip p2">P2</span></div>
+      <div class="r2"><span class="mono-l">NOVA#404</span><span class="rt tnum">1712.3</span><span class="rkb">Platinum I</span></div>
+    </div>
+  </div>
+  <div class="pips l"><i></i><i></i></div>
+  <div class="pips r"><i></i><i></i></div>
+  <div class="mid"><span class="g">Game 1</span><span class="mono">BEST OF 3 · FIRST TO 2</span></div>
+</div>
+<div class="note">VS SPLASH · DIRECTION 6.8 · mockup round 2 · style frame, not a game capture · the figures stand in for the live 3D fighters the game's own engine renders (an original mannequin, no game art); tags, ranks and numbers are invented</div>
+<script src="_man.js"></script>
+<script src="_stage.js"></script>
+</body>
+</html>

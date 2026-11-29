@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Online Character Select</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_select.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.6). The Slippi-style ranked and unranked flow; Friends rooms and console sessions show
+     the vanilla select (decision 14). Roster, header zones, coin and cursor are 6.5 unchanged. The door row is three
+     objects of one height with one top bar and one bottom bar line: your door, the console, the opponent's door.
+     Two states: default = OPPONENT FOUND, #searching = SEARCHING. */
+  body:not(.s-searching) .only-search { display: none !important; }
+  body.s-searching .only-found { display: none !important; }
+
+  .mode { display: flex; align-items: center; padding: 0 6px 0 0; font: 700 60px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.005em; transform: skewX(var(--slant)); white-space: nowrap; }
+  .rules .lock { margin-left: auto; color: var(--haze); display: flex; align-items: center; gap: 10px; }
+  .rules .lock i { width: 12px; height: 10px; background: var(--haze); position: relative; display: block; }
+  .rules .lock i::before { content: ''; position: absolute; left: 2px; top: -7px; width: 8px; height: 8px; border: 2px solid var(--haze); border-bottom: 0; box-sizing: border-box; }
+
+  .doors .door { flex: 0 0 410px; }
+  .door .top .you { font: 700 20px/1 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); }
+  .door .top .mono-l { color: var(--mist); }
+  .door .top .png { margin-left: auto; display: flex; align-items: center; gap: 8px; color: var(--ok); }
+  .door .bot .tagn.plain::after { display: none; }
+
+  /* the opponent's door: their colour, their tag as the hero. Their pick is not ours to show, so no fighter stands in it:
+     the fighter's window is hatched (3.6: hatch means limited) and says why. */
+  .door.opp .field { background: linear-gradient(192deg, var(--pc) 0%, var(--pcd) 82%); }
+  .door.opp .field .ht { -webkit-mask-image: linear-gradient(260deg, transparent 20%, #000 90%); mask-image: linear-gradient(260deg, transparent 20%, #000 90%); }
+  .door.opp .field .num { left: auto; right: 22px; }
+  .door.opp .hid { position: absolute; left: -30px; top: 0; bottom: 0; width: 226px; transform: skewX(var(--slant)); transform-origin: 0 100%; background-color: rgba(5,6,15,0.30);
+    background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5,6,15,0.55) 7px 13px); box-shadow: 8px 0 0 rgba(5,6,15,0.45); }
+  .door.opp .hid b { position: absolute; left: 30px; right: 0; top: 56px; text-align: center; font: 900 150px/1 'Barlow Condensed'; color: var(--paper); text-shadow: 6px 6px 0 rgba(5,6,15,0.55); }
+  .door.opp .hidcap { position: absolute; left: 20px; bottom: 18px; color: var(--paper); line-height: 18px; background: var(--ink-900); padding: 4px 10px; }
+  .door.opp .cname { left: auto; right: 22px; text-align: right; transform-origin: 100% 100%; }
+  .door.opp .cname small { transform-origin: 100% 100%; }
+  .door.opp .bot .rt { font: 700 26px/1 'Barlow Condensed'; }
+  .door.wait .field { background: transparent; box-shadow: inset 0 0 0 1px var(--ink-500); background-image: repeating-linear-gradient(100deg, transparent 0 22px, rgba(57,64,122,0.22) 22px 23px); }
+  .door.wait .field .num { color: rgba(142,151,201,0.14); left: auto; right: 22px; }
+  .door.wait .join { position: absolute; left: 0; right: 0; top: 190px; text-align: center; color: var(--haze); }
+  .door.wait .bot { border-top-color: var(--ink-600); }
+
+  /* ---------- the console (6.4), in the door row ---------- */
+  .cons { position: relative; flex: 1; height: 404px; --ec: var(--ok); animation: din var(--t-slow) var(--e-snap) both; animation-delay: 24ms; }
+  body.s-searching .cons { --ec: var(--signal); }
+  .cons .top { position: absolute; left: 0; right: 0; top: 0; height: 46px; background: var(--ink-900); display: flex; align-items: center; gap: 14px; padding: 0 16px 0 22px; color: var(--haze); }
+  .cons .top b { color: var(--paper); font-weight: 500; } .cons .top .r { margin-left: auto; }
+  .cons .mid { position: absolute; left: 0; right: 0; top: 46px; bottom: 54px; background: rgba(16,19,43,0.94); box-shadow: inset 6px 0 0 var(--ec), inset 0 1px 0 rgba(244,246,255,0.10); padding: 22px 30px 0 36px; }
+  .cons .l1 { display: flex; align-items: baseline; gap: 20px; }
+  .cons .word { font: 800 64px/0.9 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .cons .el { font: 800 64px/0.9 'Barlow Condensed'; color: var(--signal); transform: skewX(var(--slant)); } .cons .el b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .cons .say { margin-top: 10px; color: var(--mist); }
+  .cons .scan { margin-top: 16px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; overflow: hidden; }
+  .cons .scan i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; background: var(--ok); }
+  body.s-searching .cons .scan i { left: 38%; width: 26%; background: var(--signal); }
+  .cons .steps { margin-top: 12px; display: flex; gap: 22px; color: var(--haze); } .cons .steps b { color: var(--paper); font-weight: 500; } .cons .steps .on { color: var(--signal); }
+  /* chat: toast lines (6.14) with the sender's port chip, the last two, stacked upward from the bottom bar */
+  .chat { position: absolute; left: 36px; right: 30px; bottom: 14px; display: grid; gap: 8px; }
+  .chat div { height: 36px; display: flex; align-items: center; gap: 12px; background: rgba(10,12,28,0.96); box-shadow: inset 6px 0 0 var(--pc); padding: 0 14px 0 18px; }
+  .chat .chip { height: 22px; font-size: 16px; padding: 0 8px; } .chat .msg { font: 500 16px/22px 'Barlow'; } .chat .mono { margin-left: auto; color: var(--haze); }
+  .cons .net { position: absolute; left: 36px; right: 30px; bottom: 22px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 24px; }
+  .cons .net div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
+  .cons .net .mono { color: var(--haze); display: block; } .cons .net .h1 { display: block; margin-top: 6px; font-size: 34px; }
+  .cons .bot { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; background: var(--ink-900); border-top: 3px solid var(--ec); display: flex; align-items: center; gap: 26px; padding: 0 18px 0 22px; }
+  .cons .bot .hint { font-size: 14px; letter-spacing: 0.1em; color: var(--mist); }
+  .cons .bot .me { margin-left: auto; display: flex; align-items: center; gap: 10px; } .cons .bot .me .rt { font: 700 26px/1 'Barlow Condensed'; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg"></div><div class="bp-grid" style="opacity:.5"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="hdr">
+    <div class="mode">Ranked Singles</div>
+    <div class="rules">
+      <span class="label k">Rules</span>
+      <span class="v">4 Stock</span><i class="sep"></i><span class="v">8:00</span><i class="sep"></i><span class="v">Items Off</span><i class="sep"></i><span class="v c-haze">UCF 0.84</span>
+      <span class="lock label"><i></i>Ranked ruleset</span>
+    </div>
+    <div class="back"><b class="gc b">B</b>BACK</div>
+  </div>
+
+  <!-- 9 / 9 / 7 + Random, in vanilla positions (6.5). Tile art is a neutral stand-in. -->
+  <div class="roster">
+    <div class="rrow">
+      <div class="t"><i class="art ph"></i><b>Dr. Mario</b></div><div class="t"><i class="art ph"></i><b>Mario</b></div>
+      <div class="t"><i class="art ph"></i><b>Luigi</b></div><div class="t"><i class="art ph"></i><b>Bowser</b></div>
+      <div class="t"><i class="art ph"></i><b>Peach</b></div><div class="t"><i class="art ph"></i><b>Yoshi</b></div>
+      <div class="t"><i class="art ph"></i><b>DK</b></div><div class="t"><i class="art ph"></i><b>C. Falcon</b></div>
+      <div class="t"><i class="art ph"></i><b>Ganondorf</b></div>
+    </div>
+    <div class="rrow">
+      <div class="t"><i class="art ph"></i><b>Falco</b></div><div class="t taken p1"><i class="art ph"></i><b>Fox</b></div>
+      <div class="t"><i class="art ph"></i><b>Ness</b></div><div class="t"><i class="art ph"></i><b>Ice Climbers</b></div>
+      <div class="t"><i class="art ph"></i><b>Kirby</b></div><div class="t"><i class="art ph"></i><b>Samus</b></div>
+      <div class="t"><i class="art ph"></i><b>Zelda</b></div><div class="t"><i class="art ph"></i><b>Link</b></div>
+      <div class="t"><i class="art ph"></i><b>Young Link</b></div>
+    </div>
+    <div class="rrow r3">
+      <div class="t"><i class="art ph"></i><b>Pichu</b></div><div class="t"><i class="art ph"></i><b>Pikachu</b></div>
+      <div class="t"><i class="art ph"></i><b>Jigglypuff</b></div><div class="t"><i class="art ph"></i><b>Mewtwo</b></div>
+      <div class="t"><i class="art ph"></i><b class="fit">Mr. Game &amp; Watch</b></div><div class="t"><i class="art ph"></i><b>Marth</b></div>
+      <div class="t"><i class="art ph"></i><b>Roy</b></div><div class="t rnd"><i class="art"></i><span class="q">?</span><b>Random</b></div>
+    </div>
+  </div>
+  <div class="coin p1 at" style="--c:1;--r:1;--fx:.24;--fy:.13">P1</div>
+  <div class="cur p1 at" data-p="P1" style="--c:1;--r:1;--fx:.60;--fy:.34"><i></i></div>
+
+  <div class="seam mono only-found"><span><b>01 / 02</b> LOCKED IN</span><i></i><span>CONNECTED TO <b>NOVA#404</b> · 31 MS · 2 F DELAY</span></div>
+  <div class="seam mono only-search"><span><b>LOCKED IN</b></span><i></i><span>SEARCHING · RANKED SINGLES · NA EAST</span></div>
+
+  <div class="doors">
+    <!-- your door: 6.5, the live 3D fighter locked and playing -->
+    <div class="door p1">
+      <div class="top"><span class="chip p1">P1</span><span class="you">YOU</span><span class="pips"><i></i><i class="on"></i><i></i><i></i></span></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">1</div><div class="live"><svg viewBox="0 0 300 330" preserveAspectRatio="xMinYMax meet"><use href="#man"/></svg><span class="ph-tag">LIVE 3D · STAND-IN</span></div>
+        <div class="cname"><small>STAR FOX</small>Fox</div></div>
+      <div class="bot"><span class="tagn">Vesper</span><span class="st ok mono">LOCKED</span></div>
+    </div>
+
+    <div class="cons">
+      <div class="top mono">
+        <span class="only-found" style="display:flex;align-items:center;gap:10px;color:var(--ok)"><span class="dia"></span>MATCHED</span>
+        <span class="only-search" style="display:flex;align-items:center;gap:10px;color:var(--signal)"><span class="dia" style="--dc:var(--signal)"></span>IN QUEUE</span>
+        <span><b>SLIPPI</b> · NA EAST</span>
+        <span class="r only-search" style="display:flex;align-items:center;gap:10px"><b class="gc b">B</b><span class="label">Hold · Cancel</span></span>
+      </div>
+      <div class="mid">
+        <div class="l1 only-found"><span class="word">Opponent found</span><span class="mono c-haze">IN 0:14</span></div>
+        <div class="l1 only-search"><span class="word">Searching</span><span class="el"><b>0</b>:<b>1</b><b>4</b></span></div>
+        <p class="say body-s only-found">Nova is choosing a character. The match starts when you are both locked in.</p>
+        <p class="say body-s only-search">Looking for a ranked opponent near your rating. You can change your character while you wait.</p>
+        <div class="scan"><i></i></div>
+        <div class="steps mono only-found"><span><b>QUEUE</b></span><span><b>OPPONENT FOUND</b></span><span class="on">CHARACTERS</span><span>STAGE STRIKE</span><span>GAME 1</span></div>
+        <div class="steps mono only-search"><span class="on">QUEUE</span><span>OPPONENT FOUND</span><span>CHARACTERS</span><span>STAGE STRIKE</span><span>GAME 1</span></div>
+        <div class="net only-search">
+          <div><span class="mono">PING</span><span class="h1 tnum c-ok">28 MS</span></div>
+          <div><span class="mono">INPUT DELAY</span><span class="h1 tnum">2 F</span></div>
+          <div><span class="mono">SETS TODAY</span><span class="h1 tnum">5 – 2</span></div>
+          <div><span class="mono">REGION</span><span class="h1">NA EAST</span></div>
+        </div>
+        <div class="chat only-found">
+          <div class="p2"><span class="chip p2">P2</span><span class="msg">Good luck, have fun</span><span class="mono">0:06</span></div>
+          <div class="p1"><span class="chip p1">P1</span><span class="msg">You too</span><span class="mono">0:03</span></div>
+        </div>
+      </div>
+      <div class="bot">
+        <span class="hint"><b class="gc lr">L</b><b class="gc lr">R</b>Hold · Warm up</span>
+        <span class="hint only-found"><b class="gc dp"></b>Chat</span>
+        <span class="me"><span class="label c-haze">You</span><span class="rkb">Gold II</span><span class="rt tnum">1642.8</span></span>
+      </div>
+    </div>
+
+    <!-- OPPONENT FOUND: their door -->
+    <div class="door opp p2 only-found">
+      <div class="top"><span class="chip p2">P2</span><span class="mono-l">NOVA#404</span><span class="png mono"><span class="dia"></span>31 MS</span></div>
+      <div class="field"><div class="ht halftone"></div><div class="num">2</div>
+        <div class="hid"><b>?</b></div><div class="hidcap mono">PICK HIDDEN</div>
+        <div class="cname"><small>OPPONENT</small>Nova</div></div>
+      <div class="bot"><span class="rkb">Platinum I</span><span class="rt tnum">1712.3</span><span class="st mono">CHOOSING</span></div>
+    </div>
+    <!-- SEARCHING: the door nobody stands in yet -->
+    <div class="door wait only-search">
+      <div class="top"><span class="chip ghost">P2</span><span class="mono-l" style="color:var(--haze)">OPPONENT</span></div>
+      <div class="field"><div class="num">2</div><div class="join"><div class="h2 sk" style="color:var(--mist)">Searching</div><div class="mono" style="margin-top:10px">YOUR OPPONENT TAKES THIS DOOR</div></div></div>
+      <div class="bot"><span class="st mono">EMPTY</span></div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Pick up / Place</span>
+    <span class="hint"><b class="gc b">B</b>Take back</span>
+    <span class="hint"><b class="gc x">X</b><b class="gc y">Y</b>Costume</span>
+    <span class="hint"><b class="gc z">Z</b>Name</span>
+    <span class="sp"></span>
+    <span class="hint only-found" style="color:var(--haze)">Waiting for Nova</span>
+    <span class="hint only-search" style="color:var(--haze)">Searching for an opponent</span>
+  </div>
+</div>
+<div class="note">ONLINE CHARACTER SELECT · DIRECTION 6.6 · mockup round 2 · style frame, not a game capture · the door figure stands in for the live 3D fighter (an original mannequin, no game art); tile icons are neutral stand-ins; tags, ranks and numbers are invented</div>
+<script src="_man.js"></script>
+<script src="_stage.js"></script>
+</body>
+</html>

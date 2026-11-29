@@ -1,0 +1,40 @@
+/* Mockup round 2: small pieces shared by the round-2 frames (vs-splash, ranked-set, rank-reveal, settings, toasts,
+ * online-character-select, training, name-entry). Tokens and type roles stay in _system.css; nothing here is a new token. */
+.p1 { --pc: var(--p1); --pcd: var(--p1d); } .p2 { --pc: var(--p2); --pcd: var(--p2d); }
+.p3 { --pc: var(--p3); --pcd: var(--p3d); } .p4 { --pc: var(--p4); --pcd: var(--p4d); } .pcpu { --pc: var(--cpu); --pcd: var(--cpud); }
+
+/* menu-class backdrop */
+.bg { position: absolute; inset: 0; background: radial-gradient(ellipse 90% 70% at 50% 30%, #171c56 0%, #0d1130 46%, var(--ink-900) 80%); }
+
+/* the live 3D fighter's stand-in (_man.js). The hard shadow is the figure's own silhouette, void 45%, offset (8, 8);
+ * .flip mirrors the figure and leaves the shadow where it was. */
+.fig { position: absolute; filter: drop-shadow(8px 8px 0 rgba(5,6,15,0.45)); }
+.fig svg { display: block; width: 100%; height: 100%; }
+.fig.flip svg { transform: scaleX(-1); }
+.fig.still svg { opacity: 0.55; }                     /* choosing: the first frame of the idle pose at 55% */
+.rim { fill: var(--pc); }
+
+/* a port-colour field: gradient bright to deep at 168 degrees, halftone toward the far side, ghost numeral */
+.pfield { background: linear-gradient(168deg, var(--pc) 0%, var(--pcd) 82%); overflow: hidden; }
+.pfield .ht { position: absolute; inset: 0; opacity: 0.5; -webkit-mask-image: linear-gradient(100deg, transparent 20%, #000 90%); mask-image: linear-gradient(100deg, transparent 20%, #000 90%); }
+.pfield .num { position: absolute; font: 900 300px/1 'Barlow Condensed'; color: rgba(5,6,15,0.20); transform: skewX(var(--slant)); letter-spacing: -0.03em; }
+
+/* status diamond, in any semantic or port colour */
+.dia { display: inline-block; width: 10px; height: 10px; transform: rotate(45deg); background: var(--dc, var(--ok)); flex: none; }
+.dia.hollow { background: transparent; box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); }
+
+/* rank blade: an inverted paper blade, the rank's name in void */
+.rkb { display: inline-block; background: var(--paper); color: var(--void); font: 800 22px/30px 'Barlow Condensed'; letter-spacing: 0.04em; padding: 0 10px;
+  transform: skewX(var(--slant)); text-transform: uppercase; white-space: nowrap; }
+
+/* keyboard key, the PC side of the START capsule */
+.key { display: inline-grid; place-items: center; min-width: 26px; height: 24px; padding: 0 7px; border: 2px solid var(--mist); border-radius: 5px; color: var(--mist);
+  font: 700 12px/1 'Barlow'; letter-spacing: 0.08em; text-transform: uppercase; }
+
+/* stick and d-pad glyphs: original shapes */
+.gc.stk { background: transparent; border: 2px solid var(--mist); position: relative; }
+.gc.stk::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; background: var(--mist); }
+.gc.dp { background: transparent; border-radius: 0; position: relative; }
+.gc.dp::before, .gc.dp::after { content: ''; position: absolute; background: var(--mist); }
+.gc.dp::before { left: 9px; top: 1px; width: 10px; height: 26px; } .gc.dp::after { left: 1px; top: 9px; width: 26px; height: 10px; }
+.gc.c { background: var(--signal); }

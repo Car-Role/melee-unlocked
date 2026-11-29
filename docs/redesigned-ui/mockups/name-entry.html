@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Name Entry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.17). A menu-class system screen: focus is signal. One screen for two jobs:
+     default = name entry (the game's four-character tag); #code = connect-code entry for Direct play (eight cells,
+     and only the keys the next cell accepts stay lit). The key set and its order come from the game's own table;
+     the grid drawn here is illustrative. */
+  .bgm { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 30% 40%, #171c56 0%, #0d1130 46%, var(--ink-900) 80%); }
+  body:not(.s-code) .only-code { display: none !important; } body.s-code .only-name { display: none !important; }
+
+  .eyebrow { position: absolute; left: 64px; top: 172px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); } .eyebrow b { color: var(--paper); font-weight: 600; }
+
+  /* the field: one blade per character, the next one to fill on a signal bar */
+  .cells { position: absolute; left: 64px; top: 220px; display: flex; gap: 12px; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .cells div { position: relative; width: 150px; height: 190px; background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: grid; place-items: center;
+    font: 800 170px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); }
+  .cells div small { position: absolute; left: 10px; top: 8px; font: 500 13px/16px 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--haze); transform: skewX(var(--unslant)); }
+  .cells .cur { background: var(--ink-700); box-shadow: inset 0 0 0 2px var(--signal), 8px 8px 0 rgba(5,6,15,0.55); }
+  .cells .cur::after { content: ''; position: absolute; left: 22px; right: 22px; bottom: 26px; height: 10px; background: var(--signal); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .cells .sep { width: 56px; background: transparent; box-shadow: none; color: var(--haze); font-size: 110px; }
+  body.s-code .cells { gap: 8px; } body.s-code .cells div { width: 72px; height: 132px; font-size: 100px; } body.s-code .cells .sep { width: 44px; font-size: 80px; }
+  body.s-code .cells .cur::after { left: 12px; right: 12px; bottom: 18px; height: 8px; }
+  .count { position: absolute; left: 64px; top: 428px; color: var(--haze); } .count b { color: var(--paper); font-weight: 500; }
+  body.s-code .count { top: 370px; }
+
+  /* how it will read in a match: the real components, not a description */
+  .prev { position: absolute; left: 64px; top: 492px; width: 640px; border-top: 1px solid rgba(244,246,255,0.22); padding-top: 12px; }
+  .prev .mono { color: var(--haze); }
+  .prev .ex { margin-top: 20px; display: flex; align-items: center; gap: 44px; }
+  .prev .tag { display: flex; height: 34px; box-shadow: 0 0 0 3px var(--void); transform: skewX(var(--slant)); }
+  .prev .tag .port { background: var(--pc); color: var(--void); font: 800 24px/34px 'Barlow Condensed'; padding: 0 12px; letter-spacing: 0.03em; }
+  .prev .tag .name { background: rgba(10,12,28,0.94); color: var(--paper); font: 700 24px/31px 'Barlow Condensed'; padding: 0 16px; letter-spacing: 0.04em; border-bottom: 3px solid var(--pc); }
+  .prev .ftag { position: relative; }
+  .prev .cap { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); margin-left: -26px; }
+
+  /* saved names (name entry) or recent opponents (connect code): one touch fills the field */
+  .saved { position: absolute; left: 64px; top: 650px; width: 640px; }
+  body.s-code .saved { top: 456px; }
+  .saved .hd { display: flex; gap: 12px; align-items: center; color: var(--haze); } .saved .hd b { color: var(--paper); font-weight: 500; } .saved .hd i { flex: 1; height: 1px; background: rgba(244,246,255,0.22); }
+  .saved .gr { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .saved .gr span { display: flex; align-items: center; height: 44px; padding: 0 18px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500);
+    font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mist); }
+  .saved .gr span.code { font: 500 16px/1 'JetBrains Mono'; letter-spacing: 0.04em; gap: 10px; } .saved .gr span.code i { transform: skewX(var(--unslant)); font-style: normal; }
+  .saved .gr .new { color: var(--haze); box-shadow: inset 0 0 0 1px var(--ink-500); background: transparent; background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(57,64,122,0.35) 7px 8px); }
+  .saved .pick { margin-top: 16px; display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); }
+
+  /* ---------- the keys: blades of 100 x 96u, 10u gaps, ten to a row ---------- */
+  .keys { position: absolute; left: 766px; top: 220px; width: 1090px; display: grid; grid-template-columns: repeat(10, 100px); gap: 10px; }
+  .k { position: relative; height: 96px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: grid; place-items: center;
+    font: 700 48px/1 'Barlow Condensed'; color: var(--mist); animation: kin var(--t-base) var(--e-snap) both; }
+  .k:nth-child(n+11) { animation-delay: 24ms; } .k:nth-child(n+21) { animation-delay: 48ms; } .k:nth-child(n+31) { animation-delay: 72ms; }
+  @keyframes kin { from { opacity: 0; transform: skewX(var(--slant)) translateY(14px); } }
+  .k.sel { background: var(--signal); color: var(--signal-ink); font-weight: 800; font-size: 60px; box-shadow: 8px 8px 0 var(--signal-deep); transform: skewX(var(--slant)) translateY(-6px); z-index: 2; }
+  .k.off { opacity: 0.28; }
+  body:not(.s-code) .k.dg-sel { } body.s-code .k.lt { opacity: 0.28; }
+  .acts { position: absolute; left: 766px; top: 750px; width: 1090px; display: grid; grid-template-columns: 430px 210px 210px 210px; gap: 10px; }
+  .ak { height: 80px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; justify-content: center; gap: 12px;
+    font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mist); }
+  .ak .gc { transform: skewX(var(--unslant)); }
+  .ak.done { background: var(--paper); color: var(--void); box-shadow: 6px 6px 0 rgba(5,6,15,0.55); } .ak.done .gc.st { border-color: var(--void); color: var(--void); }
+  .ak.off { opacity: 0.35; }
+  .tip { position: absolute; left: 766px; top: 862px; width: 1090px; color: var(--mist); max-width: 760px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bgm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono only-name"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>NAME ENTRY</div>
+  <div class="crumb mono only-code"><b>MELEE UNLOCKED</b><i></i>ONLINE PLAY<i></i>DIRECT<i></i>CONNECT CODE</div>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <div class="eyebrow label-l only-name"><i></i><b>New name</b>for the P1 door</div>
+  <div class="eyebrow label-l only-code"><i></i><b>Connect code</b>of the player to meet</div>
+
+  <!-- name entry: V S P typed, the fourth cell is next -->
+  <div class="cells only-name">
+    <div><small>01</small>V</div><div><small>02</small>S</div><div><small>03</small>P</div><div class="cur"><small>04</small></div>
+  </div>
+  <!-- connect code: NOVA#40 typed; letters, then a fixed #, then digits -->
+  <div class="cells only-code">
+    <div>N</div><div>O</div><div>V</div><div>A</div><div class="sep">#</div><div>4</div><div>0</div><div class="cur"></div>
+  </div>
+  <div class="count mono only-name"><b>3 / 4</b> CHARACTERS</div>
+  <div class="count mono only-code"><b>NOVA#40</b> · ONE MORE DIGIT, OR START NOW</div>
+
+  <div class="prev only-name p1">
+    <span class="mono">IN A MATCH IT READS</span>
+    <div class="ex">
+      <span class="tag"><span class="name">VSP</span><span class="port">P1</span></span><span class="cap">HUD tag</span>
+      <span class="ftag p1">VSP</span><span class="cap">Over your fighter</span>
+    </div>
+  </div>
+
+  <div class="saved only-name">
+    <div class="hd mono"><b>SAVED NAMES</b><i></i><span>5 OF 120</span></div>
+    <div class="gr"><span>Kite</span><span>Nova</span><span>Orrn</span><span>Jun</span><span>Wren</span><span class="new">+ New</span></div>
+    <div class="pick"><b class="gc lr">L</b><b class="gc lr">R</b>Pick a saved name</div>
+  </div>
+  <div class="saved only-code">
+    <div class="hd mono"><b>RECENT OPPONENTS</b><i></i><span>3</span></div>
+    <div class="gr"><span class="code"><i>NOVA#404</i></span><span class="code"><i>KITE#212</i></span><span class="code"><i>ORRN#880</i></span></div>
+    <div class="pick"><b class="gc lr">L</b><b class="gc lr">R</b>Pick a recent opponent</div>
+  </div>
+
+  <div class="keys">
+    <span class="k lt">A</span><span class="k lt">B</span><span class="k lt">C</span><span class="k lt">D</span><span class="k lt">E</span><span class="k lt">F</span><span class="k lt">G</span><span class="k lt">H</span><span class="k lt">I</span><span class="k lt">J</span>
+    <span class="k lt">K</span><span class="k lt">L</span><span class="k lt">M</span><span class="k lt">N</span><span class="k lt">O</span><span class="k lt">P</span><span class="k lt">Q</span><span class="k lt only-name sel">R</span><span class="k lt only-code">R</span><span class="k lt">S</span><span class="k lt">T</span>
+    <span class="k lt">U</span><span class="k lt">V</span><span class="k lt">W</span><span class="k lt">X</span><span class="k lt">Y</span><span class="k lt">Z</span><span class="k lt">.</span><span class="k lt">-</span><span class="k lt">'</span><span class="k lt">!</span>
+    <span class="k">0</span><span class="k">1</span><span class="k">2</span><span class="k">3</span><span class="k only-name">4</span><span class="k only-code sel">4</span><span class="k">5</span><span class="k">6</span><span class="k">7</span><span class="k">8</span><span class="k">9</span>
+    <span class="k lt">?</span><span class="k lt">&amp;</span><span class="k lt">+</span><span class="k lt">/</span><span class="k lt">:</span><span class="k lt">;</span><span class="k lt">=</span><span class="k lt">*</span><span class="k lt">(</span><span class="k lt">)</span>
+  </div>
+  <div class="acts">
+    <span class="ak only-name">Space</span><span class="ak only-code off">Space</span>
+    <span class="ak"><b class="gc b">B</b>Delete</span>
+    <span class="ak only-name"><b class="gc x">X</b>Random</span><span class="ak only-code off"><b class="gc x">X</b>Random</span>
+    <span class="ak done"><b class="gc st">START</b>Done</span>
+  </div>
+  <p class="tip body-s only-name">The keyboard types straight into the field: letters and digits enter, Backspace deletes, Enter is Done. The cursor on the keys keeps its place.</p>
+  <p class="tip body-s only-code">A code is letters, then #, then up to three digits. The # is written for you, and only the keys the next cell accepts stay lit. The keyboard types straight into the field.</p>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Enter</span>
+    <span class="hint"><b class="gc b">B</b>Delete</span>
+    <span class="hint only-name"><b class="gc x">X</b>Random</span>
+    <span class="hint"><b class="gc st">START</b>Done</span>
+    <span class="sp"></span>
+    <span class="hint" style="color:var(--haze)"><b class="key">A–Z</b><b class="key">0–9</b>Type</span>
+  </div>
+</div>
+<div class="dev"><a href="#">Name entry</a><a href="#code">Connect code</a></div>
+<div class="note">NAME ENTRY AND CONNECT CODE · DIRECTION 6.17 · mockup round 2 · style frame, not a game capture · names and codes are invented; the key grid is illustrative</div>
+<script src="_stage.js"></script>
+</body>
+</html>

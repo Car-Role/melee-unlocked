@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Toasts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.14). A tool: tokens only, no signature. One component, three places:
+     default = the stack over a menu; #match = the one-line toast under the timer; #sheet = every owner and the anatomy. */
+  .menu, .match, .sheet { display: none; }
+  body:not(.s-match):not(.s-sheet) .menu { display: block; } body.s-match .match { display: block; } body.s-sheet .sheet { display: block; }
+  .bgm { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 74% 46%, #1c2268 0%, #0f1334 40%, var(--ink-900) 74%); }
+
+  /* ---------- the toast ---------- */
+  .toast { position: relative; width: 520px; background: rgba(16,19,43,0.96); box-shadow: inset 6px 0 0 var(--oc), inset 0 1px 0 rgba(244,246,255,0.10), 8px 8px 0 rgba(5,6,15,0.55);
+    padding: 15px 18px 19px 26px; display: flex; align-items: center; gap: 16px; --oc: var(--signal); }
+  .toast.o-p1 { --oc: var(--p1); } .toast.o-p2 { --oc: var(--p2); } .toast.o-p3 { --oc: var(--p3); } .toast.o-p4 { --oc: var(--p4); }
+  .toast.o-ok { --oc: var(--ok); } .toast.o-warn { --oc: var(--warn); } .toast.o-danger { --oc: var(--danger); }
+  .toast .bd { flex: 1; min-width: 0; }
+  .toast .hd { display: flex; align-items: center; gap: 10px; }
+  .toast .hd .chip { height: 24px; font-size: 17px; padding: 0 9px; }
+  .toast .hd .dia { --dc: var(--oc); }
+  .toast .ti { font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+  .toast .tx { margin-top: 6px; color: var(--mist); }
+  .toast .tx .mono { text-transform: none; color: var(--haze); }
+  .toast .pr { display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist); white-space: nowrap; }
+  .toast .life { position: absolute; left: 6px; right: 0; bottom: 0; height: 3px; background: var(--ink-600); }
+  .toast .life i { display: block; height: 100%; width: var(--l, 60%); background: var(--oc); }
+  .toast.stay .life { display: none; }                               /* an error stays until dismissed or resolved: no life bar */
+  .toast .word { font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--oc); margin-left: auto; }
+  /* in a match: one line, 360u, under the timer */
+  .toast.line { width: 360px; padding: 9px 14px 12px 20px; box-shadow: inset 6px 0 0 var(--oc), 0 0 0 3px var(--void); }   /* over the game: a 3u void outline, no shadow */
+  .toast.line .ti { font-size: 22px; } .toast.line .hd .chip { height: 22px; font-size: 16px; }
+  .toast.line .tail { margin-left: auto; color: var(--haze); }
+
+  .stack { position: absolute; right: 64px; top: 64px; display: grid; gap: 12px; }
+  .stack .toast { animation: tin var(--t-base) var(--e-snap) both; }
+  .stack .toast:nth-child(2) { animation-delay: 24ms; } .stack .toast:nth-child(3) { animation-delay: 48ms; }
+  @keyframes tin { from { opacity: 0; transform: translateX(60px); } }
+
+  /* ---------- the menu under the stack (6.3, abridged): a toast never takes focus, the plate keeps its row ---------- */
+  .eyebrow { position: absolute; left: 64px; top: 196px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); }
+  .list { position: absolute; left: 0; top: 240px; width: 900px; }
+  .row { position: relative; height: 112px; display: flex; align-items: center; padding-left: 64px; gap: 34px; }
+  .row .idx { width: 34px; color: var(--haze); position: relative; z-index: 2; }
+  .row .name { font: 700 72px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); opacity: 0.78; transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; }
+  .row.sel .idx { color: var(--signal-ink); font-weight: 700; } .row.sel .name { font-weight: 800; font-size: 92px; color: var(--signal-ink); opacity: 1; }
+  .plate { position: absolute; left: -80px; top: 112px; width: 900px; height: 112px; background: var(--signal); transform: skewX(var(--slant)); box-shadow: 10px 10px 0 var(--signal-deep); }
+  .plate::after { content: ''; position: absolute; right: 22px; top: 0; bottom: 0; width: 10px; background: var(--signal-ink); }
+  .plate::before { content: ''; position: absolute; right: 42px; top: 0; bottom: 0; width: 4px; background: var(--signal-ink); }
+  .keep { position: absolute; border: 1px dashed rgba(91,108,255,0.7); pointer-events: none; }
+  .keep span { position: absolute; left: 0; top: -20px; color: var(--blueprint); white-space: nowrap; }
+
+  /* ---------- #match ---------- */
+  .match .toast { position: absolute; left: 780px; top: 112px; }
+
+  /* ---------- #sheet ---------- */
+  .sheet .cap { color: var(--haze); margin-bottom: 10px; } .sheet .cap b { color: var(--paper); font-weight: 500; }
+  .sheet .col { position: absolute; top: 150px; display: grid; gap: 26px; }
+  .sheet h2 { position: absolute; left: 64px; top: 84px; font: 700 40px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .dim { position: absolute; color: var(--blueprint); white-space: nowrap; }
+  .dim::before { content: ''; position: absolute; background: var(--blueprint); }
+  .dim.h::before { left: 0; right: 0; top: -8px; height: 1px; } .dim.h { text-align: center; }
+  .dim.v::before { top: 0; bottom: 0; left: -10px; width: 1px; }
+  .spec { color: var(--mist); display: grid; gap: 7px; } .spec b { color: var(--paper); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <!-- ================= default: the stack over a menu ================= -->
+  <div class="menu">
+    <div class="bgm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+    <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU</div>
+    <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+    <div class="eyebrow label-l"><i></i>MAIN MENU</div>
+    <div class="list">
+      <div class="plate"></div>
+      <div class="row"><span class="idx mono">01</span><span class="name">1-P Mode</span></div>
+      <div class="row sel"><span class="idx mono">02</span><span class="name">VS. Mode</span></div>
+      <div class="row"><span class="idx mono">03</span><span class="name">Trophies</span></div>
+      <div class="row"><span class="idx mono">04</span><span class="name">Options</span></div>
+      <div class="row"><span class="idx mono">05</span><span class="name">Data</span></div>
+    </div>
+    <div class="footer">
+      <span class="hint"><b class="gc a">A</b>Enter</span><span class="hint"><b class="gc b">B</b>Back</span><span class="sp"></span>
+      <span class="mono c-haze">4 STOCK · 8:00 · ITEMS OFF</span>
+    </div>
+
+    <!-- newest on top, at most three -->
+    <div class="stack">
+      <div class="toast o-p2" style="--l:92%">
+        <div class="bd"><div class="hd"><span class="chip p2">Kite</span><span class="ti">Invites you to a room</span></div>
+          <div class="tx body-s">Friends room, singles. Two players are waiting.</div></div>
+        <div class="pr"><b class="gc y">Y</b>Join</div>
+        <div class="life"><i></i></div>
+      </div>
+      <div class="toast o-ok" style="--l:48%">
+        <div class="bd"><div class="hd"><span class="dia"></span><span class="ti">Replay saved</span></div>
+          <div class="tx body-s"><span class="mono">Game_20261128T131412.slp</span></div></div>
+        <div class="life"><i></i></div>
+      </div>
+      <div class="toast o-danger stay">
+        <div class="bd"><div class="hd"><span class="dia"></span><span class="ti">Connection lost</span><span class="word">ERROR · STAYS</span></div>
+          <div class="tx body-s">Trying again every few seconds. Ranked is closed until the service answers.</div></div>
+        <div class="pr"><b class="gc b">B</b>Dismiss</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= #match: one line under the timer, never over a plate ================= -->
+  <div class="match">
+    <div class="game">
+      <div class="stars"></div>
+      <div class="plat main"></div>
+      <div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div>
+      <div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div>
+      <div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
+      <div class="fighter" style="left:700px;top:592px"></div>
+      <div class="fighter" style="left:1206px;top:432px"></div>
+    </div>
+    <div class="timer o-s"><span class="t"><b>0</b><b>6</b>:<b>4</b><b>2</b><span class="cs">.<b>1</b><b>7</b></span></span></div>
+    <div class="toast line o-warn" style="--l:70%">
+      <div class="hd" style="flex:1"><span class="dia"></span><span class="ti">Connection unstable</span><span class="tail mono">142 MS</span></div>
+      <div class="life"><i></i></div>
+    </div>
+    <div class="ftag p1" style="left:706px;top:540px">P1</div>
+    <div class="ftag p2" style="left:1196px;top:380px">NOVA</div>
+    <div class="pl l p1" style="left:504px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#F7F1EC"><b>1</b><b>2</b><span class="pct">%</span></div>
+      <div class="tag"><span class="name">Vesper</span><span class="port">P1</span></div>
+    </div>
+    <div class="pl r p2" style="left:1016px">
+      <div class="stocks"><i class="stock"></i><i class="stock"></i><i class="stock"></i></div>
+      <div class="dmg o" style="--dc:#FF9E4B"><b>7</b><b>8</b><span class="pct">%</span></div>
+      <div class="tag"><span class="port">P2</span><span class="name">Nova</span></div>
+    </div>
+  </div>
+
+  <!-- ================= #sheet: every owner, and the anatomy ================= -->
+  <div class="sheet">
+    <div class="bgm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+    <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>COMPONENT SHEET<i></i>TOAST</div>
+    <h2>Toast · owners and anatomy</h2>
+
+    <div class="col" style="left:64px">
+      <div><div class="cap mono"><b>SYSTEM</b> · SIGNAL · WITH A PROMPT</div>
+        <div class="toast" style="--l:80%"><div class="bd"><div class="hd"><span class="chip sys">Practice</span><span class="ti">Save state loaded</span></div>
+          <div class="tx body-s">Slot 2. Both fighters are back where they stood.</div></div><div class="pr"><b class="gc z">Z</b>Undo</div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>OK</b> · DIAMOND AND WORD</div>
+        <div class="toast o-ok" style="--l:48%"><div class="bd"><div class="hd"><span class="dia"></span><span class="ti">Replay saved</span></div>
+          <div class="tx body-s"><span class="mono">Game_20261128T131412.slp</span></div></div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>WARN</b> · ONE LINE OF TEXT</div>
+        <div class="toast o-warn" style="--l:66%"><div class="bd"><div class="hd"><span class="dia"></span><span class="ti">Controller unplugged</span></div>
+          <div class="tx body-s">Port 2 has no controller.</div></div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>DANGER</b> · STAYS UNTIL DISMISSED OR RESOLVED · NO LIFE BAR</div>
+        <div class="toast o-danger stay"><div class="bd"><div class="hd"><span class="dia"></span><span class="ti">Connection lost</span><span class="word">ERROR · STAYS</span></div>
+          <div class="tx body-s">Trying again every few seconds. Ranked is closed until the service answers.</div></div><div class="pr"><b class="gc b">B</b>Dismiss</div></div></div>
+    </div>
+
+    <div class="col" style="left:690px">
+      <div><div class="cap mono"><b>A PLAYER</b> · THEIR PORT COLOUR AND CHIP</div>
+        <div class="toast o-p1" style="--l:88%"><div class="bd"><div class="hd"><span class="chip p1">P1</span><span class="ti">Vesper joined</span></div>
+          <div class="tx body-s">Port 1, controller 1.</div></div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>A FRIEND</b> · THE COLOUR THEY HOLD IN THE ROOM</div>
+        <div class="toast o-p2" style="--l:92%"><div class="bd"><div class="hd"><span class="chip p2">Kite</span><span class="ti">Invites you to a room</span></div>
+          <div class="tx body-s">Friends room, singles. Two players are waiting.</div></div><div class="pr"><b class="gc y">Y</b>Join</div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>IN A MATCH</b> · ONE LINE · 360 WIDE · UNDER THE TIMER</div>
+        <div class="toast line o-warn" style="--l:70%"><div class="hd" style="flex:1"><span class="dia"></span><span class="ti">Connection unstable</span><span class="tail mono">142 MS</span></div><div class="life"><i></i></div></div></div>
+      <div><div class="cap mono"><b>CHAT LINE</b> · ONLINE CONSOLE (6.6) · 36 HIGH</div>
+        <div style="width:520px;height:36px;display:flex;align-items:center;gap:12px;background:rgba(10,12,28,0.96);box-shadow:inset 6px 0 0 var(--p2);padding:0 14px 0 18px">
+          <span class="chip p2" style="height:22px;font-size:16px;padding:0 8px">P2</span><span class="body-s">Good luck, have fun</span><span class="mono c-haze" style="margin-left:auto">0:06</span></div></div>
+    </div>
+
+    <!-- anatomy, drawn at 1:1 -->
+    <div class="col" style="left:1316px;width:540px">
+      <div class="cap mono"><b>ANATOMY</b> · 1 : 1</div>
+      <div style="position:relative;margin-top:26px">
+        <div class="toast o-p2" style="--l:60%"><div class="bd"><div class="hd"><span class="chip p2">Kite</span><span class="ti">Invites you to a room</span></div>
+          <div class="tx body-s">Friends room, singles. Two players are waiting.</div></div><div class="pr"><b class="gc y">Y</b>Join</div><div class="life"><i></i></div></div>
+        <span class="dim h mono" style="left:0;width:520px;top:-22px">520</span>
+      </div>
+      <div class="spec mono" style="margin-top:26px">
+        <span><b>HEIGHT</b> 88 WITH ONE LINE OF TEXT · 110 WITH TWO · 43 IN A MATCH</span>
+        <span><b>PLATE</b> INK-800 96% · 1U TOP LINE · (8, 8) HARD SHADOW</span>
+        <span><b>EDGE</b> 6U LEFT, THE OWNER'S COLOUR</span>
+        <span><b>PADDING</b> 15 TOP · 18 RIGHT · 19 BOTTOM · 26 LEFT</span>
+        <span><b>HEAD</b> CHIP 24 OR DIAMOND 10 · 10 GAP · TITLE BC 700 26</span>
+        <span><b>TEXT</b> BODY-S 16 / 22, MIST · 6 UNDER THE HEAD · 1 OR 2 LINES</span>
+        <span><b>PROMPT</b> RIGHT, CENTRED · GLYPH · LABEL 14</span>
+        <span><b>LIFE BAR</b> 3U, OWNER'S COLOUR ON INK-600, DRAINS LINEARLY</span>
+        <span><b>STACK</b> 64 FROM TOP AND RIGHT · 12 GAP · NEWEST ON TOP · THREE</span>
+        <span><b>IN</b> 60U FROM THE RIGHT, BASE, SNAP · <b>OUT</b> 40U RIGHT, 110 MS</span>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="dev"><a href="#">Stack over a menu</a><a href="#match">In a match</a><a href="#sheet">Component sheet</a></div>
+<div class="note">TOASTS · DIRECTION 6.14 · mockup round 2 · style frame, not a game capture · #sheet is a component sheet, not a screen · tags, file names and numbers are invented</div>
+<script src="_stage.js"></script>
+</body>
+</html>
