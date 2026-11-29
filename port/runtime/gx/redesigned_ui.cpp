@@ -93,6 +93,7 @@ float ttf_em_scale(const std::string& path) {
 //   dmg=0,60,120,180  stocks=4,4,1,0  cpu=0,0,1,1  teams=0,1,0,1  names=A,B,-,-  nana=37
 //   stamina=150  timer=3725  hours=1  up=1  hide_pct=1  banner=game|time|sudden|complete|failure
 //   winner=0  wteam=1  set=1,1,3  pauser=-1  pflags=7  zretry=1  nick=1  fade=1
+//   banner_at=300   (the forced banner starts on the 300th match frame drawn; default the first)
 //   hits=1:3@300,1:24@420   (port 1 takes +3 on the 300th match frame drawn, +24 on the 420th)
 struct TestHit { int port = 0, delta = 0; uint32_t at = 0; };
 struct TestSnapOverride {
@@ -103,7 +104,7 @@ struct TestSnapOverride {
   int set_won[2] = {-1, -1}, set_best_of = -1, pauser = -9, pflags = -1, zretry = -1;
   int nick = -1, fade = -1;
   std::vector<TestHit> hits;
-  uint32_t banner_start = 0;
+  uint32_t banner_start = 0, banner_at = 0;
   bool banner_seen = false;
   uint32_t match_frames = 0;   // match frames drawn since the override first applied
 };
@@ -161,6 +162,7 @@ TestSnapOverride parse_test_override() {
     else if (k == "zretry") o.zretry = iv;
     else if (k == "nick") o.nick = iv;
     else if (k == "fade") o.fade = iv;
+    else if (k == "banner_at") o.banner_at = (uint32_t)std::max(0, iv);
     else if (k == "hits") {
       size_t p = 0;
       while (p < v.size()) {
@@ -224,7 +226,7 @@ void apply_test_override(TestSnapOverride& o, MuRedesignedUiSnapshot& s) {
     if (o.pflags >= 0) s.match_pause_flags = (uint8_t)o.pflags;
     if (o.zretry >= 0) s.match_pause_z_is_retry = (uint8_t)o.zretry;
   }
-  if (o.banner >= 0) {
+  if (o.banner >= 0 && o.match_frames >= o.banner_at) {
     // The forced banner counts its own frames from the first frame it is drawn.
     if (!o.banner_seen) { o.banner_seen = true; o.banner_start = s.frame_counter; }
     s.match_banner = (uint8_t)o.banner;
@@ -564,7 +566,6 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   g_assets.set_iso(iso);
   g_assets.set_disc_reader(std::move(reader), reader_gen);
   g_clock += std::clamp(dt, 0.0f, 0.1f);
-  gx::redesigned::theme::ink_begin_frame(fixed_dt);
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
   // The live fighter's view is wanted only while the select shows it (draw_css asks for its size);
@@ -575,6 +576,9 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   static const bool budget = [] { const char* v = std::getenv("MELEE_TEST_RUI_BUDGET"); return v && *v == '1'; }();
   const int vtx0 = dl->VtxBuffer.Size;
   const auto t0 = std::chrono::steady_clock::now();
+  // The ink pass (outline dilation) is inside the measured time (review round 4, F18).
+  gx::redesigned::theme::ink_begin_frame(fixed_dt);
+  const auto t_ink = std::chrono::steady_clock::now();
   gx::redesigned::menus::live_door_debug() = {};   // draw_css fills it; a frame without the select shows nothing
   render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, names);
   // Match glyphs are rasterised while the overlay is on another screen (DIRECTION.md 3.2, round 3);
@@ -582,6 +586,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   prewarm_frame(snap, picture_min, picture_max);
   if (budget) {
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
+    const double ink_us = std::chrono::duration<double, std::micro>(t_ink - t0).count();
     // One line per drawn frame: the simulation frame, what the overlay showed (the harness anchors
     // bursts on these events) and what it cost.
     const auto& h = snap.hud_players;
@@ -610,7 +615,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     const bool l3css = snap.screen == MU_RUI_SCREEN_CSS;
     char line[640];
     std::snprintf(line, sizeof line,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d"
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d ink=%.1f inkq=%d"
                  " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d"
                  " l3draw=%u l3rt=%.1f l3gpu=%.1f l3tok=%d l3seq=%d l3anim=%d l3rtd=%d"
                  " l3simf=%.1f l3sub=%.1f l3dec=%.1f l3rtf=%.1f\n",
@@ -622,7 +627,8 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
                  h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
                  dl->VtxBuffer.Size - vtx0, fade_mask, gx::redesigned::prewarm::stats().done ? 1 : 0,
-                 gx::redesigned::prewarm::stats().glyphs, (unsigned)snap.live3d_sim_us, l3n, l3res,
+                 gx::redesigned::prewarm::stats().glyphs, ink_us, (int)gx::redesigned::theme::ink_pending(),
+                 (unsigned)snap.live3d_sim_us, l3n, l3res,
                  l3css && l3.shown ? 1 : 0, l3css ? l3.kind : -1, l3css ? l3.state : 0,
                  l3css && l3.age != ~0u ? (int)std::min<uint32_t>(l3.age, 9999u) : -1, l3.x0, l3.y0, l3.x1, l3.y1,
                  l3css ? l3.view_kind : -1, (unsigned)snap.live3d_draw_us, l3rt, l3gpu, l3tok,

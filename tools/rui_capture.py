@@ -350,6 +350,10 @@ OVERRIDES = {
     "banner_game_team": "banner=game;wteam=1",
     "banner_time": "banner=time",
     "banner_go": "banner=go",
+    # The band banners forced in mid-match (review round 4, F16): their entrance timed on every aspect.
+    "banner_complete_at": "banner=complete;banner_at=300",
+    "banner_failure_at": "banner=failure;banner_at=300",
+    "banner_sudden_at": "banner=sudden;banner_at=300",
 }
 MATRIX_DAMAGE = (0, 60, 120, 180)
 
@@ -662,6 +666,16 @@ SHOTS += [
     ("banner", "game_team_ov", "match", "teams+ov:banner_game_team", "02:02", 320, "still", "GAME! won by the blue team (forced banner)"),
     ("banner", "game_fd_ov", "match", "fd+ov:banner_game_p1", "02:02", 320, "still", "GAME! on Final Destination (forced banner, P1)"),
 ]
+# Review round 4 (docs/redesigned-ui/reviews/round4.md, F16): COMPLETE, FAILURE and SUDDEN DEATH forced
+# 300 frames into a match, so the frame a band is first drawn on is timed in every aspect set. The still
+# runs another variant ('+r2' changes nothing), which adds a probe run.
+for _key, _b, _name in (("complete", 6, "COMPLETE"), ("failure", 7, "FAILURE"), ("sudden", 2, "SUDDEN DEATH")):
+    SHOTS += [
+        ("burst_banner", "%s_at" % _key, "match", "hud+ov:banner_%s_at" % _key, "ev:banner=%d" % _b, -2, "burst",
+         "%s in, forced 300 frames into the match" % _name),
+        ("banner", "%s_at" % _key, "match", "hud+ov:banner_%s_at+r2" % _key, "ev:banner=%d" % _b, 40, "still",
+         "%s at rest, forced 300 frames into the match" % _name),
+    ]
 # The vanilla Training menu, one still per value of every row (review round 2, ruling 1). Run with
 # --rui off; the wording of the Redesigned Training pause is transcribed from these.
 for _raw, _n in TRAINING_VALUES.items():
@@ -1239,6 +1253,15 @@ def main():
             r.get("why") or r.get("warning") or ("sim frame %s, scene %s" % (r.get("sim_frame"), r.get("scene_at_capture"))
                                                  if r.get("sim_frame") is not None else "")))
     (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    # Every frame of every run (DIRECTION.md section 9; review round 4, F19), linked from index.md.
+    try:
+        import rui_measure
+        b = rui_measure.budget_report(out)
+        rui_measure.link_index(out)
+        print("budget: %d runs, %d match frames, %d scored event frames -> %s" %
+              (b["runs"], b["match_frames"], len(b["scored"]), out / "budget.md"))
+    except Exception as e:   # the captures stand without it
+        print("budget report failed: %s" % e)
     if not args.keep_work:
         shutil.rmtree(out / "_bin", ignore_errors=True)
     got = sum(1 for r in records if r.get("file"))
