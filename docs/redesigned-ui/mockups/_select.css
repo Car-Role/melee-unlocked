@@ -161,3 +161,12 @@ body.r43 .door.open .join .mono span { display: block; }
 .door .picker div .mono { margin-left: auto; color: var(--haze); } .door .picker div.sel .mono { color: var(--void); }
 .door .picker .rail { position: absolute; right: 4px; top: 6px; bottom: 6px; width: 3px; height: auto; padding: 0; background: var(--ink-600); }
 .door .picker .rail::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 46%; background: var(--paper); }
+
+/* mockup round 3, the lock-in (motion.html#lockin): the field of the door that just locked is paper for micro; its coin
+   lands from 1.18 with punch over fast. Everything else about a lock-in is on frame 0. */
+body.s-ready .door.choosing .field::after { content: ''; position: absolute; inset: 0; background: var(--paper); z-index: 4; opacity: 0; animation: lockflash 80ms steps(1, end) both; }
+@keyframes lockflash { from { opacity: 1; } to { opacity: 0; } }
+body.s-ready .coin.only-ready { animation: coinland var(--t-fast) var(--e-punch) both; }
+@keyframes coinland { from { transform: scale(1.18); } }
+/* principle 1: tiles and doors are at full strength on frame 0 of a state change; their entrance belongs to the screen's first frame only */
+body.s-ready .t, body.s-ready .door { animation: none; }

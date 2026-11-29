@@ -14,6 +14,9 @@
        #time  time mode, three players       #coin     coin mode
        #stamina  stamina, timer under 10 s   #classic  1v1 in Classic columns, Nana's value
        #strip stock loss, frame by frame
+       #minimal  preferences: percents hidden, the timer hidden      #hours  a timer that shows hours
+       #fade     HUD fade: a plate at 35% while its own fighter stands in it
+       #gutter   the game at 4:3 inside a 16:9 window: the plates as cards in the gutters (optional, off by default)
        #ready  #ready four  #go  #game  #game four  #timeup  #sudden  #complete  #failure  #intro (READY to GO, loop) */
   .blk { display: none; }
   /* the inline script at the foot of the file turns the state into data-blk (which block of plates) and the timer's value */
@@ -22,6 +25,22 @@
   body[data-blk="sd"] .b-sd, body[data-blk="solo"] .b-solo { display: block; }
   body.s-coin .only-time, body:not(.s-coin) .only-coin { display: none !important; }
   body:not(.s-emblems) .emb { display: none; }
+  body[data-blk="gutter"] .b-gutter { display: block; }
+  /* preferences */
+  body.s-minimal .b-two .dmg, body.s-minimal .b-two .setpips, body.s-minimal .netline { display: none; }
+  body.s-minimal .b-two .pl .tag { margin-top: 12px; }
+  body.s-fade .b-two .pl.l { opacity: 0.35; } body.s-fade .f1 { left: 820px !important; top: 930px !important; } body.s-fade .b-two .ftag.p1 { left: 806px !important; top: 878px !important; }
+  /* gutter layout: the game's 4:3 picture in the middle of a 16:9 window, untouched; each gutter holds one side's card */
+  body.s-gutter .game { left: 240px; right: 240px; } body.s-gutter .game > * { margin-left: -240px; } body.s-gutter .game .stars { margin-left: 0; }
+  body.s-gutter .stage { background: var(--void); }
+  .gcard { position: absolute; top: 250px; width: 240px; height: 580px; text-align: center; }
+  .gcard .port2 { height: 56px; background: var(--pc); color: var(--void); font: 800 40px/56px 'Barlow Condensed'; letter-spacing: 0.04em; }
+  .gcard .art { height: 200px; background: linear-gradient(168deg, var(--pc), var(--pcd)); position: relative; overflow: hidden; display: grid; place-items: center; }
+  .gcard .art .stock { width: 120px; height: 120px; background-size: 120px 120px; box-shadow: 0 0 0 6px var(--void), 8px 8px 0 6px rgba(5,6,15,0.45); image-rendering: pixelated; }
+  .gcard .nm { height: 44px; background: var(--ink-900); border-bottom: 3px solid var(--pc); font: 700 30px/41px 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase; }
+  .gcard .dg { margin-top: 26px; display: inline-flex; align-items: baseline; font: 800 112px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); transform: skewX(var(--slant)); }
+  .gcard .dg b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; } .gcard .dg .pct { font-size: 53px; margin-left: 4px; }
+  .gcard .sk { margin-top: 30px; display: flex; gap: 10px; justify-content: center; }
   .timer.warn .t, .timer.warn .cs { color: var(--warn); } .timer.danger .t, .timer.danger .cs { color: var(--danger); }
   .timer.off { display: none; }
 
@@ -73,13 +92,16 @@
   /* SUDDEN DEATH: danger edges and hatched caps; danger is never the band's field */
   .band.sd { border-color: var(--danger); }
   .band.sd::before, .band.sd::after { background: repeating-linear-gradient(90deg, var(--danger) 0 8px, transparent 8px 14px); width: 170px; }
-  @keyframes band { 0% { clip-path: inset(0 100% 0 0); } 8%, 46% { clip-path: inset(0 0 0 0); } 50%, 100% { clip-path: inset(0 0 0 100%); } }
+  @keyframes band { 0% { clip-path: inset(0 100% 0 0); } 6.25%, 46.9% { clip-path: inset(0 0 0 0); } 50%, 100% { clip-path: inset(0 0 0 100%); } }
   .ready { position: absolute; left: 0; right: 0; top: 478px; text-align: center; font: 800 148px/0.84 'Barlow Condensed'; letter-spacing: 0.14em; color: var(--paper); text-transform: uppercase;
     transform: skewX(var(--slant)); }
   .bn-intro .ready { animation: ready 3.2s infinite var(--e-snap); }
-  @keyframes ready { 0% { opacity: 0; letter-spacing: 0.4em; } 8%, 46% { opacity: 1; letter-spacing: 0.14em; } 49%, 100% { opacity: 0; } }
+  @keyframes ready { 0% { opacity: 1; letter-spacing: 0.4em; clip-path: inset(0 100% 0 0); } 6.25%, 46.9% { opacity: 1; letter-spacing: 0.14em; clip-path: inset(0 0 0 0); } 50%, 100% { opacity: 1; clip-path: inset(0 0 0 100%); } }
   .gotxt, .gametxt { position: absolute; left: 0; right: 0; top: 360px; text-align: center; font: 900 400px/0.84 'Barlow Condensed'; color: var(--signal);
     -webkit-text-stroke: 28px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant)); }
+  /* GO! is 320u (mockup round 3): at 400u it covered both fighters at their spawn points for the half second in which the
+     first input of the match is made. GAME! and TIME! end a match and stay at 400u. Outline = shadow offset = 11u. */
+  .gotxt { font-size: 320px; top: 406px; -webkit-text-stroke-width: 22px; text-shadow: 11px 11px 0 rgba(5,6,15,0.6); }
   .gotxt { animation: go 3.2s infinite; }
   @keyframes go { 0%, 49.9% { opacity: 0; transform: skewX(var(--slant)) scale(1.7); }
     50% { opacity: 1; transform: skewX(var(--slant)) scale(1.7); animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
@@ -317,6 +339,22 @@
     </div>
   </div>
 
+  <!-- ================= gutter layout ================= -->
+  <div class="blk b-gutter">
+    <div class="ftag p1" style="left:706px;top:540px">VESPER</div>
+    <div class="ftag p2" style="left:1196px;top:380px">NOVA</div>
+    <div class="gcard p1" style="left:0">
+      <div class="port2">P1</div><div class="art"><i class="stock k1"></i></div><div class="nm">Vesper</div>
+      <div class="dg o" style="--dc:#F7F1EC"><b>1</b><b>2</b><span class="pct">%</span></div>
+      <div class="sk"><i class="stock k1"></i><i class="stock k1"></i><i class="stock k1"></i><i class="stock k1"></i></div>
+    </div>
+    <div class="gcard p2" style="left:1680px">
+      <div class="port2">P2</div><div class="art"><i class="stock k2"></i></div><div class="nm">Nova</div>
+      <div class="dg o" style="--dc:#F0283C"><b>1</b><b>4</b><b>3</b><span class="pct">%</span></div>
+      <div class="sk"><i class="stock k2"></i><i class="stock k2"></i></div>
+    </div>
+  </div>
+
   <!-- ================= stock loss: six frames of one plate at 60 Hz ================= -->
   <div class="blk b-strip">
     <div class="cap"><span class="mono c-signal">MATCH HUD · 6.10 · STOCK LOSS · 60 HZ</span><h2>The icon splits, a slash crosses the digits once, the value is already 0</h2>
@@ -360,7 +398,7 @@
   <div class="bn bn-complete"><div class="band ok"></div><div class="ready">Complete</div></div>
   <div class="bn bn-failure"><div class="band dng"></div><div class="ready">Failure</div></div>
 </div>
-<div class="dev"><a href="#">1v1</a><a href="#bright">bright</a><a href="#emblems">emblems</a><a href="#four bright">teams</a><a href="#ffa">FFA</a><a href="#ffa bright">FFA bright</a><a href="#time">time</a><a href="#coin">coin</a><a href="#stamina">stamina</a><a href="#classic">Classic</a><a href="#strip">stock loss</a><a href="#ready">READY</a><a href="#four ready">READY 4P</a><a href="#go">GO</a><a href="#game">GAME!</a><a href="#four game bright">GAME! team</a><a href="#time timeup">TIME!</a><a href="#sudden">SUDDEN</a><a href="#complete">COMPLETE</a><a href="#failure">FAILURE</a><a href="#intro">loop</a></div>
+<div class="dev"><a href="#">1v1</a><a href="#bright">bright</a><a href="#emblems">emblems</a><a href="#four bright">teams</a><a href="#ffa">FFA</a><a href="#ffa bright">FFA bright</a><a href="#time">time</a><a href="#coin">coin</a><a href="#stamina">stamina</a><a href="#classic">Classic</a><a href="#strip">stock loss</a><a href="#minimal">no percents, no timer</a><a href="#hours">hours</a><a href="#fade">fade</a><a href="#gutter">gutter</a><a href="#ready">READY</a><a href="#four ready">READY 4P</a><a href="#go">GO</a><a href="#game">GAME!</a><a href="#four game bright">GAME! team</a><a href="#time timeup">TIME!</a><a href="#sudden">SUDDEN</a><a href="#complete">COMPLETE</a><a href="#failure">FAILURE</a><a href="#intro">loop</a></div>
 <div class="note">MATCH HUD AND BANNERS · DIRECTION 6.9, 6.10 · mockup round 3 · style frame, not a game capture · the stage and the fighters are neutral stand-ins; the stock icons are original pixel glyphs and the emblems original marks (no game art); tags are invented</div>
 <script src="_emblems.js"></script>
 <script src="_stage.js"></script>
@@ -371,7 +409,7 @@
   function apply() {
     var pre = has('ready') || has('go') || has('intro');
     var blk = has('strip') ? 'strip' : has('sudden') ? 'sd' : (has('complete') || has('failure')) ? 'solo' : pre ? (has('four') ? 'pre4' : 'pre2')
-      : has('four') ? 'four' : has('ffa') ? 'ffa' : (has('time') || has('coin')) ? 'score' : has('stamina') ? 'stam' : has('classic') ? 'classic' : 'two';
+      : has('gutter') ? 'gutter' : has('four') ? 'four' : has('ffa') ? 'ffa' : (has('time') || has('coin')) ? 'score' : has('stamina') ? 'stam' : has('classic') ? 'classic' : 'two';
     document.body.setAttribute('data-blk', blk);
     document.body.classList.toggle('s-pre', pre);
     var t = '06:42.17', k = '';
@@ -381,11 +419,12 @@
     else if (has('stamina')) { t = '00:07.94'; k = 'danger'; }                      /* under 10 s: danger, and it ticks each second */
     else if (has('classic')) t = '02:13.50';                                        /* counting up: never changes colour */
     else if (has('complete') || has('failure')) t = '00:21.48';
-    if (has('strip') || has('sudden')) k = 'off';
+    if (has('strip') || has('sudden') || has('minimal')) k = 'off';
+    var hours = has('hours');
     var el = document.getElementById('timer');
     el.className = 'timer o-s ' + k;
     var d = t.replace(/[:.]/g, '');
-    el.innerHTML = '<span class="t"><b>' + d[0] + '</b><b>' + d[1] + '</b>:<b>' + d[2] + '</b><b>' + d[3] + '</b><span class="cs">.<b>' + d[4] + '</b><b>' + d[5] + '</b></span></span>';
+    el.innerHTML = '<span class="t">' + (hours ? '<b>1</b>:' : '') + '<b>' + d[0] + '</b><b>' + d[1] + '</b>:<b>' + d[2] + '</b><b>' + d[3] + '</b><span class="cs">.<b>' + d[4] + '</b><b>' + d[5] + '</b></span></span>';
   }
   addEventListener('hashchange', function () { setTimeout(apply, 0); });
   apply();

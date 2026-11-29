@@ -46,6 +46,9 @@
   .blade-p .bp-grid { opacity: 0.5; }
   body.s-camera .blade-p, body.s-camera .blade-v, body.s-camera .match { display: none; }
 
+  /* everything on the blade is clipped to the blade's current shape on every frame of the open (round 2): the clip slides with it */
+  .match, .train { position: absolute; inset: 0; animation: bladeclip var(--t-base) var(--e-snap) both; }
+  @keyframes bladeclip { from { clip-path: polygon(0 0, calc(var(--bw) - 183px) 0, calc(var(--bw) - 374px) 100%, 0 100%); } to { clip-path: polygon(0 0, calc(var(--bw) + 117px) 0, calc(var(--bw) - 74px) 100%, 0 100%); } }
   .pmenu { position: absolute; left: 110px; top: 150px; }
   .who { display: flex; align-items: center; gap: 14px; color: var(--mist); }
   .who .chip { background: var(--pp); }

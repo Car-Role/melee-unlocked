@@ -110,6 +110,20 @@ $frames = [ordered]@{
   'title-bright'                     = F 'title' 'bright' 1920 'title-bright'
   'title-pressed'                    = F 'title' 'pressed' 1920 'title-pressed'
   'title-offline'                    = F 'title' 'offline' 1920 'title-offline'
+  'hud-minimal'                      = F 'hud' 'minimal' 1920 'hud-minimal'
+  'hud-hours'                        = F 'hud' 'hours' 1920 'hud-hours'
+  'hud-fade'                         = F 'hud' 'fade bright' 1920 'hud-fade'
+  'hud-gutter'                       = F 'hud' 'gutter' 1920 'hud-gutter'
+  'stage-select-confirmed'           = F 'stage-select' 'confirmed' 1920 'sss-confirmed'
+  'ranked-set-picked'                = F 'ranked-set' 'picked' 1920 'ranked-set-picked'
+  'ranked-set-timeout'               = F 'ranked-set' 'timeout' 1920 'ranked-set-timeout'
+  'motion-banners'                    = F 'motion' 'banners' 1920 'motion-banners'
+  'motion-lockin'                     = F 'motion' 'lockin' 1920 'motion-lockin'
+  'motion-hover'                      = F 'motion' 'hover' 1920 'motion-hover'
+  'motion-pause'                      = F 'motion' 'pause' 1920 'motion-pause'
+  'motion-results'                    = F 'motion' 'results' 1920 'motion-results'
+  'motion-splash'                     = F 'motion' 'splash' 1920 'motion-splash'
+  'motion-rank'                       = F 'motion' 'rank' 1920 'motion-rank'
   # end of designer A's round-3 block
 }
 if ($Jpg) {

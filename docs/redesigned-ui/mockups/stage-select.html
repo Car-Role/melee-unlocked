@@ -44,7 +44,7 @@
   .schem .cap { position: absolute; left: 14px; top: 10px; color: var(--blueprint); }
   .schem .cap2 { position: absolute; right: 14px; top: 10px; color: var(--haze); }
   .schem svg { position: absolute; inset: 0; }
-  .draw { stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: draw 700ms var(--e-swift) forwards; animation-delay: 160ms; }
+  .draw { stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: draw 700ms var(--e-swift) forwards; animation-delay: 120ms; }
   @keyframes draw { to { stroke-dashoffset: 0; } }
 
   /* ---------- legal strip ---------- */
@@ -93,6 +93,13 @@
   .e.hov .th.pic { filter: hue-rotate(var(--h, 0deg)) brightness(var(--b, 1)); } .e.hov b { background: var(--signal); color: var(--signal-ink); }
   .e.lockd .th { background: var(--ink-800); }
   [hidden] { display: none !important; }
+  /* confirmed: the card is paper for micro (80 ms); then everything but the picture leaves in 80 ms and the load band wipes in */
+  body.s-confirmed .c.hov { background: var(--paper); } body.s-confirmed .c.hov .th { opacity: 0.15; } body.s-confirmed .c.hov::before { box-shadow: inset 0 0 0 4px var(--paper); }
+  body.s-confirmed .c.hov .nm { background: var(--paper); color: var(--void); } body.s-confirmed .c.hov .nm::after { background: var(--void); color: var(--paper); }
+  body.s-confirmed .ret { display: none; }
+  /* a hover change (not the screen's entrance): nothing but the schematic's ink moves */
+  body.s-hover .hero, body.s-hover .schem, body.s-hover .c { animation: none; }
+  .ghostdraw { opacity: 0.4; }
   .chip.out { background: transparent; color: var(--paper); box-shadow: inset 0 0 0 2px var(--mist); }
   .chip.inv { background: var(--paper); color: var(--void); }
   .hero .name.dim { color: var(--haze); }
@@ -194,7 +201,10 @@
     <svg viewBox="0 0 532 156" fill="none">
       <g stroke="#39407A" stroke-width="1"><path d="M0 78H532M133 0V156M266 0V156M399 0V156"/></g>
       <g data-in="legal random">
-        <path class="draw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
+        <!-- the drawing is there at 40% on frame 0 (the ghost); the ink retraces it once the cursor has rested for fast -->
+        <path class="ghostdraw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
+        <path class="ghostdraw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
+        <path class="draw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="none"/>
         <path class="draw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
         <g fill="#F4F6FF"><circle cx="156.5" cy="112" r="5"/><circle cx="375.5" cy="112" r="5"/></g>
       </g>
@@ -253,11 +263,12 @@
 <script>
 /* states: (none) a legal stage hovered; #nohover; #random; #casual (a stage outside the legal six); #counterpick (online, your pick, Frozen Stadium) */
 (function () {
-  var T = { legal: ['c2', 690, 640, 0], nohover: [null, 1180, 498, 0], random: ['c0', 214, 640, 0], casual: ['e10', 1558, 846, 40], counterpick: ['c6', 1652, 640, -70] };
+  var T = { legal: ['c2', 690, 640, 0], confirmed: ['c2', 690, 640, 0], hover: ['c2', 690, 640, 0], nohover: [null, 1180, 498, 0], random: ['c0', 214, 640, 0], casual: ['e10', 1558, 846, 40], counterpick: ['c6', 1652, 640, -70] };
   function apply() {
     var st = 'legal';
     Object.keys(T).forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
-    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+    var view = (st === 'confirmed' || st === 'hover') ? 'legal' : st;
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(view) < 0); });
     [].forEach.call(document.querySelectorAll('.hov'), function (e) { e.classList.remove('hov'); });
     var t = T[st]; if (t[0]) document.getElementById(t[0]).classList.add('hov');
     var r = document.getElementById('ret'); r.style.left = t[1] + 'px'; r.style.top = t[2] + 'px';

@@ -34,7 +34,13 @@
   .plate.dn { background: var(--ink-700); box-shadow: 10px 10px 0 rgba(5,6,15,0.55); } .plate.dn::after, .plate.dn::before { background: var(--ink-500); }
   @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
   .rank { position: absolute; left: 64px; top: 316px; height: 216px; width: 1010px; display: flex; align-items: center; gap: 30px; color: var(--paper); }
-  .rank.up { color: var(--signal-ink); } .rank.dn { color: var(--mist); } .rank.none { color: var(--haze); }
+  .rank.up { color: var(--signal-ink); animation: nameup var(--t-base) var(--e-snap) both; animation-delay: 300ms; }
+  @keyframes nameup { from { clip-path: inset(0 100% 0 -80px); } to { clip-path: inset(0 -80px 0 -80px); } }
+  .rank.old { animation: nameold var(--t-base) var(--e-snap) both; animation-delay: 300ms; }
+  @keyframes nameold { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+  .lad.grow .trk .b { transform-origin: 0 50%; animation: spangrow 300ms var(--e-swift) both; }
+  @keyframes spangrow { from { transform: scaleX(0); } }
+  .lad.grow .gain { animation: fade 1ms linear both; animation-delay: 300ms; } .rank.dn { color: var(--mist); } .rank.none { color: var(--haze); }
   .rank .n { font: 800 216px/0.8 'Barlow Condensed'; text-transform: uppercase; letter-spacing: -0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; padding-top: 14px; }
   /* rank mark: one diamond per step inside the rank (I, II, III), stacked; it gives the rank a shape beside its word */
   .rank .mk { display: grid; gap: 8px; transform: skewX(var(--slant)); } .rank .mk i { width: 34px; height: 34px; background: currentColor; transform: rotate(45deg) scale(0.74); }
@@ -114,6 +120,7 @@
 
   <!-- promotion -->
   <div class="plate" data-in="up"></div>
+  <div class="rank old" data-in="up"><span class="mk"><i></i><i></i></span><span class="n">Gold II</span></div>
   <div class="rank up" data-in="up"><span class="mk"><i></i><i></i><i></i></span><span class="n">Gold III</span><span class="from"><span class="mono">PROMOTED FROM</span><span class="o">Gold II</span></span></div>
   <!-- the same, frame 0: the old rank, no plate -->
   <div class="rank" data-in="frame0"><span class="mk"><i></i><i></i></span><span class="n">Gold II</span></div>
@@ -142,7 +149,7 @@
     <div class="row"><span class="v none">––––</span><span class="was mono"><span>SHOWN AFTER</span><span><b>5 PLACEMENT SETS</b></span></span></div>
   </div>
 
-  <div class="lad" data-in="up">
+  <div class="lad grow" data-in="up">
     <span class="gain mono" style="left:32%;width:20.3%">+28.4</span><span class="to mono" style="left:52.3%">66.8 TO PLATINUM I</span>
     <div class="trk"><i class="a" style="width:32%"></i><i class="b" style="left:32%;width:20.3%"></i><i class="tk" style="left:50%"></i><i class="m" style="left:52.3%"></i></div>
     <div class="cap mono"><span style="left:0"><b>GOLD II</b> · 1598</span><span style="left:50%;transform:translateX(-50%)"><b>GOLD III</b> · 1668</span><span style="right:0"><b>PLATINUM I</b> · 1738</span></div>

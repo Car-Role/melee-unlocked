@@ -11,6 +11,8 @@
      between them), what and how long (the turn band), on what (the stage cards). States:
        (none)        game 1: P2 has struck one stage, P1 strikes two and has struck one, 8 seconds left (warn)
        #waiting      game 1, the first step: the other player acts; your door waits, the footer says so, no cursor is drawn
+       #picked       the pick, on its frame: the card is paper for micro, the band names the stage; then the load band
+       #timeout      the countdown reached 0:00: the game acts for the player at random and the band says so
        #counterpick  game 2: the set stands 0 - 1, six stages, the winner has struck one, you pick, 4 seconds left (danger) */
   .crumb { left: 110px; } .status { right: 110px; }
   [hidden] { display: none !important; }
@@ -83,6 +85,7 @@
   .ghdr { position: absolute; left: 110px; width: 1700px; top: 654px; color: var(--haze); display: flex; gap: 12px; align-items: center; }
   .ghdr i { height: 1px; background: rgba(244,246,255,0.22); flex: 1; } .ghdr b { color: var(--paper); font-weight: 500; }
   .vd.wait.toact > * { opacity: 1; }
+  .c.pk { background: var(--paper); } .c.pk .th { opacity: 0.15; } .c.pk::before { box-shadow: inset 0 0 0 4px var(--paper) !important; } .c.pk .nm { background: var(--paper) !important; color: var(--void); }
   /* mockup round 3: the row is inset by the cards' shear (268u x tan 10 = 47u, half each side), so the group sits inside the 110u margins */
   .strip { position: absolute; left: 134px; top: 682px; width: 1652px; display: flex; gap: 15px; }
   .c { position: relative; width: 318px; height: 268px; transform: skewX(var(--slant)); background: var(--ink-800); overflow: hidden; box-shadow: inset 0 0 0 1px var(--ink-500);
@@ -133,15 +136,15 @@
     <div class="field pfield"><div class="ht halftone"></div><div class="num">1</div>
       <div class="fig flip"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMin meet"><use href="#man"/></svg></div><span class="ph-tag">LIVE 3D · STAND-IN</span>
       <div class="cname"><small><svg class="em"><use href="#em1"/></svg>STAR FOX</small>Fox</div></div>
-    <div class="bot"><span class="tagn">Vesper</span><span class="st mono" data-in="std counterpick"><b>TO ACT</b></span><span class="st mono" data-in="waiting">WAITING</span></div>
+    <div class="bot"><span class="tagn">Vesper</span><span class="st mono" data-in="std counterpick picked timeout"><b>TO ACT</b></span><span class="st mono" data-in="waiting">WAITING</span></div>
   </div>
 
   <div class="set">
     <div class="k mono"><b>RANKED SINGLES</b> · BEST OF 3</div>
-    <div class="g" data-in="std waiting">Game 1</div><div class="g" data-in="counterpick">Game 2</div>
-    <div class="sc mono" data-in="std waiting"><span class="pp"><i></i><i></i></span><span>FIRST TO 2</span><span class="pp"><i></i><i></i></span></div>
-    <div class="sc mono" data-in="counterpick"><span class="pp p1"><i></i><i></i></span><span>NOVA LEADS 0 – 1</span><span class="pp p2"><i class="w"></i><i></i></span></div>
-    <div class="ord" data-in="std">
+    <div class="g" data-in="std waiting timeout">Game 1</div><div class="g" data-in="counterpick picked">Game 2</div>
+    <div class="sc mono" data-in="std waiting timeout"><span class="pp"><i></i><i></i></span><span>FIRST TO 2</span><span class="pp"><i></i><i></i></span></div>
+    <div class="sc mono" data-in="counterpick picked"><span class="pp p1"><i></i><i></i></span><span>NOVA LEADS 0 – 1</span><span class="pp p2"><i class="w"></i><i></i></span></div>
+    <div class="ord" data-in="std timeout">
       <div class="done"><span class="mono">01</span><span class="chip p2">P2</span><span class="w">Nova struck 1</span><span class="e mono">DONE</span></div>
       <div class="now"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper strikes 2</span><span class="e mono">NOW</span></div>
       <div class="next"><span class="mono">03</span><span class="chip p2">P2</span><span class="w">Nova picks the stage</span><span class="e mono">NEXT</span></div>
@@ -151,7 +154,7 @@
       <div class="next"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper strikes 2</span><span class="e mono">NEXT</span></div>
       <div class="next"><span class="mono">03</span><span class="chip p2">P2</span><span class="w">Nova picks the stage</span><span class="e mono">NEXT</span></div>
     </div>
-    <div class="ord" data-in="counterpick">
+    <div class="ord" data-in="counterpick picked">
       <div class="done"><span class="mono">01</span><span class="chip p2">P2</span><span class="w">Nova struck 1</span><span class="e mono">DONE</span></div>
       <div class="now"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper picks the stage</span><span class="e mono">NOW</span></div>
     </div>
@@ -162,11 +165,18 @@
     <div class="field pfield"><div class="ht halftone"></div><div class="num">2</div>
       <div class="fig"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMin meet"><use href="#man"/></svg></div><span class="ph-tag">LIVE 3D · STAND-IN</span>
       <div class="cname"><small><svg class="em"><use href="#em2"/></svg>FIRE EMBLEM</small>Marth</div></div>
-    <div class="bot"><span class="tagn">Nova</span><span class="st mono" data-in="std counterpick">WAITING</span><span class="st mono" data-in="waiting"><b>TO ACT</b></span></div>
+    <div class="bot"><span class="tagn">Nova</span><span class="st mono" data-in="std counterpick picked timeout">WAITING</span><span class="st mono" data-in="waiting"><b>TO ACT</b></span></div>
   </div>
 
   <!-- the turn band: its one end-cap is on the acting player's side -->
-  <div class="band" data-in="std counterpick"></div><div class="band r" data-in="waiting"></div>
+  <div class="band" data-in="std counterpick picked timeout"></div><div class="band r" data-in="waiting"></div>
+  <div class="act" data-in="timeout">
+    <span class="w">Time · struck at random</span>
+    <span class="pg"><span class="b"><i class="on"></i><i class="on"></i></span><span class="mono">2 OF 2 STRUCK</span></span>
+  </div>
+  <div class="act" data-in="picked">
+    <span class="w">Vesper picked Pokemon Stadium</span>
+  </div>
   <div class="act" data-in="std">
     <span class="w">Vesper strikes 2 stages</span>
     <span class="pg"><span class="b"><i class="on"></i><i></i></span><span class="mono">1 OF 2 STRUCK</span></span>
@@ -183,6 +193,10 @@
     <span class="lb"><span class="mono">TIME TO ACT · <b>HURRY</b></span><span class="trk"><i></i></span></span>
     <span class="t"><b>0</b>:<b>0</b><b>8</b></span>
   </div>
+  <div class="clock last" data-in="timeout">
+    <span class="lb"><span class="mono">TIME TO ACT · <b>TIME UP</b></span><span class="trk"><i style="width:0"></i></span></span>
+    <span class="t"><b>0</b>:<b>0</b><b>0</b></span>
+  </div>
   <div class="clock calm" data-in="waiting">
     <span class="lb"><span class="mono">TIME TO ACT</span><span class="trk"><i></i></span></span>
     <span class="t"><b>0</b>:<b>2</b><b>3</b></span>
@@ -192,9 +206,16 @@
     <span class="t"><b>0</b>:<b>0</b><b>4</b></span>
   </div>
 
-  <div class="ghdr mono" data-in="std"><b>STARTERS</b><span>2 OF 5 STRUCK</span><i></i></div>
+  <div class="ghdr mono" data-in="std timeout"><b>STARTERS</b><span>2 OF 5 STRUCK</span><i></i></div>
   <div class="ghdr mono" data-in="waiting"><b>STARTERS</b><span>0 OF 5 STRUCK</span><i></i></div>
-  <div class="ghdr mono" data-in="counterpick"><b>LEGAL STAGES</b><span>1 OF 6 STRUCK</span><i></i></div>
+  <div class="ghdr mono" data-in="counterpick picked"><b>LEGAL STAGES</b><span>1 OF 6 STRUCK</span><i></i></div>
+  <div class="strip" data-in="timeout">
+    <div class="c"><i class="th s2"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div class="c struck p1"><i class="th s1"></i><span class="by"><b>P1</b><span>STRUCK · TIME</span></span><div class="nm">Battlefield</div></div>
+    <div class="c"><i class="th s3"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
+    <div class="c struck p1"><i class="th s4"></i><span class="by"><b>P1</b><span>STRUCK</span></span><div class="nm">Dream Land</div></div>
+    <div class="c struck p2"><i class="th s5"></i><span class="by"><b>P2</b><span>STRUCK</span></span><div class="nm">Fountain of Dreams</div></div>
+  </div>
   <div class="strip" data-in="std">
     <div class="c"><i class="th s2"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
     <div class="c"><i class="th s1"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Battlefield</div></div>
@@ -209,7 +230,7 @@
     <div class="c"><i class="th s4"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Dream Land</div></div>
     <div class="c"><i class="th s5"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Fountain of Dreams</div></div>
   </div>
-  <div class="strip six" data-in="counterpick">
+  <div class="strip six" data-in="counterpick picked">
     <div class="c"><i class="th s2"></i><div class="nm">Final Destination</div></div>
     <div class="c struck p2"><i class="th s1"></i><span class="by"><b>P2</b><span>STRUCK</span></span><div class="nm">Battlefield</div></div>
     <div class="c"><i class="th s3"></i><div class="nm">Yoshi's Story</div></div>
@@ -221,7 +242,7 @@
   <div class="ret p1" data-in="counterpick" style="left:1628px"><i></i><b>P1</b></div>
 
   <div class="footer">
-    <span class="hint" data-in="std"><b class="gc a">A</b>Strike</span><span class="hint" data-in="counterpick"><b class="gc a">A</b>Pick</span>
+    <span class="hint" data-in="std"><b class="gc a">A</b>Strike</span><span class="hint" data-in="counterpick"><b class="gc a">A</b>Pick</span><span class="hint" data-in="picked timeout" style="color:var(--haze)">One moment</span>
     <span class="hint" data-in="std counterpick"><b class="gc stk"></b>Move</span>
     <span class="hint" data-in="waiting" style="color:var(--haze)">Waiting for Nova</span>
     <span class="sp"></span>
@@ -234,11 +255,12 @@
 <script src="_stage.js"></script>
 <script>
 (function () {
-  var all = ['waiting', 'counterpick'];
+  var all = ['waiting', 'counterpick', 'picked', 'timeout'];
   function apply() {
     var st = 'std';
     all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
     [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+    var hv = document.querySelector('.strip.six .c.hov'); if (hv) hv.classList.toggle('pk', st === 'picked');
     document.getElementById('d1').className = 'vd l p1 ' + (st === 'waiting' ? 'wait' : 'toact');
     document.getElementById('d2').className = 'vd r p2 ' + (st === 'waiting' ? 'toact' : 'wait');
   }
