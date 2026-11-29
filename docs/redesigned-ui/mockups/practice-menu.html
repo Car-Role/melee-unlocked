@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Practice menu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.32). The Practice menu in Training (practice_menu), drawn over training.html itself.
+     default = the CPU page; #queue = searching while you train; #warmup = the warm-up room, the menu shut.
+     A tool: tokens only. One sheet on the left edge; the fight stays visible and keeps running beside it. */
+  body:not(.s-queue):not(.s-warmup) .o-queue, body:not(.s-queue):not(.s-warmup) .o-warm, body.s-queue .o-cpu, body.s-queue .o-warm, body.s-warmup .o-cpu, body.s-warmup .o-queue, body.s-warmup .sheet { display: none !important; }
+  .sheet { position: absolute; left: 0; top: 0; width: 600px; height: 1080px; background: var(--ink-900); box-shadow: 3px 0 0 var(--void), 12px 0 0 rgba(5,6,15,0.45); }
+  .sheet .hd { position: absolute; left: 40px; right: 32px; top: 36px; height: 84px; border-bottom: 1px solid rgba(244,246,255,0.14); }
+  .sheet .hd .mono { color: var(--haze); display: flex; gap: 14px; align-items: center; } .sheet .hd .mono b { color: var(--paper); font-weight: 500; } .sheet .hd .mono i { width: 18px; height: 1px; background: var(--ink-500); }
+  .sheet .hd h1 { margin-top: 12px; font: 700 40px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .sheet .hd .pg { position: absolute; right: 0; top: 26px; display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--mist); text-transform: uppercase; }
+  .tabs { position: absolute; left: 0; top: 140px; width: 176px; }
+  .tabs div { position: relative; height: 48px; display: flex; align-items: center; padding-left: 40px; font: 700 22px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.03em; color: var(--mist); white-space: nowrap; }
+  .tabs div span { position: relative; } .tabs .on { color: var(--signal-ink); }
+  .tabs .on::before { content: ''; position: absolute; left: -20px; right: 8px; top: 4px; bottom: 4px; background: var(--signal); transform: skewX(var(--slant)); box-shadow: 6px 6px 0 var(--signal-deep); }
+  .rows { position: absolute; left: 200px; top: 140px; width: 368px; }
+  .rows .h-r { height: 46px; font-size: 17px; } .rows .h-sl .trk { width: 110px; } .rows .h-sl .v { min-width: 50px; font-size: 22px; } .rows .h-step .val { min-width: 112px; padding: 0 10px; font-size: 15px; height: 32px; } .rows .h-step .val.n { min-width: 64px; font-size: 22px; }
+  .rows .h-sg { height: 30px; } .rows .h-sg span { font-size: 17px; padding: 0 10px; }
+  .hlp { position: absolute; left: 40px; right: 32px; bottom: 86px; } .hlp .mono { color: var(--signal); } .hlp p { margin-top: 10px; font: 500 16px/24px 'Barlow'; color: var(--mist); }
+  .hlp .h-inf { margin-top: 10px; }
+  .sheet .ft { position: absolute; left: 40px; right: 32px; bottom: 0; height: 56px; border-top: 1px solid rgba(244,246,255,0.14); display: flex; align-items: center; gap: 20px; color: var(--mist); } .sheet .ft .hint { font-size: 14px; letter-spacing: 0.1em; }
+  /* the search inside the sheet: the console of 6.4, small */
+  .q { margin: 14px -12px 6px; padding: 16px 14px 14px 20px; background: rgba(16,19,43,0.94); box-shadow: inset 6px 0 0 var(--signal), inset 0 1px 0 rgba(244,246,255,0.10); }
+  .q .l1 { display: flex; align-items: center; gap: 10px; color: var(--signal); } .q .l1 span:last-child { margin-left: auto; color: var(--haze); }
+  .q .w { margin-top: 10px; display: flex; align-items: baseline; gap: 12px; font: 800 40px/0.9 'Barlow Condensed'; text-transform: uppercase; } .q .w span { transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .q .w .el { color: var(--signal); } .q .w .el b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .q .scan { margin-top: 12px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; overflow: hidden; } .q .scan i { position: absolute; left: 38%; width: 26%; top: 0; bottom: 0; background: var(--signal); }
+  .q p { margin-top: 10px; font: 500 16px/22px 'Barlow'; color: var(--mist); }
+  /* #warmup: the warm-up room over Training */
+  .g-tag.room { right: 110px; top: 90px; } .g-tag.room .chip { height: 22px; font-size: 16px; padding: 0 8px; }
+  .g-tag.hold { right: 110px; top: 140px; padding: 0 14px; gap: 14px; } .g-tag.hold .trk { width: 120px; height: 6px; background: var(--ink-600); position: relative; } .g-tag.hold .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--paper); }
+  .turn { position: absolute; left: 0; right: 0; top: 200px; height: 112px; background: rgba(10,12,28,0.90); box-shadow: inset 0 2px 0 var(--paper), inset 0 -2px 0 var(--paper); }
+  .turn::before, .turn::after { content: ''; position: absolute; top: 2px; bottom: 2px; width: 130px; background: var(--p1); transform: skewX(var(--slant)); } .turn::before { left: -40px; } .turn::after { right: -40px; background: var(--p2); }
+  .turn .w { position: absolute; left: 196px; top: 22px; font: 800 84px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 8px 8px 0 rgba(5,6,15,0.55); white-space: nowrap; }
+  .turn .r { position: absolute; right: 196px; top: 26px; display: flex; align-items: center; gap: 22px; text-align: right; color: var(--mist); } .turn .r b { color: var(--paper); font-weight: 500; }
+  .turn .r .n { font: 800 64px/0.84 'Barlow Condensed'; color: var(--signal); transform: skewX(var(--slant)); transform-origin: 100% 100%; } .turn .r .n b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; color: var(--signal); }
+  .turn .bar { position: absolute; right: 196px; bottom: 18px; width: 380px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); } .turn .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 40%; background: var(--signal); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <iframe class="g-under" src="training.html?shot" tabindex="-1"></iframe>
+
+  <div class="sheet">
+    <div class="hd"><div class="mono"><b>TRAINING</b><i></i>PRACTICE MENU</div><h1>Practice</h1><span class="pg"><b class="gc lr">L</b><b class="gc lr">R</b>Page</span></div>
+    <div class="tabs">
+      <div class="o-cpu"><span>Queue</span></div><div class="o-queue on"><span>Queue</span></div>
+      <div class="o-cpu on"><span>CPU</span></div><div class="o-queue"><span>CPU</span></div>
+      <div><span>Defense</span></div><div><span>Hit reactions</span></div><div><span>Ledge</span></div><div><span>Tools</span></div><div><span>Presets</span></div>
+    </div>
+
+    <!-- CPU page -->
+    <div class="rows o-cpu">
+      <div class="h-r">Practice CPU<span class="ctl"><span class="h-tg on">ON<i></i></span></span></div>
+      <div class="h-r child">Only react<span class="ctl"><span class="h-tg">OFF<i></i></span></span></div>
+      <div class="h-r child">Moving target<span class="ctl"><span class="h-tg">OFF<i></i></span></span></div>
+      <div class="h-r">Movement<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">Waveland</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">Attacks<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">6 picked</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">Throws<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">Up throw</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">Aggression<span class="ctl"><span class="h-sl"><span class="trk"><i style="width:60%"></i><b style="left:60%"></b></span><span class="v">60%</span></span></span></div>
+      <div class="h-r">Attack range<span class="ctl"><span class="h-sl"><span class="trk"><i style="width:35%"></i><b style="left:35%"></b></span><span class="v">35%</span></span></span></div>
+      <div class="h-r foc">Reaction<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val n">18 F</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">CPU delay<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val n">0 F</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">L-cancel<span class="ctl"><span class="h-sl"><span class="trk"><i style="width:80%"></i><b style="left:80%"></b></span><span class="v">80%</span></span></span></div>
+      <div class="h-r">Respawn platform<span class="ctl"><span class="h-sg"><span class="on">Wait</span><span>Get off</span><span>Mix</span></span></span></div>
+    </div>
+    <div class="hlp o-cpu"><span class="mono">REACTION</span><p>Frames before it answers. People take 15 to 25.</p>
+      <div class="h-inf"><span class="dia" style="--dc:var(--frost)"></span>The Practice CPU never plays online.</div></div>
+
+    <!-- Queue page -->
+    <div class="rows o-queue">
+      <div class="h-r">Search<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">Unranked</span><i class="ar r"></i></span></span></div>
+      <div class="q">
+        <div class="l1 mono"><span class="dia" style="--dc:var(--signal)"></span>SEARCHING · UNRANKED<span>NA EAST</span></div>
+        <div class="w"><span>Searching</span><span class="el"><b>0</b>:<b>4</b><b>2</b></span></div>
+        <div class="scan"><i></i></div>
+        <p>Keep training. The match starts by itself when one is found.</p>
+      </div>
+      <div class="h-r foc">Stop searching<span class="ctl"><span class="h-bt sec sm">Stop</span></span></div>
+      <div class="h-r">Skip in Unranked<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">2 codes</span><i class="ar r"></i></span></span></div>
+      <div class="h-r">Match view<span class="ctl"><span class="h-step"><i class="ar l"></i><span class="val">Small window</span><i class="ar r"></i></span></span></div>
+      <div class="h-r child">Small window size<span class="ctl"><span class="h-sl"><span class="trk"><i style="width:40%"></i><b style="left:40%"></b></span><span class="v">40%</span></span></span></div>
+      <div class="h-r dis">Fight a pro<span class="n2">Source Port only</span><span class="ctl"><span class="h-tg">OFF<i></i></span></span></div>
+    </div>
+    <div class="hlp o-queue"><span class="mono">STOP SEARCHING</span><p>Stops the search and keeps you in Training.</p></div>
+
+    <div class="ft"><span class="hint"><b class="gc dp"></b>Change</span><span class="hint"><b class="gc a">A</b>Pick</span><span class="hint"><b class="gc b">B</b>Back</span><span class="hint"><b class="gc st">START</b>Close</span></div>
+  </div>
+
+  <!-- ================= #warmup ================= -->
+  <div class="o-warm">
+    <div class="g-tag room"><span class="sg sys"><b>WARM-UP</b></span><span class="sg">DIRECT</span><span class="sg"><span class="chip p2">P2</span><b>NOVA</b>READY</span></div>
+    <div class="g-tag hold"><span class="hint"><b class="gc lr">L</b><b class="gc lr">R</b>Hold · back to the select</span><span class="trk"><i></i></span></div>
+    <div class="turn"><span class="w">Nova is ready</span>
+      <div class="r mono"><b>BACK ON THE SELECT IN</b><div class="n"><b>0</b>:<b>0</b><b>3</b></div></div><span class="bar"><i></i></span></div>
+  </div>
+</div>
+<div class="note">PRACTICE MENU · DIRECTION 6.32 · mockup round 3 · style frame, not a game capture · #queue, #warmup · the Training screen underneath is training.html; row names follow practice_menu.cpp</div>
+<script src="_stage.js"></script>
+</body>
+</html>

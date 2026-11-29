@@ -34,9 +34,26 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 | `toasts.html` | 6.14 | Toasts: the stack over a menu; `#match`, the one-line toast under the timer; `#sheet`, a component sheet (every owner, the anatomy). The sheet is not a screen. |
 | `training.html` | 6.18 | Training live panel: the mode tag, the three counters in the timer's place, the host's hint. `#bright` is the same on the white stage. |
 | `character-select-states.html` | 6.5 | Character select, the states: four ports with the name-tag picker, handicap, a CPU's slider, shared and locked tiles; `#teams`; `#onep`, a 1-P mode. |
+| `menu-tree.html` | 6.19 | Submenus: 1-P Mode with a leaf row selected; `#vs`; `#special`, ten rows at the 68u density with a notice. |
+| `rules.html` | 6.20 | Custom Rules with the value rail and the ruleset slip; `#additional`; `#items` and `#stages`, the two switch grids. |
+| `tournament.html` | 6.21 | Tournament Melee: setup with the bracket drawn live; `#bracket` between two matches. |
+| `event-select.html` | 6.22 | Event match select: windowed list, hero, record, the 51-tick ruler; `#locked`. |
+| `trophies.html` | 6.23 | Trophies: Gallery (the trophy on the stage mark); `#lottery`; `#collection`. |
+| `data.html` | 6.24 | VS. Records; `#sound`, Sound Test; `#options`, the Options menu; `#erase`, the confirm for a destructive row. |
+| `online-states.html` | 6.25 | The online menu signed out; `#signin`, the sign-in panel; `#error`, a failed search; `#lost`, connection lost. |
+| `disconnect.html` | 6.28 | An online match that stops: the opponent left; `#waiting`; `#desync`. |
+| `arena.html` | 6.27 | The arena room in the bars beside the game's own select; `#wide`, one sheet. |
+| `settings-pages.html` | 6.29 | F1 settings, the seven pages `settings.html` does not draw: Video, `#audio`, `#game`, `#controls`, `#overlays`, `#gecko`, `#mods`. |
+| `controller-config.html` | 6.30 | Controller test: stick scope; `#trigger`, trigger scope. |
+| `replay.html` | 6.31 | Replay bar and replay HUD; `#live`, Take over; `#clean`, Clean Replays. |
+| `practice-menu.html` | 6.32 | The Practice menu in Training; `#queue`; `#warmup`, the warm-up room. |
+| `net-overlay.html` | 6.33 | The host's readouts in a match; `#unstable`; `#bright`. |
+| `prompts.html` | 6.34 | Host prompts: Update to play online; `#gecko`; `#reach`; `#soon`. |
 | `index.html` | | Contact sheet linking every frame, with the JPEGs in `renders/`. |
 
 The three character-select files hold the same markup and differ only in the class on `<body>` (`s-ready`, `r43`); the layout lives in `_select.css`. Change one, change all three.
+
+**Mockup round 3, designer B.** The fifteen files above from `menu-tree.html` on. Their shared rules are in three new files: `_menus.css` (the 6.3 skeleton as classes prefixed `m-`), `_host.css` (the 6.13 control set as classes prefixed `h-`, the controls 6.29 adds, and the marks a tool draws over the game, prefixed `g-`) and `_marks.js` (item stand-ins). A frame that sits over another screen loads that screen itself in an `<iframe>` (`main-menu.html` under the settings window, `hud.html` under the replay bar), so an overlay is never drawn over a version of the screen that no longer exists. Emblems and stock icons are designer A's stand-ins.
 
 Shared files: `_system.css` (tokens, type roles, primitives, the three bundled font families loaded from `port/runtime/gx/ui_sources/redesigned/assets/fonts/`), `_select.css` (the roster and the doors; also used by `online-character-select.html`), `_hud.css` (the stand-in game frame and the HUD marks; used by `hud.html`, `pause.html`, `training.html`, `toasts.html` and `name-entry.html`), `_r2.css` (small pieces shared by the round-2 frames; no new token), `_man.js` (the live fighter's stand-in as an SVG symbol), `_blockout.svg` (the stage-picture stand-in used by `stage-select.html`, `loading.html` and `ranked-set.html`), `_stage.js` (fits the frame to the window; mirrors `#state` onto `<body class="s-state">`; `?shot` hides the caption strip and freezes animation for captures).
 

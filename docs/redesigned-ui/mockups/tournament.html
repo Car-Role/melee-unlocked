@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Tournament Melee</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.21). Tournament Melee. default = setup (the bracket is the next-screen wireframe at
+     full size and redraws with every value); #bracket = the bracket between two matches.
+     One idea: the bracket is the blueprint. Structure is blueprint line; a result is paper; the match to play is the plate. */
+  .sv { display: none; }
+  body:not(.s-bracket) .sv.su { display: block; } body.s-bracket .sv.br { display: block; }
+
+  .desc { position: absolute; left: 64px; top: 772px; width: 720px; color: var(--mist); }
+  .figcap { position: absolute; left: 980px; top: 240px; width: 876px; display: flex; gap: 14px; align-items: center; color: var(--blueprint); }
+  .figcap b { color: var(--mist); font-weight: 500; } .figcap i { flex: 1; height: 1px; background: rgba(91,108,255,0.5); }
+  .bfig { position: absolute; left: 980px; top: 276px; width: 876px; height: 664px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .bfig text { font: 500 13px 'JetBrains Mono'; letter-spacing: 0.06em; fill: var(--haze); }
+  .bfig .cap text { fill: var(--blueprint); }
+
+  /* ---------- #bracket ---------- */
+  .hd { position: absolute; left: 64px; top: 138px; display: flex; align-items: flex-end; gap: 26px; }
+  .hd .t { font: 800 92px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .hd .m { padding-bottom: 10px; display: grid; gap: 8px; color: var(--haze); } .hd .m b { color: var(--paper); font-weight: 500; }
+  .colh { position: absolute; top: 262px; color: var(--haze); display: flex; gap: 12px; align-items: center; width: 420px; }
+  .colh b { color: var(--paper); font-weight: 500; } .colh i { flex: 1; height: 1px; background: var(--ink-500); }
+  .wires { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+  .mc { position: absolute; width: 420px; height: 112px; background: rgba(16,19,43,0.94); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), 8px 8px 0 rgba(5,6,15,0.55); }
+  .mc .e { position: relative; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 18px 0 20px; }
+  .mc .e + .e { border-top: 1px solid rgba(244,246,255,0.10); }
+  .mc .e .chip { height: 26px; font-size: 18px; padding: 0 9px; min-width: 44px; justify-content: center; }
+  .mc .e .n { font: 700 30px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+  .mc .e .c { color: var(--haze); white-space: nowrap; }
+  .mc .e .s { margin-left: auto; font: 800 34px/1 'Barlow Condensed'; width: 0.6em; text-align: center; }
+  .mc .e.w { box-shadow: inset 6px 0 0 var(--paper); } .mc .e.l > * { opacity: 0.4; }
+  .mc .e.tbd .n { color: var(--haze); font-weight: 600; font-size: 24px; letter-spacing: 0.06em; }
+  .mc .e.tbd { background-image: repeating-linear-gradient(100deg, transparent 0 8px, rgba(5,6,15,0.5) 8px 14px); }
+  /* the match to play: the card stands on the signal plate */
+  .now { position: absolute; left: 544px; top: 688px; width: 480px; height: 136px; background: var(--signal); transform: skewX(var(--slant)); box-shadow: 10px 10px 0 var(--signal-deep); }
+  .nowt { position: absolute; left: 574px; top: 648px; width: 420px; display: flex; align-items: center; gap: 12px; }
+  .nowt .lb { background: var(--signal); color: var(--signal-ink); font: 800 20px/28px 'Barlow Condensed'; letter-spacing: 0.08em; padding: 0 12px; transform: skewX(var(--slant)); }
+  .nowt .hint { margin-left: auto; font-size: 14px; letter-spacing: 0.1em; color: var(--paper); }
+  .mc.cur { box-shadow: inset 0 1px 0 rgba(244,246,255,0.10); background: var(--ink-900); }
+  .champ { position: absolute; left: 1594px; top: 300px; width: 262px; height: 592px; box-shadow: inset 0 0 0 1px var(--ink-500); overflow: hidden;
+    background-image: repeating-linear-gradient(100deg, transparent 0 22px, rgba(57,64,122,0.22) 22px 23px); }
+  .champ .num { position: absolute; left: 44px; top: 110px; font: 900 420px/0.8 'Barlow Condensed'; color: transparent; -webkit-text-stroke: 2px rgba(91,108,255,0.34); transform: skewX(var(--slant)); }
+  .champ .label-l { position: absolute; left: 24px; top: 24px; color: var(--paper); }
+  .champ .mono { position: absolute; left: 24px; bottom: 24px; color: var(--haze); line-height: 20px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg calm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <!-- ================= default: setup ================= -->
+  <div class="sv su">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>TOURNAMENT MELEE</div>
+    <div class="m-eyebrow label-l"><i></i>Tournament Melee</div>
+    <div class="m-list r100">
+      <div class="m-plate" style="--at:1"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Type</span><span class="tail"><span class="m-v">Tournament</span></span></div>
+      <div class="m-row sel"><span class="idx mono">02</span><span class="name">Entrants</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val">16</span><i class="ar r"></i></span></span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Humans</span><span class="tail"><span class="m-v">4</span></span></div>
+      <div class="m-row"><span class="idx mono">04</span><span class="name">CPU Level</span><span class="tail"><span class="m-v">Random</span></span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Stage</span><span class="tail"><span class="m-v">Random</span></span></div>
+    </div>
+    <p class="desc body">Single elimination. Sixteen entrants, four rounds, fifteen matches. Humans are seeded apart so they meet as late as the bracket allows.</p>
+    <div class="figcap mono"><span>FIG. 01</span><b>THE BRACKET</b><i></i><span>16 ENTRANTS · 4 ROUNDS · 15 MATCHES</span></div>
+    <svg class="bfig" id="fig" viewBox="0 0 876 664"></svg>
+  </div>
+
+  <!-- ================= #bracket ================= -->
+  <div class="sv br">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>TOURNAMENT MELEE<i></i>BRACKET</div>
+    <div class="hd"><span class="t">Semifinals</span><span class="m mono"><span><b>MATCH 6 OF 7</b></span><span>8 ENTRANTS · SINGLE ELIMINATION</span></span></div>
+    <div class="colh mono" style="left:64px"><b>QUARTERFINALS</b><i></i>4 OF 4</div>
+    <div class="colh mono" style="left:574px"><b>SEMIFINALS</b><i></i>1 OF 2</div>
+    <div class="colh mono" style="left:1084px"><b>FINAL</b><i></i>0 OF 1</div>
+    <svg class="wires" viewBox="0 0 1920 1080" fill="none" stroke-width="2">
+      <g stroke="#F4F6FF"><path d="M484 356H529V436H574"/><path d="M484 516H529V436"/><path d="M484 676H529V756H554"/><path d="M484 836H529V756"/><path d="M994 436H1039V596H1084"/></g>
+      <g stroke="#5B6CFF"><path d="M1014 756H1039V596"/><path d="M1504 596H1594"/></g>
+    </svg>
+    <div class="now"></div>
+    <div class="nowt"><span class="lb">NEXT MATCH</span><span class="hint"><b class="gc a">A</b>Start</span></div>
+    <div id="cards"></div>
+    <div class="champ"><span class="num">1</span><span class="label-l">Champion</span><span class="mono">DECIDED<br>IN THE FINAL</span></div>
+  </div>
+
+  <div class="footer">
+    <span class="hint sv su" style="display:none"></span>
+    <span class="hint only-su"><b class="gc stk"></b>Change</span>
+    <span class="hint only-su"><b class="gc st">START</b>Draw the bracket</span>
+    <span class="hint only-br"><b class="gc a">A</b>Start match</span>
+    <span class="hint only-br"><b class="gc x">X</b>Watch a CPU match</span>
+    <span class="hint only-br"><b class="gc y">Y</b>Rules</span>
+    <span class="hint"><b class="gc b">B</b><span class="fb">Back</span></span>
+    <span class="sp"></span>
+    <span class="mono c-haze">RULES · 4 STOCK · 8:00 · ITEMS OFF</span>
+  </div>
+</div>
+<div class="note">TOURNAMENT MELEE · DIRECTION 6.21 · mockup round 3 · style frame, not a game capture · #bracket · tags are invented</div>
+<script>
+  (function () {
+    var br = /bracket/.test(location.hash);
+    Array.prototype.forEach.call(document.querySelectorAll('.only-su'), function (e) { e.style.display = br ? 'none' : ''; });
+    Array.prototype.forEach.call(document.querySelectorAll('.only-br'), function (e) { e.style.display = br ? '' : 'none'; });
+    document.querySelector('.fb').textContent = br ? 'Quit tournament' : 'Back';
+    document.querySelector('.footer .sv').remove();
+
+    /* setup figure: 16 slots, four rounds, the champion's slot */
+    var P = { 0: '#FF4757', 4: '#FFC53D', 8: '#3F8CFF', 12: '#35D07F' }, N = { 0: 'P1', 4: 'P3', 8: 'P2', 12: 'P4' };
+    var o = '', colx = [0, 196, 392, 568, 712], w = [150, 150, 130, 120, 152], lab = ['ROUND 1', 'QUARTERS', 'SEMIS', 'FINAL', 'CHAMPION'];
+    var ys = []; for (var i = 0; i < 16; i++) ys.push(44 + i * 38);
+    for (var r = 0; r < 5; r++) {
+      o += '<g class="cap"><text x="' + colx[r] + '" y="14">' + lab[r] + '</text></g>';
+      var next = [];
+      ys.forEach(function (y, k) {
+        var x = colx[r], hum = r === 0 && P[k];
+        if (r === 4) {
+          o += '<path d="M' + (x + 5) + ' ' + (y - 26) + 'H' + (x + w[r] + 5) + 'L' + (x + w[r] - 5) + ' ' + (y + 26) + 'H' + (x - 5) + 'Z" fill="rgba(244,246,255,0.08)" stroke="#F4F6FF" stroke-width="2"/>';
+          o += '<text x="' + (x + 22) + '" y="' + (y + 7) + '" style="fill:#F4F6FF;font:800 22px Barlow Condensed;letter-spacing:.06em">CHAMPION</text>';
+          return;
+        }
+        var sk = 2.3;
+        o += '<path d="M' + (x + sk) + ' ' + (y - 13) + 'H' + (x + w[r] + sk) + 'L' + (x + w[r] - sk) + ' ' + (y + 13) + 'H' + (x - sk) + 'Z" fill="' + (hum ? P[k] : 'rgba(91,108,255,0.10)') + '" stroke="' + (hum ? P[k] : '#5B6CFF') + '" stroke-width="1.5"/>';
+        if (r === 0) o += '<text x="' + (x + 12) + '" y="' + (y + 5) + '" style="' + (hum ? 'fill:#05060F;font:800 17px Barlow Condensed;letter-spacing:.04em' : '') + '">' + (hum ? N[k] : 'CPU') + '</text>';
+        if (k % 2 === 0) {
+          var y2 = ys[k + 1], ym = (y + y2) / 2, xe = x + w[r] + 3, xn = colx[r + 1] - 6, xm = (xe + xn) / 2;
+          o += '<path d="M' + xe + ' ' + y + 'H' + xm + 'V' + y2 + 'H' + xe + 'M' + xm + ' ' + ym + 'H' + xn + '" fill="none" stroke="#5B6CFF" stroke-width="1.5"/>';
+          next.push(ym);
+        }
+      });
+      if (r < 4) ys = next;
+    }
+    document.getElementById('fig').innerHTML = o;
+
+    /* bracket cards */
+    function e(cls, chip, pc, name, ch, s) {
+      return '<div class="e ' + cls + '">' + (chip ? '<span class="chip ' + pc + '">' + chip + '</span>' : '') + '<span class="n">' + name + '</span>' + (ch ? '<span class="c mono">' + ch + '</span>' : '') + '<span class="s">' + s + '</span></div>';
+    }
+    var cards = [
+      [64, 300, e('w', 'P1', 'p1', 'Vesper', 'FOX', 2) + e('l', 'CPU', 'cpu', 'Falco', 'LV 7', 0)],
+      [64, 460, e('w', 'P3', 'p3', 'Kite', 'SHEIK', 1) + e('l', 'P4', 'p4', 'Juno', 'PEACH', 0)],
+      [64, 620, e('w', 'P2', 'p2', 'Nova', 'MARTH', 3) + e('l', 'CPU', 'cpu', 'Samus', 'LV 4', 0)],
+      [64, 780, e('l', 'CPU', 'cpu', 'Luigi', 'LV 5', 0) + e('w', 'CPU', 'cpu', 'Ganondorf', 'LV 9', 1)],
+      [574, 380, e('w', 'P1', 'p1', 'Vesper', 'FOX', 1) + e('l', 'P3', 'p3', 'Kite', 'SHEIK', 0)],
+      [574, 700, e('', 'P2', 'p2', 'Nova', 'MARTH', '') + e('', 'CPU', 'cpu', 'Ganondorf', 'LV 9', ''), 'cur'],
+      [1084, 540, e('', 'P1', 'p1', 'Vesper', 'FOX', '') + e('tbd', '', '', 'Winner of semifinal 2', '', '')]
+    ], h = '';
+    cards.forEach(function (c) { h += '<div class="mc ' + (c[3] || '') + '" style="left:' + c[0] + 'px;top:' + c[1] + 'px">' + c[2] + '</div>'; });
+    document.getElementById('cards').innerHTML = h;
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

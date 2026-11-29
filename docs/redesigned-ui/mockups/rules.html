@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Rules</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.20). Rules, Additional Rules, Item Switch, Random Stage Switch.
+     default = Rules (Stock Count selected); #additional; #items; #stages.
+     One idea: the ruleset slip. The right half always shows the match these rows add up to, in the words the
+     footer of every menu and the header of the select screens use, and says whether it is the ranked ruleset. */
+  .sv { display: none; }
+  body:not(.s-additional):not(.s-items):not(.s-stages) .sv.ru { display: block; } body.s-additional .sv.ad { display: block; }
+  body.s-items .sv.it { display: block; } body.s-stages .sv.sg { display: block; }
+  body.s-items .slipw, body.s-stages .slipw { display: none; }
+  body.s-additional .only-ru { display: none; } body:not(.s-additional) .only-ad { display: none; }
+
+  /* the value rail: every value the selected row can take, with the current one marked */
+  .rail { margin-top: 22px; width: 760px; }
+  .ruler { position: relative; height: 44px; }
+  .ruler .trk { position: absolute; left: 0; right: 0; top: 14px; height: 8px; background: var(--ink-700); transform: skewX(var(--slant)); }
+  .ruler .trk i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--paper); }
+  .ruler .trk b { position: absolute; top: -8px; bottom: -8px; width: 4px; background: var(--signal); }
+  .ruler .tk { position: absolute; left: 0; right: 0; top: 30px; height: 8px; background-image: repeating-linear-gradient(90deg, rgba(142,151,201,0.7) 0 1px, transparent 1px 50.6px); }
+  .ruler .lb { position: absolute; top: 44px; color: var(--haze); transform: translateX(-50%); }
+  .ruler .lb.on { color: var(--signal); }
+  .segs { display: inline-flex; transform: skewX(var(--slant)); height: 44px; }
+  .segs span { display: flex; align-items: center; padding: 0 22px; font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--haze); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); white-space: nowrap; }
+  .segs span.on { background: var(--paper); color: var(--void); box-shadow: none; }
+  .rnote { margin-top: 32px; color: var(--mist); width: 700px; } .rnote .mono { color: var(--haze); margin-right: 12px; }
+  .segn { margin-top: 18px; }
+
+  /* the ruleset slip */
+  .slip { left: 980px; top: 556px; width: 876px; height: 384px; padding: 30px 32px 0; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
+  .slip .l1 { display: flex; align-items: center; gap: 14px; color: var(--haze); } .slip .l1 b { color: var(--paper); font-weight: 500; }
+  .slip .l1 .lg { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--ok); }
+  .slip .hero { margin-top: 20px; display: flex; align-items: flex-end; gap: 26px; height: 112px; }
+  .slip .hero .big { font: 800 132px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .slip .hero .big u { text-decoration: none; box-shadow: inset 0 -8px 0 var(--signal); }
+  .slip .hero .bar { width: 6px; height: 104px; background: var(--ink-500); transform: skewX(var(--slant)); }
+  .slip .hero .side { padding-bottom: 6px; display: grid; gap: 8px; } .slip .hero .side .mono { color: var(--haze); }
+  .slip .hero .side .h1 { font-size: 44px; }
+  .slip .m-facts { margin-top: 26px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .slip .m-facts + .m-facts { margin-top: 18px; }
+  .slip .m-facts .h1 { font-size: 30px; }
+  .slip .m-facts .cur { border-top: 3px solid var(--signal); padding-top: 8px; } .slip .m-facts .cur .mono { color: var(--signal); }
+
+  /* ---------- switch grids: item switch, random stage switch ---------- */
+  .top { position: absolute; left: 64px; top: 240px; height: 56px; display: flex; align-items: center; gap: 22px; }
+  .top .label-l { color: var(--haze); width: 180px; }
+  .top .segs { height: 48px; } .top .hintl { color: var(--haze); display: flex; align-items: center; gap: 8px; margin-left: 10px; }
+  .grid { position: absolute; left: 70px; top: 330px; width: 1166px; display: grid; grid-template-columns: repeat(4, 284px); gap: 10px; }
+  .tile { position: relative; height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 4px 0 0 var(--paper); }
+  .tile > * { transform: skewX(var(--unslant)); }
+  .tile .gl { width: 32px; height: 32px; color: var(--mist); flex: none; } .tile .gl svg { display: block; width: 100%; height: 100%; }
+  .tile .nm { font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.02em; text-transform: uppercase; color: var(--paper); white-space: nowrap; }
+  .tile .w { margin-left: auto; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--haze); }
+  .tile.off { background-color: rgba(10,12,28,0.7); background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5,6,15,0.55) 7px 13px); box-shadow: inset 0 0 0 1px var(--ink-600); }
+  .tile.off .nm { color: var(--haze); opacity: 0.7; } .tile.off .gl { opacity: 0.35; }
+  .tile.cur { background: var(--signal); box-shadow: 8px 8px 0 var(--signal-deep); top: -6px; z-index: 2; }
+  .tile.cur .nm { color: var(--signal-ink); font-weight: 800; font-size: 28px; } .tile.cur .gl { color: var(--signal-ink); opacity: 1; } .tile.cur .w { color: var(--signal-ink); font-weight: 700; }
+  .tile.lng .nm { font-size: 20px; } .tile.lng.cur .nm { font-size: 23px; }
+  .tile.plat .gl { height: 10px; background: currentColor; width: 34px; }
+
+  .info { left: 1290px; top: 240px; width: 566px; height: 672px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .info .art { position: relative; height: 230px; background: var(--ink-700); overflow: hidden; display: grid; place-items: center; }
+  .info .art .gl { width: 150px; height: 150px; color: var(--mist); filter: drop-shadow(8px 8px 0 rgba(5,6,15,0.45)); } .info .art .gl svg { width: 100%; height: 100%; display: block; }
+  .info .art .ph-tag { left: 14px; top: 12px; }
+  .info .art img { position: absolute; left: -640px; top: -140px; width: 1300px; }
+  .info .bd { padding: 26px 32px 0; }
+  .info .pos { color: var(--signal); }
+  .info .h1 { display: block; margin-top: 12px; font-size: 48px; white-space: nowrap; }
+  .info .stt { margin-top: 18px; display: flex; align-items: center; gap: 14px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); }
+  .info .stt i { position: relative; display: block; width: 44px; height: 22px; background: var(--signal); transform: skewX(var(--slant)); }
+  .info .stt i::after { content: ''; position: absolute; left: 23px; top: 3px; width: 18px; height: 16px; background: var(--signal-ink); }
+  .info .stt .lg { margin-left: 8px; display: flex; align-items: center; gap: 8px; color: var(--ok); font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.06em; }
+  .info .desc { margin-top: 18px; color: var(--mist); }
+  .info .m-facts { position: absolute; left: 32px; right: 32px; bottom: 30px; grid-template-columns: 1fr 1fr; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg calm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <!-- ================= default: Rules ================= -->
+  <div class="sv ru">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>CUSTOM RULES</div>
+    <div class="m-eyebrow label-l"><i></i>Custom Rules</div>
+    <div class="m-list r100">
+      <div class="m-plate" style="--at:3"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Mode</span><span class="tail"><span class="m-v">Stock</span></span></div>
+      <div class="m-row"><span class="idx mono">02</span><span class="name">Stock Count</span><span class="tail"><span class="m-v">4</span></span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Handicap</span><span class="tail"><span class="m-v">Off</span></span></div>
+      <div class="m-row sel"><span class="idx mono">04</span><span class="name">Damage Ratio</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val">1.0</span><i class="ar r"></i></span></span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Stage Selection</span><span class="tail"><span class="m-v">Random</span></span></div>
+      <div class="m-row"><span class="idx mono">06</span><span class="name">Item Switch</span><span class="tail"><span class="m-v q">Off</span></span></div>
+      <div class="m-row"><span class="idx mono">07</span><span class="name">Additional Rules</span><span class="tail"><span class="m-v q">6 rules</span></span></div>
+    </div>
+    <div class="m-peek">
+      <span class="mono pos">04 / 07</span>
+      <span class="h1 sk">Damage Ratio</span>
+      <p class="desc body">How far every hit sends a fighter. 1.0 is the game as it shipped.</p>
+      <div class="m-rule"></div>
+      <div class="rail"><div class="ruler">
+        <div class="trk"><i style="width:33.33%"></i><b style="left:33.33%"></b></div><div class="tk"></div>
+        <span class="lb mono" style="left:0">0.5</span><span class="lb mono on" style="left:33.33%">1.0</span>
+        <span class="lb mono" style="left:66.67%">1.5</span><span class="lb mono" style="left:100%">2.0</span>
+      </div></div>
+      <p class="rnote body-s"><span class="mono">RANKED 1.0</span>Left and right change it by 0.1.</p>
+    </div>
+  </div>
+
+  <!-- ================= #additional ================= -->
+  <div class="sv ad">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>CUSTOM RULES<i></i>ADDITIONAL RULES</div>
+    <div class="m-eyebrow label-l"><i></i>Additional Rules</div>
+    <div class="m-list r100">
+      <div class="m-plate" style="--at:1"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Stock Time Limit</span><span class="tail"><span class="m-v">8:00</span></span></div>
+      <div class="m-row sel"><span class="idx mono">02</span><span class="name">Friendly Fire</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val">On</span><i class="ar r"></i></span></span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Pause</span><span class="tail"><span class="m-v">Off</span></span></div>
+      <div class="m-row"><span class="idx mono">04</span><span class="name">Score Display</span><span class="tail"><span class="m-v">Off</span></span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Self-Destructs</span><span class="tail"><span class="m-v">−1 point</span></span></div>
+      <div class="m-row"><span class="idx mono">06</span><span class="name">Random Stage</span><span class="tail"><span class="m-v q">6 of 29</span></span></div>
+    </div>
+    <div class="m-peek">
+      <span class="mono pos">02 / 06</span>
+      <span class="h1 sk">Friendly Fire</span>
+      <p class="desc body">In a team match, teammates can hit each other.</p>
+      <div class="m-rule"></div>
+      <div class="segn"><span class="segs"><span>Off</span><span class="on">On</span></span></div>
+      <p class="rnote body-s" style="margin-top:20px"><span class="mono">RANKED DOUBLES ON</span>It changes nothing in a match without teams.</p>
+    </div>
+  </div>
+
+  <!-- the slip, shared by Rules and Additional Rules -->
+  <div class="m-card slip slipw">
+    <div class="l1 mono"><b>RULESET</b><span>THE NEXT VS. MATCH, AS IT WILL BE PLAYED</span><span class="lg"><span class="dia"></span>MATCHES THE RANKED RULESET</span></div>
+    <div class="hero">
+      <span class="big">4 Stock</span>
+      <i class="bar"></i>
+      <span class="side"><span class="mono">MODE</span><span class="h1 sk">Stock match</span></span>
+    </div>
+    <div class="m-facts">
+      <div><span class="mono">TIME LIMIT</span><span class="h1">8:00</span></div>
+      <div><span class="mono">HANDICAP</span><span class="h1">Off</span></div>
+      <div class="only-ad"><span class="mono">DAMAGE RATIO</span><span class="h1">1.0</span></div>
+      <div class="only-ru cur"><span class="mono">DAMAGE RATIO</span><span class="h1">1.0</span></div>
+      <div><span class="mono">ITEMS</span><span class="h1">Off</span></div>
+    </div>
+    <div class="m-facts">
+      <div class="only-ru"><span class="mono">FRIENDLY FIRE</span><span class="h1">On</span></div>
+      <div class="only-ad cur"><span class="mono">FRIENDLY FIRE</span><span class="h1">On</span></div>
+      <div><span class="mono">PAUSE</span><span class="h1">Off</span></div>
+      <div><span class="mono">SELF-DESTRUCT</span><span class="h1">−1 point</span></div>
+      <div><span class="mono">STAGES</span><span class="h1">6 of 29</span></div>
+    </div>
+  </div>
+
+  <!-- ================= #items ================= -->
+  <div class="sv it">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>CUSTOM RULES<i></i>ITEM SWITCH</div>
+    <div class="m-eyebrow label-l"><i></i>Item Switch</div>
+    <div class="top"><span class="label-l">Items appear</span>
+      <span class="segs"><span>None</span><span>Very low</span><span>Low</span><span class="on">Medium</span><span>High</span><span>Very high</span></span>
+      <span class="hintl label"><b class="gc lr">L</b><b class="gc lr">R</b>Change</span></div>
+    <div class="grid" id="gi"></div>
+    <div class="m-card info">
+      <div class="art"><span class="gl" data-item="d"></span><span class="ph-tag">ITEM ART · STAND-IN</span></div>
+      <div class="bd">
+        <span class="mono pos">17 / 31</span>
+        <span class="h1 sk">Freezie</span>
+        <div class="stt">ON<i></i></div>
+        <p class="desc body">Slides along the ground. Thrown, it freezes whoever it hits.</p>
+      </div>
+      <div class="m-facts">
+        <div><span class="mono">SWITCHED ON</span><span class="h1 m-tn"><b>2</b><b>6</b> / <b>3</b><b>1</b></span></div>
+        <div><span class="mono">ITEMS APPEAR</span><span class="h1">Medium</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= #stages ================= -->
+  <div class="sv sg">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>ADDITIONAL RULES<i></i>RANDOM STAGE</div>
+    <div class="m-eyebrow label-l"><i></i>Random Stage Switch</div>
+    <div class="top"><span class="label-l">Random pool</span>
+      <span class="segs"><span class="on">Legal stages</span><span>All stages</span><span>My own list</span></span>
+      <span class="hintl label"><b class="gc lr">L</b><b class="gc lr">R</b>Change</span></div>
+    <div class="grid" id="gs"></div>
+    <div class="m-card info">
+      <div class="art"><img src="_blockout.svg" alt=""><span class="ph-tag" style="top:auto;bottom:12px">STAGE PICTURE · STAND-IN BLOCKOUT</span></div>
+      <div class="bd">
+        <span class="mono pos">25 / 29</span>
+        <span class="h1 sk">Battlefield</span>
+        <div class="stt">ON<i></i><span class="lg"><span class="dia"></span>LEGAL · STARTER</span></div>
+        <p class="desc body">In the random pool. Stage select marks it legal.</p>
+      </div>
+      <div class="m-facts">
+        <div><span class="mono">IN THE POOL</span><span class="h1 m-tn"><b>6</b> / <b>2</b><b>9</b></span></div>
+        <div><span class="mono">STAGE SELECTION</span><span class="h1">Random</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc stk"></b>Change</span>
+    <span class="hint"><b class="gc a">A</b><span class="fa">Select</span></span>
+    <span class="hint"><b class="gc x">X</b><span class="fx">Ranked ruleset</span></span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">RULES · 4 STOCK · 8:00 · ITEMS OFF</span>
+  </div>
+</div>
+<div class="note">RULES · DIRECTION 6.20 · mockup round 3 · style frame, not a game capture · #additional, #items, #stages · item and stage art are neutral stand-ins; names are the game's own words</div>
+<script src="_marks.js"></script>
+<script>
+  (function () {
+    var items = ['Food','Maxim Tomato','Heart Container','Warp Star','Ray Gun','Super Scope','Fire Flower','Lip’s Stick','Star Rod','Beam Sword','Home-Run Bat','Fan','Hammer','Green Shell','Red Shell','Flipper','Freezie','Mr. Saturn','Poké Ball','Bob-omb','Motion-Sensor Bomb','Super Mushroom','Poison Mushroom','Starman','Parasol','Screw Attack','Metal Box','Bunny Hood','Cloaking Device','Barrel Cannon','Party Ball'];
+    var ioff = { 12: 1, 19: 1, 20: 1, 22: 1, 30: 1 }, g = 'abcdef', o = '';
+    items.forEach(function (n, i) {
+      var c = i === 16 ? ' cur' : ioff[i] ? ' off' : '';
+      o += '<div class="tile' + c + (n.length > 15 ? ' lng' : '') + '"><span class="gl" data-item="' + g[(i * 5 + 1) % 6] + '"></span><span class="nm">' + n + '</span><span class="w">' + (ioff[i] ? 'OFF' : 'ON') + '</span></div>';
+    });
+    document.getElementById('gi').innerHTML = o;
+    var stages = ['Peach’s Castle','Rainbow Cruise','Kongo Jungle','Jungle Japes','Great Bay','Temple','Brinstar','Brinstar Depths','Yoshi’s Story','Yoshi’s Island','Fountain of Dreams','Green Greens','Corneria','Venom','Pokémon Stadium','Poké Floats','Mute City','Big Blue','Onett','Fourside','Icicle Mountain','Mushroom Kingdom','Mushroom Kingdom II','Flat Zone','Battlefield','Final Destination','Dream Land','Yoshi’s Island 64','Kongo Jungle 64'];
+    var son = { 8: 1, 10: 1, 14: 1, 24: 1, 25: 1, 26: 1 }; o = '';
+    stages.forEach(function (n, i) {
+      var c = i === 24 ? ' cur' : son[i] ? '' : ' off';
+      o += '<div class="tile plat' + c + (n.length > 15 ? ' lng' : '') + '"><span class="gl"></span><span class="nm">' + n + '</span><span class="w">' + (son[i] ? 'ON' : 'OFF') + '</span></div>';
+    });
+    document.getElementById('gs').innerHTML = o;
+    var sw = function () {
+      var h = location.hash;
+      document.querySelector('.fa').textContent = /items|stages/.test(h) ? 'On / off' : 'Select';
+      document.querySelector('.fx').textContent = /stages/.test(h) ? 'Legal stages only' : /items/.test(h) ? 'All on / all off' : 'Ranked ruleset';
+    };
+    addEventListener('hashchange', sw); sw();
+    window.ruiMarks();
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

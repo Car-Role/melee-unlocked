@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Host prompts</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.34). The host's prompts: one window (6.13 controls), four contents.
+     default = Update to play online; #gecko = the codes offered for an online session; #reach = YouGame is not
+     running; #soon = a row that is not built yet. Each is drawn over the screen it opens on. */
+  .dl { display: none; }
+  body:not(.s-gecko):not(.s-reach):not(.s-soon) .dl.up, body.s-gecko .dl.ge, body.s-reach .dl.re, body.s-soon .dl.so { display: block; }
+  .h-win { left: 530px; width: 860px; }
+  .bd { position: absolute; left: 40px; right: 40px; top: 136px; }
+  .bd p { font: 500 18px/27px 'Barlow'; color: var(--mist); } .bd p b { color: var(--paper); font-weight: 600; } .bd p + p { margin-top: 12px; }
+  .pr { margin-top: 28px; } .pr .c { display: flex; justify-content: space-between; align-items: baseline; color: var(--haze); }
+  .pr .c .v { font: 700 24px/1 'Barlow Condensed'; color: var(--paper); } .pr .c .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
+  .pr .h-bar { margin-top: 10px; }
+  .steps { margin-top: 14px; display: flex; gap: 22px; color: var(--haze); } .steps b { color: var(--paper); font-weight: 500; } .steps .on { color: var(--signal); }
+  .ge .list { margin-top: 18px; }
+  .ver { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; } .ver .mono { color: var(--haze); } .ver b { font: 700 28px/1 'Barlow Condensed'; } .ver i { width: 28px; height: 2px; background: var(--paper); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <iframe class="g-under" id="u" tabindex="-1"></iframe>
+  <div class="h-scrim"></div>
+
+  <!-- ================= default: update ================= -->
+  <div class="dl up"><div class="h-win" style="top:284px;height:512px">
+    <div class="h-hd"><div class="crumbs mono"><b>MELEE UNLOCKED</b><i></i>UPDATE</div><h1>Update to play online</h1></div>
+    <div class="bd">
+      <div class="ver"><span class="mono">THIS COPY</span><b>V1.0.30</b><i></i><span class="mono">ONLINE PLAY NEEDS</span><b>V1.0.31</b></div>
+      <p>The search was turned down because this copy is out of date. <b>Offline modes keep working</b> while it updates, and your settings, replays and save are kept.</p>
+      <div class="pr"><div class="c mono"><span>DOWNLOADING · 41.2 OF 96.0 MB</span><span class="v"><b>4</b><b>3</b>%</span></div><div class="h-bar"><i style="width:43%"></i></div>
+        <div class="steps mono"><span><b>CHECK</b></span><span class="on">DOWNLOAD</span><span>INSTALL</span><span>RESTART</span></div></div>
+    </div>
+    <div class="h-btns"><span class="h-bt sec foc">Cancel</span><span class="h-bt pri off">Restart now</span></div>
+    <div class="h-ft"><span class="hint"><b class="gc stk"></b>Move</span><span class="hint"><b class="gc a">A</b>Press</span><span class="hint"><b class="gc b">B</b><b class="key">ESC</b>Back</span><span class="sv mono" style="color:var(--haze)">ABOUT 40 S LEFT</span></div>
+  </div></div>
+
+  <!-- ================= #gecko: codes offered online ================= -->
+  <div class="dl ge"><div class="h-win" style="top:200px;height:680px">
+    <div class="h-hd"><div class="crumbs mono"><b>ONLINE</b><i></i>UNRANKED<i></i>GECKO CODES</div><h1>Codes for this session</h1></div>
+    <div class="bd">
+      <p><b>Nova</b> plays with these codes. Tick the ones to use: both sides run the same list, and anything left out is off for both of you.</p>
+      <div class="list">
+        <div class="h-ck"><span class="h-tg on">ON<i></i></span><div><div class="nm">UCF 0.84</div><div class="ds">Controller fix: dashback and shield drop.</div></div><span class="h-tag">SAFE ONLINE</span></div>
+        <div class="h-ck foc"><span class="h-tg on">ON<i></i></span><div><div class="nm">Frozen Pokémon Stadium</div><div class="ds">The stage keeps its neutral layout.</div></div><span class="h-tag">SAFE ONLINE</span></div>
+        <div class="h-ck"><span class="h-tg">OFF<i></i></span><div><div class="nm">Shield colour by port</div><div class="ds">Each fighter's shield takes the colour of its port.</div></div><span class="h-tag frost">DISPLAY</span></div>
+        <div class="h-ck dis"><span class="h-tg">OFF<i></i></span><div><div class="nm">Stage hazards off</div><div class="ds">Cannot run here: it patches a function this engine has replaced.</div></div><span class="h-tag dng">CANNOT RUN HERE</span></div>
+      </div>
+    </div>
+    <div class="h-btns"><span class="h-bt sec">No codes</span><span class="h-bt pri foc">Use the ticked codes</span></div>
+    <div class="h-ft"><span class="hint"><b class="gc stk"></b>Move</span><span class="hint"><b class="gc a">A</b>Tick</span><span class="hint"><b class="gc st">START</b>Use the ticked codes</span><span class="hint"><b class="gc b">B</b>No codes</span><span class="sv mono" style="color:var(--haze)">2 OF 4 TICKED</span></div>
+  </div></div>
+
+  <!-- ================= #reach: YouGame is not running ================= -->
+  <div class="dl re"><div class="h-win" style="top:310px;height:460px">
+    <div class="h-hd"><div class="crumbs mono"><b>YOUGAME</b><i></i>NOT RUNNING</div><h1>Play online with YouGame</h1></div>
+    <div class="bd">
+      <p>This row searches through the <b>YouGame app</b>, and it is not running on this PC. Open it, or get it, and the search starts from here.</p>
+      <div class="h-inf"><span class="dia" style="--dc:var(--frost)"></span>The Slippi page plays without YouGame.</div>
+    </div>
+    <div class="h-btns"><span class="h-bt sec">Back</span><span class="h-bt sec">Get YouGame</span><span class="h-bt pri foc">Open YouGame</span></div>
+    <div class="h-ft"><span class="hint"><b class="gc stk"></b>Move</span><span class="hint"><b class="gc a">A</b>Press</span><span class="hint"><b class="gc b">B</b><b class="key">ESC</b>Back</span></div>
+  </div></div>
+
+  <!-- ================= #soon: not built yet ================= -->
+  <div class="dl so"><div class="h-win" style="top:330px;height:420px">
+    <div class="h-hd"><div class="crumbs mono"><b>ONLINE PLAY</b><i></i>SQUAD STRIKE</div><h1>Squad Strike is coming</h1><div class="rr"><span class="h-tag mute">COMING SOON</span></div></div>
+    <div class="bd">
+      <p>Three fighters a side, one stock each. <b>It is not playable yet</b>: the row is here so you know it is on the way.</p>
+      <p>Nothing is searched and nothing is recorded.</p>
+    </div>
+    <div class="h-btns"><span class="h-bt pri foc">Back</span></div>
+    <div class="h-ft"><span class="hint"><b class="gc a">A</b><b class="gc b">B</b><b class="key">ESC</b>Back</span></div>
+  </div></div>
+</div>
+<div class="note">HOST PROMPTS · DIRECTION 6.34 · mockup round 3 · style frame, not a game capture · #gecko, #reach, #soon · versions, sizes and code names are invented</div>
+<script>
+  (function () { var h = location.hash; document.getElementById('u').src = /gecko/.test(h) ? 'online-character-select.html?shot#unranked' : /reach/.test(h) ? 'online-states.html?shot' : 'online.html?shot'; })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Online match, interrupted</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.28). An online match that stops: the READY band's geometry (6.9) with a new word.
+     default = the opponent disconnected; #waiting = the game is holding for the opponent; #desync = the two games
+     no longer agree. One idea: the cap of the side that is gone turns to hatch (3.6: hatch means limited, empty). */
+  body:not(.s-waiting):not(.s-desync) .o-wait, body:not(.s-waiting):not(.s-desync) .o-sync, body.s-waiting .o-gone, body.s-waiting .o-sync, body.s-desync .o-gone, body.s-desync .o-wait { display: none !important; }
+  .band { position: absolute; left: 0; right: 0; top: 440px; height: 200px; background: rgba(10,12,28,0.92); box-shadow: inset 0 2px 0 var(--paper), inset 0 -2px 0 var(--paper); overflow: hidden; }
+  .band.slim { top: 484px; height: 112px; }
+  .cap { position: absolute; top: 2px; bottom: 2px; width: 150px; transform: skewX(var(--slant)); background: var(--pc); }
+  .cap.l { left: -40px; } .cap.r { right: -40px; }
+  .cap.gone { background-color: var(--ink-900); background-image: repeating-linear-gradient(90deg, var(--pc) 0 7px, transparent 7px 13px); }
+  .band .w { position: absolute; left: 196px; top: 34px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); white-space: nowrap; }
+  .band.slim .w { top: 20px; font-size: 84px; text-shadow: 8px 8px 0 rgba(5,6,15,0.55); }
+  .band .info { position: absolute; right: 196px; top: 40px; width: 520px; }
+  .band.slim .info { top: 22px; }
+  .band .info .k { display: flex; align-items: center; gap: 10px; color: var(--paper); } .band .info .k .chip { height: 22px; font-size: 16px; padding: 0 8px; }
+  .band .info .l2 { margin-top: 10px; color: var(--mist); line-height: 20px; } .band .info .l2 b { color: var(--paper); font-weight: 500; }
+  .band .info .cd { margin-top: 16px; display: flex; align-items: center; gap: 14px; color: var(--mist); font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; }
+  .band.slim .info .cd { margin-top: 12px; }
+  .band .info .cd .trk { flex: 1; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; overflow: hidden; } .band .info .cd .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: var(--paper); }
+  .band .info .cd .trk.scan i { left: 38%; width: 26%; background: var(--warn); }
+  .band .info .cd b { font: 700 24px/1 'Barlow Condensed'; color: var(--paper); letter-spacing: 0.02em; }
+  .nl { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font: 700 13px/16px 'JetBrains Mono', monospace; letter-spacing: 0.06em; color: var(--danger); -webkit-text-stroke: 5px var(--void); paint-order: stroke fill; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="game"><div class="stars"></div></div>
+  <iframe class="g-under" id="u" tabindex="-1" style="clip-path:polygon(evenodd, 0 0, 1920px 0, 1920px 1080px, 0 1080px, 0 0, 780px 99px, 1140px 99px, 1140px 126px, 780px 126px, 780px 99px)"></iframe>
+  <div class="nl" id="nl">NO SIGNAL · 2.4 S</div>
+
+  <!-- ================= default: the opponent is gone ================= -->
+  <div class="band o-gone"><i class="cap l p1"></i><i class="cap r p2 gone"></i>
+    <span class="w">Disconnected</span>
+    <div class="info">
+      <div class="k mono"><span class="chip p2">P2</span>NOVA LEFT THE MATCH</div>
+      <div class="l2 mono">NO RESULT · <b>YOUR RATING IS UNCHANGED</b></div>
+      <div class="cd"><span class="trk"><i></i></span>Character select in <b>0:03</b><span class="hint" style="font-size:14px"><b class="gc a">A</b>Now</span></div>
+    </div></div>
+
+  <!-- ================= #waiting ================= -->
+  <div class="band slim o-wait"><i class="cap l p1"></i><i class="cap r p2 gone"></i>
+    <span class="w">Waiting for Nova</span>
+    <div class="info">
+      <div class="k mono"><span class="chip p2">P2</span>NOTHING HEARD FOR 2.4 S</div>
+      <div class="cd"><span class="trk scan"><i></i></span>The match ends at <b>0:10</b></div>
+    </div></div>
+
+  <!-- ================= #desync ================= -->
+  <div class="band o-sync"><i class="cap l p1 gone"></i><i class="cap r p2 gone"></i>
+    <span class="w">Out of sync</span>
+    <div class="info">
+      <div class="k mono"><span class="dia" style="--dc:var(--danger)"></span>THE TWO GAMES NO LONGER AGREE</div>
+      <div class="l2 mono">MATCH ENDED · NO RESULT · <b>REPLAY KEPT</b></div>
+      <div class="cd"><span class="trk"><i></i></span>Character select in <b>0:03</b><span class="hint" style="font-size:14px"><b class="gc a">A</b>Now</span></div>
+    </div></div>
+</div>
+<div class="note">ONLINE MATCH, INTERRUPTED · DIRECTION 6.28 · mockup round 3 · style frame, not a game capture · #waiting, #desync · the HUD underneath is hud.html; its net line is replaced by this frame's own</div>
+<script>
+  (function () {
+    var u = document.getElementById('u');
+    u.src = 'hud.html?shot';
+    /* the net line of 6.15 is this frame's own here (danger, with its word): the underlay's healthy one is clipped out */
+    var h = location.hash;
+    document.getElementById('nl').textContent = /desync/.test(h) ? 'DESYNC · FRAME 24 102' : /waiting/.test(h) ? 'NO SIGNAL · 2.4 S' : 'DISCONNECTED';
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

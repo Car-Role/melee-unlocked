@@ -18,6 +18,8 @@ Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects a
 
 **Mockup round 3, designer A** (2026-11-29). The frames were scored in `reviews/mockups-r2.md` (mean 89.5). This round answers it for the match, the select screens and the screens after the match: the missing states are drawn, the frames that contradicted the text are made true, series emblems and pixel stock icons are in, and three motion conflicts are settled in favour of the principles. Changed here, each marked "mockup round 3": 3.8, 4.2, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8, 6.9, 6.10, 6.11, 6.12, 6.14, 6.17, 6.18 and 10 (questions 25 to 28). No principle and no token changed.
 
+**Mockup round 3, designer B** (2026-11-29). The same review listed whole surfaces with no frame. This round draws them: the menus under the main menu (submenus, rules and the two switches, Tournament Melee, event match, trophies, records, sound test, options and the confirm), the online menu's other states with the sign-in panel, an online match that stops, the arena room, the seven other pages of F1 settings with four new controls, the controller test, the replay bar, the Practice menu and warm-up, the readouts in a match and the host's prompts. Changed here, each marked "mockup round 3": 6.15, 6.16, new 6.19 to 6.34 and 10 (questions 29 to 33). No principle and no token changed.
+
 ---
 
 ## 1. Point of view
@@ -785,11 +787,11 @@ Frames: `mockups/toasts.html` (the stack over the real main menu), `#select` (do
 
 ### 6.15 Other host overlays
 
-`net_overlay`, `replay_bar`, `replay_hud`, `training_overlay`, `practice_menu`, `signin_overlay`, `arena_panel`, `phob_menu`, `lab_view`, `coming_soon_overlay`. When Redesigned UI is on they take the 6.13 control set and these tokens: `mono` for readouts, tabular cells for every number, port chips for players, blades for buttons. Net stats in a match are one `mono` line under the timer ("28 MS · 2F · RB 1"), outlined, turning `warn` or `danger` by threshold with the word changing too ("UNSTABLE"). No layout redesign in this round.
+`net_overlay`, `replay_bar`, `replay_hud`, `training_overlay`, `practice_menu`, `signin_overlay`, `arena_panel`, `phob_menu`, `lab_view`, `coming_soon_overlay`. When Redesigned UI is on they take the 6.13 control set and these tokens: `mono` for readouts, tabular cells for every number, port chips for players, blades for buttons. Net stats in a match are one `mono` line under the timer ("28 MS · 2F · RB 1"), outlined, turning `warn` or `danger` by threshold with the word changing too ("UNSTABLE"). No layout redesign in this round. Mockup round 3: each now has a layout and a frame: sign-in 6.25, the arena room 6.27, the controller test 6.30, the replay bar and HUD 6.31, the Practice menu and warm-up 6.32, the Network panel and the controller overlay 6.33, coming soon and the other prompts 6.34. `lab_view` is a way of drawing the game, not chrome, and has no frame.
 
 ### 6.16 Surfaces the current code does not cover
 
-All of these fall back to vanilla, whole screen, until listed in a phase: rules and item switch, tournament mode, event match select, trophy gallery, lottery and collection, sound test, VS records, snapshots, archives, language, erase data, memory-card prompts, "challenger approaching" and unlock notices, Classic / Adventure / All-Star interstitials, Target Test, Home-Run Contest and Multi-Man HUD extras, coin and bonus mode scoring, and the debug menu. A mode's HUD extras listed here may stay vanilla over the redesigned plates without triggering the mixed-chrome cap, as long as they show nothing the redesigned HUD also shows. Of these, the rules screens come first. Mockup round 2 took two surfaces off this list and designed them: name entry and connect-code entry (6.17, on the path to every online session) and the Training mode live panel (6.18, built with the host's `training_overlay` hint in P3); each stays vanilla, whole, until it is built.
+All of these fall back to vanilla, whole screen, until listed in a phase: rules and item switch, tournament mode, event match select, trophy gallery, lottery and collection, sound test, VS records, snapshots, archives, language, erase data, memory-card prompts, "challenger approaching" and unlock notices, Classic / Adventure / All-Star interstitials, Target Test, Home-Run Contest and Multi-Man HUD extras, coin and bonus mode scoring, and the debug menu. A mode's HUD extras listed here may stay vanilla over the redesigned plates without triggering the mixed-chrome cap, as long as they show nothing the redesigned HUD also shows. Of these, the rules screens come first. Mockup round 2 took two surfaces off this list and designed them: name entry and connect-code entry (6.17, on the path to every online session) and the Training mode live panel (6.18, built with the host's `training_overlay` hint in P3); each stays vanilla, whole, until it is built. Mockup round 3 designed the menu screens of this list (6.19 to 6.24); 6.26 says what stays vanilla for good, what is designed and waiting to be built, and what is still undesigned.
 
 ### 6.17 Name entry and connect code (mockup round 2)
 
@@ -835,6 +837,202 @@ Frames: `mockups/training.html`, `#bright`, and (mockup round 3) `#custom` (two 
 - Legibility is the outline's job, as in 6.10: the frame `#bright` is the test.
 
 4:3: the counters are centred on x 520, 720 and 920; the hint tag keeps its glyphs and drops its words.
+
+### 6.19 Submenus and long lists (mockup round 3)
+
+Frames: `mockups/menu-tree.html` (1-P Mode), `#vs` (VS. Mode), `#special` (Special Melee). The skeleton of 6.3 one level down; nothing in 6.3 changes. The shared classes are in `_menus.css`.
+
+- Breadcrumb: the whole path from the root. Eyebrow: this menu's name. Ghost: **the selected row's index numeral** ("02"), same size and place as the root's ghost word. A name long enough to run behind the list is never used as a ghost.
+- **Leaf row** (a row that opens a screen, not a menu): the peek's two columns of rows are replaced by a summary of that screen: three facts (`mono` over `heading` 34u) and, where the screen has a count, a tick strip of that count across 760u. Event Match shows cleared, next open and last played over 51 ticks. Custom Rules shows the six rule values as name and value pairs in the two-column grid.
+- **Notice** (`menu_notice`): the `warn`-edged plate of 6.3, 620u wide, 18u under the description: diamond, a `mono` word in `warn`, then the sentence in `body-s`. With a notice the two-column grid keeps one row.
+- **Row densities.** Up to six rows 112u (72u and 92u type); seven 100u (64 and 82); eight 84u (54 and 68); **nine to eleven 68u (44 and 54)**, list still from y 240, so eleven rows end at y 988. **Twelve rows or more: the list becomes a window** of eight 84u rows with a 4u scroll rail at x 40 (`ink-600` track, `paper` thumb); the plate stays in the window and the rows move under it on frame 0 (6.22 draws it).
+- Preview: each destination has its own miniature (a list and a hero block for Event Match, value rows and the slip for Custom Rules, two fighters on a platform for a Special Melee mode).
+- Motion: 6.3. The selected row and its plate text are at full opacity on frame 0; only the plate wipes.
+- 4:3: as 6.3. At 68u the names fit 556u by shrinking.
+
+### 6.20 Rules, item switch, random stage switch (mockup round 3)
+
+Frames: `mockups/rules.html` (Custom Rules), `#additional`, `#items`, `#stages`. Menu-class system screens: 64u margins, grid, registration marks, focus is `signal`. They stay vanilla, whole, until built; 6.16 puts them first.
+
+**Rules and Additional Rules.** The list of 6.3 with a value on every row.
+
+- Rows from y 240, 100u (112u for six or fewer). An idle row shows its value right-aligned to x 770 in `title` 34u, `paper` 82%; a row that opens a screen shows a summary in `haze` ("OFF", "6 RULES", "6 OF 29"). The selected row carries the arrows and the inverted blade of 6.3.
+- Peek at (980, 236): position, title, one line of description, the rule, then **the value rail**, 760u wide: every value the row can take with the current one marked. A number is a ruler (8u `ink-700` blade track, `paper` fill, 4u `signal` marker, a tick per step, `mono` labels at the ends and at the value). A choice of up to six is a row of 44u blade segments, the chosen one `paper` with `void` text. Under it one `body-s` line: the ranked value in `mono`, then what the stick does.
+- **The ruleset slip** at (980, 556), 876 x 384u: a plate (`ink-800` 92%, inner top line, (10, 10) shadow). `mono` "RULESET" and "THE NEXT VS. MATCH, AS IT WILL BE PLAYED"; at the right an `ok` diamond and "MATCHES THE RANKED RULESET", or "CUSTOM" in `haze`. Then the match in `display-xl` 132u ("4 STOCK"), a 6u `ink-500` bar, the mode in `heading` 44u. Then two rows of four facts. The fact the selected row changes has a 3u `signal` top line and a `signal` caption. The slip says in the footer's own words what the rows add up to; every value in it changes on frame 0.
+- X sets the ranked ruleset.
+
+**Item Switch and Random Stage Switch.** One grid, two contents.
+
+- A strip at (64, 240): the label in `label-l`, then 48u blade segments (how often items appear; or which pool Random draws from), L R changes it.
+- Grid at (70, 330): four columns of 284 x 64u blades, 10u apart; 31 items, or 29 stages. On: `ink-800` 92%, a 4u `paper` left edge, the name in `title` 24u `paper`, `mono` "ON". Off: `ink-900` 70% under the hatch, a 1u `ink-600` border, the name in `haze` 70%, `mono` "OFF". The word and the hatch carry the state in grayscale. Under the cursor: the signal plate at tile size, lifted 6u, (8, 8) `signal-deep` shadow, name in BC 800 28u `signal-ink`. A name over fifteen glyphs is set at 20u (23u under the cursor).
+- Panel at (1290, 240), 566 x 672u: the item or the stage picture (230u high; stand-ins in the frame), position in `signal`, name in `heading` 48u, the toggle of 6.13 with its word, one sentence, two facts at the bottom (how many are on; the strip's value). A legal stage carries an `ok` diamond and "LEGAL · STARTER".
+- A toggles, X is all on / all off (items) or legal stages only (stages).
+
+Motion: values and tiles change on frame 0; the ruler's fill follows with `swift` over `fast`; tiles enter by row (4.3). 4:3: the slip is 556u wide under a 556u peek and its facts are two rows of two; the grid has three columns of 284u and the panel is 420u.
+
+### 6.21 Tournament Melee (mockup round 3)
+
+Frames: `mockups/tournament.html` (setup), `#bracket`. One idea: **the bracket is the blueprint.** Structure is `blueprint` line, a result is `paper`, the match to play stands on the signal plate.
+
+- **Setup.** The value list of 6.20 (Type, Entrants, Humans, CPU Level, Stage; 100u rows) with a `body` sentence at (64, 772) saying what the values make. At (980, 240) a `mono` caption ("FIG. 01", "THE BRACKET", a rule, entrants, rounds and matches) and under it the bracket itself, 876 x 664u, redrawn on frame 0 with every value: one 26u blade per entrant in 1.5u `blueprint`, elbow lines to the next round, round names in `mono`, the champion's slot outlined in `paper`. A human's slot is filled in the port colour with the port printed; humans are seeded apart. START draws it.
+- **Bracket.** Title at (64, 138): the round in `display-l` 92u, then `mono` match n of m and the format. One column per round, 420u wide, 90u apart, from x 64; a `mono` column head with a rule and the count played. A match is a plate of two 56u rows: port chip (CPU chip for a CPU), name in `title` 30u, character or level in `mono`, the stocks left in BC 800 34u. The winner's row has a 6u `paper` left edge; the loser's is at 40%. A side not yet known is a hatched row naming where it comes from. Lines between matches are 2u: `paper` once played, `blueprint` before.
+- **The next match** stands on a `signal` blade 30u larger than the card, (10, 10) `signal-deep` shadow, with a "NEXT MATCH" chip and the A prompt above it. It is the one signal object on the screen.
+- Champion: a hatched slot 262u wide at the right with an outlined "1" (2u `blueprint` 34%) until the final is played; then the winner's port field, name at 120u.
+- Winner Out and Loser Out have no bracket: they use the line of 6.27 (on stage, the line), full width.
+- Motion: cards enter by column (4.3); a result is in its row on frame 0 and its line turns `paper` with `swift` over `fast`; the plate travels to the next match with `spring-ui`.
+- 4:3: columns 320u, 60u apart; names shrink; the champion's slot is 180u. Sixteen or more entrants: the bracket scrolls by round, two rounds on screen.
+
+### 6.22 Event match select (mockup round 3)
+
+Frames: `mockups/event-select.html`, `#locked`.
+
+- **List**: the window of 6.19, eight rows of 84u from y 240, rail at x 40. A row is its number in `mono`, its name, and at the right its state in `mono-l`: an `ok` diamond and the best time or score; a hollow diamond and "NOT CLEARED"; or the row at 28% with an outlined "LOCKED" blade. Under the plate the state is `signal-ink`.
+- **Hero** at (980, 236): `mono` "EVENT 12 / 51" in `signal`; the name in `display-xl` 112u with a (10, 10) shadow, fitted to 876u; one or two lines of `body`; the rule; four facts (you, against, stage, rules; a fixed fighter carries its series emblem); then `mono` "TO WIN" in `signal` and the condition in `body`, `paper`.
+- **Record** plate at (980, 690), 876 x 132u: "YOUR BEST" and the tries in `mono`, the time in BC 800 84u in tabular cells, an `ok` blade "CLEARED" with its diamond, and what would beat it. A locked event: the plate is hatched and says what opens it.
+- **The ruler** at (980, 868): all 51 events as 51 ticks across 876u. Cleared `paper`, open `haze` 55%, locked `ink-600`, this one `signal`, 30u high with its number above. Under it the count and a four-word key. It is the one place the whole set is seen at once.
+- L R moves ten at a time. A plays; on a locked event the prompt is at 35%.
+- Motion: 6.3 for the list; the hero's text swaps on frame 0 and its name slides 28u over `base`; the ruler's `signal` tick moves on frame 0.
+- 4:3: hero at x 820, 556u; the facts are two rows of two; ticks 6u apart.
+- Snapshots and Archives use this screen: the list at the left, the picture where the hero's name stands.
+
+### 6.23 Trophies (mockup round 3)
+
+Frames: `mockups/trophies.html` (Gallery), `#lottery`, `#collection`. Three pages under one blade tab at (64, 138), L R switches.
+
+- **Gallery.** One idea: **the trophy stands on the stage mark.** The ring the menus' preview stands on (3.6) is the turntable, on the perspective floor. The game draws the trophy itself, live, with the pipeline of the door fighters (`live-3d.md`); it is 560u high, centred on x 1442 with its foot at y 934, on a plinth of `ink-700` with a 2u `blueprint` rim, with the hard shadow of 6.5. A 1u `blueprint` dimension line stands 55u to its right with the figure number, the name and the turn in `mono`; under them C turns it, X and Y zoom. Left column at (64, 240), 860u: position in `signal`; the name in `display-xl` 150u with a (12, 12) shadow; the series emblem and the kind in `mono`; the trophy's own text in `body`, 560u wide (it scrolls with the stick past nine lines); a rule; three facts. **The shelf** at (70, 812): nine 102 x 96u blades, the neighbours by number, each with the trophy's small picture and its number; one not owned is hatched with a "?"; the current one is the signal plate.
+- **Lottery.** Left: `mono` "YOUR COINS" over the count in BC 800 220u; under it one row with a value, "COINS IN", on the signal plate at y 520; a `body` line saying what is left after the draw. Right at (980, 236): `mono` "CHANCE OF A NEW TROPHY", the chance in BC 800 300u with its sign at half size, a 10u track with the `signal` marker and its two ends in `mono`, three facts. At the bottom the last nine draws as shelf tiles, a `paper` "NEW" chip on the new ones. The chance changes on frame 0 with the coins; it never counts up.
+- **Collection.** Every trophy as a 60 x 46u blade, 22 to a row, in the order collected: owned in `ink-800` with a mark, the rest hatched. The cursor is the signal plate at tile size. A plate at (1560, 240), 296 x 718u: which one, its name, the totals by kind, A opens it in the Gallery. No floor on this page.
+- Motion: the shelf's plate travels with `spring-ui`; the trophy changes on frame 0 (the last one is held until the next is loaded, 5); the ring turns as in 3.6.
+- 4:3: the trophy is centred on x 1080 at 480u; the text column is 520u; the shelf shows seven; the collection has 16 to a row.
+
+### 6.24 Data and Options (mockup round 3)
+
+Frames: `mockups/data.html` (VS. Records), `#sound` (Sound Test), `#options` (the Options menu), `#erase` (the confirm).
+
+- **VS. Records.** A blade tab at (64, 138): Fighters, Names, Head to head. Left at (64, 240), 540u: position and sort in `signal`, the selected fighter in `display-xl` 132u, emblem and totals in `mono`, the win rate in BC 800 150u, four facts. Right: a plate at (660, 240), 1196 x 700u, holding the table: a 52u head in `mono` (the sorted column in `paper` with its arrow), rows of 46u (rank in `mono`, stock icon at 0.8, name in `title` 26u, numbers in BC 700 26u in tabular cells, right-aligned), a 4u scroll rail inside its right edge. **The selected row is the signal plate crossing the table**: a `signal` blade 16u wider than the plate on each side, (8, 8) `signal-deep` shadow, `signal-ink` text. X sorts by the next column. No ghost type on this screen (3.6).
+- **Sound Test.** The tab is Music, Effects, Voices. The windowed list of 6.19 with each track's length in `mono-l`; the playing row has a five-bar mark and "PLAYING" on the plate. Right: `mono` "NOW PLAYING" and the position; the name in `display-xl` 112u; time and length in BC 700 54u, tabular; a 10u track with the `signal` marker; a plate (980, 560), 876 x 196u, with two level rows of 44 blade cells (`paper` lit, one `signal` cell at the peak) and their values; three facts. The level cells are a value: they show the true level each frame and are not smoothed.
+- **Options.** The menu of 6.3 with the floor. A row with one value carries it as in 6.20; Rumble shows four port chips, outlined when off. A row with more than one control puts them in the peek under the rule, as name and control pairs: the segments of 6.20, and a two-ended balance (8u track, a 1u `haze` centre mark, `paper` from the centre to the 4u `signal` marker, the two ends named in `label`). A destructive row carries an outlined `danger` blade saying it asks first.
+- **The confirm** (also every memory-card prompt): the screen stays under the pause scrim; a plate 920 x 404u, centred, `ink-800` 97% with a 6u `danger` left edge and a (10, 10) shadow. A `danger` diamond and `mono` line naming the act; the question in BC 800 84u; two lines of `body` naming exactly what is lost and what is kept; two 56u blade buttons. **The safe one is focused when it opens and is the signal plate**; the destructive one is a 2u `danger` outline and must be held: a 300u track under the buttons fills linearly over 2 s and nothing happens before it is full. B is always the safe answer.
+- Motion: the table's plate travels with `spring-ui`; a sort is on frame 0; the confirm's scrim fades over `fast` and the plate is there on frame 0.
+- 4:3: the table drops the two damage columns; the left block is 420u; the confirm is 820u wide.
+
+### 6.25 Online menu: signed out, sign-in, a failed search, connection lost (mockup round 3)
+
+Frames: `mockups/online-states.html` (signed out), `#signin`, `#error`, `#lost`. The list, the card and the console keep the rectangles of 6.4.
+
+- **Signed out.** The status line reads "SIGNED OUT" behind a hollow diamond. Rows that need the account are at 28%; the selected one keeps the plate and its tail is the prompt "SIGN IN (A)", so the action sits on the row the player wanted. The card's place is taken by one plate of the same size: a `mono` line; a hatched 150u avatar slot (3.6: empty); "SIGN IN TO PLAY ONLINE" in BC 800 96u on two lines; a rule; two lines of `body`; an 84u `ink-900` strip at the bottom with A Sign in, R Slippi page and how long it takes. The console is 150u with an `ink-500` edge: "NOT SEARCHING", "SIGNED OUT" in `haze`, and the steps with "SIGN IN" first, in `signal`.
+- **Sign-in panel** (`signin_overlay`): a window of 6.13, 1100 x 640u at (410, 220), over the pause scrim. Header: breadcrumb and title; at the right `mono` how long the code lasts over a 240u bar that drains linearly. Left column, three numbered steps in `mono` with a `signal` numeral: the address in JetBrains Mono 30u; the code as 72 x 104u cells (the cells of 6.17) with a dash between its halves; a scan bar and "Waiting for the code". Right: the QR on a `paper` field, 280u, with one line under it. Buttons: Back, and "Sign in on this PC" as the primary, focused. The game gets no input while it is open; the footer says so.
+- **A failed search.** The console grows to 216u as it does for a found opponent, with a `danger` edge: diamond and "SEARCH FAILED" in `danger`, the time it ran, A Search again and B Close; a state word in BC 800 54u; **the status text in full** in `body-s` (two lines fit; a third grows the console by 22u); the bar empty; the steps with the failed one in `danger` and the words "FAILED HERE".
+- **Connection lost.** The status line reads "OFFLINE" in `danger` with its diamond. Rows that need the service are at 28% and the plate's tail says "CLOSED"; Direct stays. The card keeps its place; the code line says the service is not answering and the ping reads a dash. The console: "NO SERVICE" and since when; "CONNECTION LOST" with the seconds to the next try in `warn`; the sentence; a `warn` scan bar; "RECONNECTING · TRY n" as the current step. A tries now. No toast is raised on a screen whose console already says it.
+- Motion: as 6.4. The console's edge and words change on frame 0; it grows with `spring-heavy`.
+- 4:3: as 6.4 (round 3, designer A). The sign-in panel is 1000u wide and the QR 240u.
+
+### 6.26 Scope: what stays vanilla, and the launcher (mockup round 3)
+
+- **Vanilla for good:** the debug menu and the 1-P results and records screens of Classic, Adventure, All-Star and Stadium (6.12).
+- **Designed in round 3, vanilla until built:** rules, item switch and random stage switch (6.20), Tournament Melee (6.21), event match select with Snapshots and Archives on its skeleton (6.22), trophies (6.23), VS. records, sound test, the Options leaves, erase data and the memory-card prompts (6.24).
+- **Waiting, not designed:** "challenger approaching" and unlock notices, the Classic, Adventure and All-Star interstitials, Target Test, Home-Run Contest and Multi-Man extras. They take the READY band's geometry (6.9) when their turn comes.
+- **The launcher window** (`port/app/launcher*`: play, lobby, mods, replays, theme picker, crash report) is a separate program with its own themes. It is outside this direction. Its prompts that appear over the game are 6.34. Question 31.
+- **Quick chat** is drawn by designer A in 6.6 (`online-character-select.html#chat`).
+
+### 6.27 Arena room (mockup round 3)
+
+Frames: `mockups/arena.html` (in the bars), `#wide` (one sheet). `arena_panel`. Inside a room both players see the game's own select (decision 14), so the room is drawn **outside the picture**: principle 8 is about chrome inside one picture, and the bars are not the picture. Question 30.
+
+- **In the bars** (a 4:3 picture in a 16:9 window: two bars of 240u). `ink-900`, a 1u `ink-500` line against the picture, 20u padding. Left bar, top to bottom: `mono` "ARENA ROOM", the room's code in JetBrains Mono 22u, an `ok` diamond and how many are in. **On stage**: a `label` head with the game number, then one 48u row per player: port chip, name in `title` 26u, games won in BC 800 34u. **The line**: 42u rows, place in `mono`, name in `title` 24u `mist`, a `mono` note at the right ("WARMING UP"); **your row is a `paper` plate with `void` text and "YOU"**. **In the stands**: names in `haze`. At the bottom the room's rules in `mono`. Right bar: "YOUR PLACE" and the place in BC 800 56u ("NEXT UP") with one `mono` line; the primary button "WARM UP" with the R glyph; a `label` head "ROOM" and one 44u row per command, glyph first (X Give up my spot or Get in line, Y Rules, Z Add a friend, A Ask to play, R Doubles, B Close), a command that cannot be used now at 35%; at the bottom "LEAVE THE ROOM" as the outlined `danger` button and `mono` "A TWICE TO LEAVE".
+- **One sheet** (the picture fills the window): a 340u sheet on the right edge, `ink-900` behind a 3u `void` line, with the same parts in one column; the stands show only their count. It folds to a 44u tab showing your place when the hand is away, as the setting asks.
+- No signal plate: the hand is the game's own. Port colours belong to the two on stage.
+- Motion: the bars' content slides in 28u from its edge over `base`; a change in the line is on frame 0 and the rows below move with `swift` over `fast`.
+- Narrower bars (16:10): under 200u the bars are not used and the sheet is.
+
+### 6.28 Online match, interrupted (mockup round 3)
+
+Frames: `mockups/disconnect.html` (the opponent left), `#waiting`, `#desync`. The READY band's geometry (6.9: 200u at y 440, `ink-900` 92%, 2u `paper` edges, port-colour caps), with one idea: **the cap of the side that is gone turns to hatch** in its own colour (3.6: hatch means limited, empty). It cannot be read as SUDDEN DEATH, whose band is `danger`.
+
+- **Disconnected.** Left at x 196: "DISCONNECTED" in `display-xl` 150u with the (12, 12) shadow. Right block, 520u wide, ending at x 1724: the port chip and who left in `mono`; "NO RESULT" and what happens to the rating; a 8u bar draining linearly, "CHARACTER SELECT IN" with the seconds in BC 700 24u, and A Now. The net line (6.15, slot 1) reads "DISCONNECTED" in `danger`.
+- **Waiting.** The game is holding for the opponent. The band is 112u at y 484 so the fight stays in view: "WAITING FOR NOVA" in BC 800 84u; who and for how long in `mono`; a `warn` scan bar and when the match ends. The net line reads "NO SIGNAL" and the seconds.
+- **Out of sync.** Both caps hatched. "OUT OF SYNC"; a `danger` diamond and "THE TWO GAMES NO LONGER AGREE"; "MATCH ENDED · NO RESULT · REPLAY KEPT"; the same count to the select.
+- The HUD stays as it was on the last frame. No scrim. Nothing here takes input but A.
+- Motion: the band wipes in from the left over `base`, `snap`; its words are on frame 0 in every motion mode; the waiting band leaves over 110 ms the frame the opponent is heard again.
+- 4:3: the word scales by 0.8 and the right block is 440u.
+
+### 6.29 F1 settings: the other seven pages and four new controls (mockup round 3)
+
+Frames: `mockups/settings-pages.html` (Video), `#audio`, `#game`, `#controls`, `#overlays`, `#gecko`, `#mods`. Customize is `settings.html` (6.13). The window, rail, rows, help and footer are 6.13; shared rules are in `_host.css`. A tool: tokens only.
+
+- **The window is `ink-900` at 100%** (it was 97%: bright type under the scrim showed through as a ghost at 4x).
+- Header: the breadcrumb ends with the page and its index ("VIDEO · 01 / 08"). At the right, before the version, a 300u **text field** "Search every page" with the "/" key: typing lists matching rows from all pages in the page column, each with its page in `mono`; A goes to it.
+- **Rows per column: twelve** under one section head (to y 756 of the window), so the page's buttons never sit on a row. A second section head inside a column takes 68u.
+- **A page longer than the column scrolls.** A 4u rail at x 1016, y 132 to 756 (`ink-600`, `paper` thumb). The side column then opens with **"On this page"**: one 34u line per section with its index and row count; the one in view is `ink-700` with a 4u `signal` left bar. L R still changes page; the stick at a column's end scrolls on frame 0, a row at a time.
+- **Stepper** (a choice of four or more, driven by a controller): a left arrow, the value in a 36u plate (`ink-800`, 1u border), a right arrow. Left and right change it on frame 0; no list opens. With a mouse the same row is the dropdown.
+- **Text field**: a 36u plate, Barlow 16u, placeholder in `haze`, a 2u `signal` caret; focused it is `ink-700` in the focus ring.
+- **Binding cell**: 120 x 32u, `mono` 14u, what the game button is bound to. Not set: hatched, "NOT SET" in `haze`. **Listening**: the cell is `signal` with "PRESS A KEY" in `signal-ink`, its row in the focus ring, and nothing else takes input; Esc leaves it as it was, Delete clears it, a key in use moves here.
+- **Checklist row** (64u): the toggle with its word, a name in Barlow 600 18u over one line of description in 16u `haze`, and at the right a **status tag**: an 8u diamond and a `mono` word in one semantic colour ("DISPLAY" `frost`, "OFFLINE ONLY" `warn`, "CANNOT RUN HERE" `danger`, "ONLINE · LOCKED ON" `ok`). A row that cannot run is at 35% and its description says why.
+- Pages. **Video**: Display, Renderer, HDR, Ray tracing, CRT and shaders, Picture, Texture packs, Tests and tools. **Audio**: Sound, Music. **Game**: ten sections; a row that does not apply now is at 35% with the reason after its name. **Controls**: a row of 34u device segments at y 132 with the port it plays as; "Buttons" as two columns of 40u rows (glyph, action, binding cell); the stick push and the layout under them; at the right "Sticks": two 190u plots (the gate in 2u `blueprint`, the dead zone a dashed `ink-600` disc, the stick a `paper` dot) over their values in `mono`, then the dead-zone and trigger sliders; the help says what the listening cell wants. **Overlays**: the rows of `pc_settings.cpp`; at the right "Where it sits": a 400 x 225u blueprint miniature of the game picture with every overlay as a rectangle and the focused row's in `signal`, with one `mono` line naming the place. **Gecko Codes**: a text field over the list with the count; sections Community codes, Always on online, Your codes; at the right the focused code: why it has its tag, the code as written in `mono` on an `ink-800` plate, Open and Reload. **Mods**: game mods as checklist rows with a diamond radio (one at a time), a `warn`-edged plate "1 change waits for a restart" with the primary button; cosmetic mods as rows; at the right the selected mod's facts in `mono`.
+- 4:3: as 6.13; the Controls page stacks Sticks under Buttons and scrolls.
+
+### 6.30 Controller test (mockup round 3)
+
+Frames: `mockups/controller-config.html` (stick scope), `#trigger`. `phob_menu`: full screen and driven by the controller under test, so it is a menu-class screen (6.3 skeleton, 84u rows), not a window. The status line names the adapter port and the controller.
+
+- List: Input viewer, Stickmaps, Coordinates, Stick scope, Trigger scope, Button timing, Thresholds, PhobGCC settings; a `mono` value at the right where a row has one.
+- A plate at (980, 236), 876 x 560u: a `mono` head (what is measured, for how long) with an `ok` diamond and "CAPTURED", or a `signal` scan bar and "MOVE THE STICK" while armed.
+- **Stick scope**: a 440u square plot. Axes `ink-500`; the gate in 1.5u `blueprint`; dashed `blueprint` lines at 23 and 80 with their numbers; the unfiltered stick a 1.2u `haze` line, the filtered one 2u `paper`; **what the game gets is a `signal` dot once a frame** (the system's own reading, so the system's colour). Right of it four facts (x, y, frames past 80, what the game reads) and the key.
+- **Trigger scope**: an 812 x 330u plot over time, a column per frame. The trigger a 2u `haze` line; what the game gets a 3u `signal` step line; dashed lines at 43 (lightshield) and at the full press. Four facts under it.
+- Under the plate one `body` line saying what the screen does, and the recording's length.
+- Numbers are in fixed cells and show the true value each frame. The game gets no input from this controller while the test is open; the footer says so.
+- 4:3: the plate is 556u; the stick plot is 320u with its facts under it.
+
+### 6.31 Replay (mockup round 3)
+
+Frames: `mockups/replay.html` (playing, a tip up), `#live` (Take over), `#clean` (Clean Replays). `replay_bar` and `replay_hud`, over the match HUD of 6.10. A tool: tokens only; every mark is a plate inside a 3u `void` outline.
+
+- **Mode tag** at (110, 40), the Training tag of 6.18: a `signal` segment "REPLAY", then speed and tip count as name and value. In a try the first segment is `paper` with `void` text, "LIVE", then the try and its hits.
+- **Legend** at the top right, ending at x 1810: one 34u tag with the glyphs and one word each (A Take over, X Y Tips, d-pad Frame, Z Play, B Hide). In a try: START Retry; START held, back to the replay.
+- **Transport bar**: a 36u strip on the bottom edge, full width, `ink-900` 94% under a 3u `void` line; it sits under the plates' tags, which end at y 1040. From x 110: the state in BC 700 24u ("PLAYING", "PAUSED", "SLOW 1/4", "FAST 4X", "SEEKING") and the speed in `mono`; an 8u track to x 1590 (`ink-600`, `paper` played, a 4u `signal` head); on it **every stock lost as a 12u diamond in its player's colour** and every tip as a 2u `frost` tick; at the right the time and the length in BC 700 24u, tabular. In a try the window being replayed is a `mist` 35% span.
+- **A tip** is the toast of 6.14 at (110, 96), 520u, `signal` owner, a "TIP" chip, with A Take over at its right; over the game it has the outline, not the shadow.
+- **After a try**: the one-line toast in slot 2 under the timer (y 128): "NO HITS THIS TRY" or the count, and "NEXT TRY IN n S" in `mono`, with its life bar.
+- **Clean Replays**: nothing of ours is drawn, the HUD of 6.10 included; the game's own HUD shows. For 3 s after the controls are hidden one line says how to bring them back (H or B).
+- Motion: the head moves 1:1 with the replay and never eases; the state word changes on frame 0; the tip enters as a toast.
+- 4:3: the legend keeps its glyphs and drops its words; the track runs x 250 to 1210.
+
+### 6.32 Practice menu and warm-up (mockup round 3)
+
+Frames: `mockups/practice-menu.html` (the CPU page), `#queue`, `#warmup`. `practice_menu`, over the Training panel of 6.18. One look replaces Bars, Rails, Slots and Strip while Redesigned UI is on; the full Practice window stays for the mouse.
+
+- **One sheet on the left edge**, 600u wide, full height, `ink-900` 100% behind a 3u `void` line: it ends left of the counters (x 640), so the fight and the three counts stay in view and keep running. It covers the mode tag while it is open.
+- Header (40u in): `mono` "TRAINING, PRACTICE MENU", "PRACTICE" in `heading` 40u, L R Page at the right, a rule at y 120.
+- Pages at x 0 to 176 from y 140, 48u each in `title` 22u (Queue, CPU, Defense, Hit reactions, Ledge, Tools, Presets); the open one on the settings rail's `signal` blade.
+- Rows at x 200 to 568, 46u, with the controls of 6.13 and 6.29 at a smaller size: toggle, **stepper** (every choice here is a stepper), slider with its value, a segment row for three. The focused row is in the focus ring. Help for it at the bottom of the sheet: its name in `mono` `signal`, one or two lines, and a `frost` line when it applies ("The Practice CPU never plays online.").
+- **Queue page**: Search as a stepper; under it the console of 6.4 at sheet width (6u `signal` edge, "SEARCHING" with the time in BC 800 40u, the scan bar, one sentence); Stop searching; the rest as rows.
+- Footer: d-pad Change, A Pick, B Back, START Close.
+- **Warm-up** (the menu shut, waiting for a match or a turn): two tags under the practice hint, right-aligned at x 1810: at y 90 a `signal` segment "WARM-UP", the mode, and each peer as port chip, name and state; at y 140 "L R HOLD · BACK TO THE SELECT" with a 120u bar that fills while held. **When the other side is ready or it is your turn**: a 112u band at y 200 (under the counters, above the fight), the READY band's construction with the two port caps, the sentence in BC 800 84u, "BACK ON THE SELECT IN" with the seconds in `signal` and a linear bar.
+- Motion: the sheet is there on frame 0 (it does not slide: the game is running under it); values change on frame 0; the band wipes in over `base`.
+- 4:3: the sheet is 520u; the pages drop to `title` 20u.
+
+### 6.33 Readouts in a match (mockup round 3)
+
+Frames: `mockups/net-overlay.html`, `#unstable`, `#bright`. The host's readouts over the match HUD. Tokens only; plates inside a 3u `void` outline, so they pass on the white stage with the same assets.
+
+- **Performance tag** at (24, 22): one 34u plate, segments parted by a 1u `ink-500` line, each a value in JetBrains Mono 700 15u `paper` and its unit in `haze` (FPS, ping, render latency, clock when on). A value over its threshold is `warn` and its unit with it.
+- **Network and timing** (`net_overlay`) at (24, 72), 432u wide: title in `label` 14u with the window in `mono`; who and the rollback totals; then three graphs, each a `mono` caption with its value at the right over a 34u strip of 60 bars (`ink-800`, 1u border): frame time with a dashed `blueprint` line at 16.7 ms; rollback depth, top 7; ping, top 200 ms with its dashed threshold. Bars are `paper`, `warn` over the first threshold and `danger` over the second, and the value takes the same colour and keeps its unit. One `mono` line of counts closes it. In a replay the title adds "AS IT WAS PLAYED".
+- **Controller overlay**: one 236 x 126u plate per port shown, at the bottom corners (x 60, and ending at x 1860; bottom at y 1020), a 3u bottom line in the port's colour and the port chip on its top left corner. Original shapes in 2u `mist`: stick ring and C ring with a `paper` dot where the stick is, the buttons, two trigger bars. A pressed control is filled (`ok` for A, `blueprint` for Z, `paper` otherwise). With four ports the plates are 0.8 and sit in pairs.
+- The net line and the toast under the timer are 6.15 and 6.14 (slots 1 and 2, designer A).
+- Never in Clean Replays. Nothing here animates: every bar and dot is the value of its frame.
+- 4:3: the same; the Network panel is 360u.
+
+### 6.34 Host prompts (mockup round 3)
+
+Frames: `mockups/prompts.html` (Update to play online), `#gecko`, `#reach`, `#soon`. One window for everything the host has to ask: the window of 6.13, 860u wide, centred, over the pause scrim on the screen it opens on.
+
+- Header: breadcrumb (whose prompt, what about) and the title in `heading` 40u; a status tag at the right when it helps ("COMING SOON"). Body from y 136, 40u in: Barlow 500 18 / 27u in `mist`, the operative words in `paper` 600. Buttons bottom right, secondary then primary; the one that changes least is focused. Footer: Move, Press, Back.
+- **Update**: this version and the one needed in `title` 28u with a rule between; two lines; a progress row (`mono` what and how much, the percent in BC 700 24u in tabular cells, an 8u `paper` bar) and four steps in `mono` with the current one in `signal`. Cancel is focused; "RESTART NOW" is at 35% until the install is done, then it is the primary and focused.
+- **Codes for an online session** (`##online_offer`): one sentence saying whose codes and what ticking means; the checklist rows of 6.29 with their tags; a code that cannot run here is at 35% with the reason. "NO CODES" and "USE THE TICKED CODES" (primary, focused; START presses it).
+- **YouGame is not running**: why the row cannot start; a `frost` line that the Slippi page needs none; Back, Get YouGame, Open YouGame.
+- **Coming soon** (`coming_soon_overlay`): 420u high, what the mode is and that nothing is searched or recorded; Back.
+- The notes that ask nothing (back to YouGame, skins off online, a Discord invite, an update that will hand off) are toasts (6.14).
+- Motion: scrim over `fast`, the window on frame 0; the progress bar is the true value each frame.
+- 4:3: 820u wide.
 
 ---
 
@@ -1029,3 +1227,13 @@ Each is drawn in `mockups/`; look at the frame named.
 26. **Quit match is no longer red type** (`pause.html`). With P1 pausing, the Continue plate and Quit were the same red. Quit is now `paper` behind a small `danger` bar. Confirm.
 27. **The rating does not count up on the rank reveal** (`rank-reveal.html#frame0`). The new rating is there on the first frame; only the ladder and the plate move. This keeps "numbers never tween" without an exception. Confirm, or ask for the count back as a written exception to principle 2.
 28. **Loading shows the match's HUD already in place** under the band (`loading.html`), in place of two name tags. Confirm.
+
+### Open since mockup round 3 (designer B)
+
+Each is drawn in `mockups/`; look at the frame named.
+
+29. **The ruleset slip** (`rules.html`). Beside the rules list a plate always shows the match those rows add up to and whether it is the ranked ruleset; X sets the ranked ruleset. This is new behaviour, not only a new look. Confirm.
+30. **The arena room is drawn outside the picture** (`arena.html`), in the black bars, beside the game's own select (decision 14). Read strictly, principle 8 forbids our chrome and the game's in one frame; this reads it as "inside one picture". Confirm, or the room waits for a select synced between the seats.
+31. **The launcher window is outside this direction** (6.26). It is a separate program with its own themes; only its prompts over the game are restyled (6.34). Confirm, or ask for a Main Stage launcher as a round of its own.
+32. **The Practice menu has one look** (`practice-menu.html`): a sheet on the left edge. Bars, Rails, Slots and Strip are not offered while Redesigned UI is on. Confirm, or name the look to keep beside it.
+33. **Erase data is held, not pressed** (`data.html#erase`): the safe answer is focused and A must be held for 2 s to erase. New behaviour on the game's own confirm. Confirm.

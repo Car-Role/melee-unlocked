@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Trophies</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.23). Trophies. default = Gallery; #lottery; #collection.
+     One idea: the trophy stands on the stage mark. The ring the menu's preview stands on (3.6) is the turntable; the
+     game draws the trophy itself, live, where the stand-in stands. */
+  .sv { display: none; }
+  body:not(.s-lottery):not(.s-collection) .sv.ga { display: block; } body.s-lottery .sv.lo { display: block; } body.s-collection .sv.co { display: block; }
+  body.s-collection .flr { display: none; } body.s-lottery .m-mark { display: none; }
+  .lo .shelf { top: 842px; } .lo .shelfcap { top: 812px; }
+  .tt .nw { position: absolute; right: 10px; top: 8px; background: var(--paper); color: var(--void); font: 800 14px/18px 'Barlow Condensed'; letter-spacing: 0.06em; padding: 0 6px; }
+
+  /* ---------- gallery ---------- */
+  .tx { position: absolute; left: 64px; top: 240px; width: 860px; animation: m-rowin var(--t-base) var(--e-snap) both; }
+  .tx .pos { color: var(--signal); }
+  .tx .nm { margin-top: 14px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); }
+  .tx .ser { margin-top: 26px; display: flex; align-items: center; gap: 12px; color: var(--mist); } .tx .ser .em { color: var(--mist); }
+  .tx .desc { margin-top: 22px; width: 560px; color: var(--mist); }
+  .tx .m-rule { margin-top: 28px; width: 620px; }
+  .tx .m-facts { margin-top: 20px; width: 620px; grid-template-columns: repeat(3, minmax(0, 1fr)); } .tx .m-facts .h1 { font-size: 30px; }
+  .shelf { position: absolute; left: 70px; top: 812px; display: flex; gap: 10px; }
+  .shelfcap { position: absolute; left: 64px; top: 782px; width: 1010px; display: flex; gap: 14px; align-items: center; color: var(--haze); } .shelfcap b { color: var(--paper); font-weight: 500; } .shelfcap i { flex: 1; height: 1px; background: var(--ink-500); }
+  .tt { position: relative; width: 102px; height: 96px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10); display: grid; place-items: center; }
+  .tt > * { transform: skewX(var(--unslant)); }
+  .tt .gl { width: 44px; height: 44px; color: var(--mist); margin-top: -10px; } .tt .gl svg { display: block; width: 100%; height: 100%; }
+  .tt .n { position: absolute; left: 12px; bottom: 8px; color: var(--haze); }
+  .tt.no { background-color: rgba(10,12,28,0.7); background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5,6,15,0.55) 7px 13px); box-shadow: inset 0 0 0 1px var(--ink-600); }
+  .tt.no .q { font: 800 44px/1 'Barlow Condensed'; color: var(--haze); opacity: 0.6; margin-top: -10px; }
+  .tt.cur { background: var(--signal); box-shadow: 8px 8px 0 var(--signal-deep); top: -6px; } .tt.cur .gl { color: var(--signal-ink); } .tt.cur .n { color: var(--signal-ink); font-weight: 700; }
+  /* the trophy: the live model's stand-in on its plinth, on the stage mark */
+  .plinth { position: absolute; left: 1274px; top: 892px; width: 336px; height: 86px; }
+  .trophy { left: 1264px; top: 372px; width: 357px; height: 560px; --pc: var(--haze); }
+  .trophy .ph-tag { left: 222px; top: 6px; }
+  .dim { position: absolute; color: var(--blueprint); }
+  .dim.v { left: 1664px; top: 372px; width: 1px; height: 560px; background: rgba(91,108,255,0.7); }
+  .dim.v::before, .dim.v::after { content: ''; position: absolute; left: -8px; width: 17px; height: 1px; background: rgba(91,108,255,0.7); } .dim.v::after { bottom: 0; }
+  .dimt { position: absolute; left: 1682px; top: 372px; color: var(--blueprint); line-height: 20px; } .dimt b { color: var(--mist); font-weight: 500; }
+  .turn { position: absolute; left: 1682px; top: 456px; color: var(--mist); display: grid; gap: 12px; }
+  .turn .hint { font-size: 14px; letter-spacing: 0.1em; }
+
+  /* ---------- lottery ---------- */
+  .coins { position: absolute; left: 64px; top: 240px; }
+  .coins .mono { color: var(--haze); } .coins .big { margin-top: 12px; font: 800 220px/0.84 'Barlow Condensed'; transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); }
+  .coins .big b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .lo .m-list { top: 520px; }
+  .lo .after { position: absolute; left: 132px; top: 656px; color: var(--mist); width: 640px; } .lo .after b { color: var(--paper); font-weight: 600; }
+  .odds { position: absolute; left: 980px; top: 236px; width: 876px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .odds .pos { color: var(--signal); }
+  .odds .big { margin-top: 10px; font: 800 300px/0.82 'Barlow Condensed'; transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 14px 14px 0 rgba(5,6,15,0.55); white-space: nowrap; }
+  .odds .big b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; } .odds .big small { font-size: 150px; margin-left: 10px; }
+  .odds .trk { margin-top: 30px; height: 10px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; width: 760px; }
+  .odds .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 62%; background: var(--paper); } .odds .trk b { position: absolute; left: 62%; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
+  .odds .cap { margin-top: 10px; width: 760px; display: flex; justify-content: space-between; color: var(--haze); }
+  .odds .desc { margin-top: 22px; width: 560px; color: var(--mist); }
+  .odds .m-facts { margin-top: 30px; width: 760px; grid-template-columns: repeat(3, minmax(0, 1fr)); } .odds .m-facts .h1 { font-size: 32px; }
+
+  /* ---------- collection ---------- */
+  .cg { position: absolute; left: 68px; top: 240px; width: 1446px; display: grid; grid-template-columns: repeat(22, 60px); gap: 6px; }
+  .cg i { display: block; height: 46px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); position: relative; }
+  .cg i::after { content: ''; position: absolute; left: 22px; top: 12px; width: 16px; height: 22px; background: var(--mist); opacity: 0.8; clip-path: polygon(50% 0, 100% 34%, 80% 100%, 20% 100%, 0 34%); }
+  .cg i.n { background-color: rgba(10,12,28,0.7); background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5,6,15,0.55) 7px 13px); box-shadow: inset 0 0 0 1px var(--ink-600); } .cg i.n::after { display: none; }
+  .cg i.cur { background: var(--signal); box-shadow: 6px 6px 0 var(--signal-deep); top: -4px; z-index: 2; } .cg i.cur::after { background: var(--signal-ink); opacity: 1; }
+  .cg i.g { margin-left: 0; }
+  .cside { left: 1560px; top: 240px; width: 296px; height: 718px; padding: 26px 26px 0; }
+  .cside .pos { color: var(--signal); } .cside .h1 { display: block; margin-top: 12px; font-size: 44px; }
+  .cside .ser { margin-top: 12px; color: var(--mist); display: flex; gap: 10px; align-items: center; }
+  .cside .m-facts { margin-top: 30px; grid-template-columns: 1fr; gap: 16px 0; } .cside .m-facts .h1 { font-size: 32px; margin-top: 6px; }
+  .cside .hint { position: absolute; left: 26px; bottom: 26px; font-size: 14px; letter-spacing: 0.1em; color: var(--mist); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg"></div><div class="bp-grid" style="opacity:.55"></div>
+  <div class="flr">
+    <div class="m-plane m-floor"></div>
+    <div class="m-plane">
+      <svg class="m-mark" viewBox="-280 -280 560 560" fill="none" stroke="#5B6CFF" stroke-width="3">
+        <circle r="272" stroke-dasharray="4 18"/><circle r="236"/><circle r="186" stroke-dasharray="64 22" stroke-width="5"/>
+        <circle r="120" stroke-opacity=".6"/><path d="M-272 0H272M0 -272V272" stroke-opacity=".5"/>
+        <path d="M-236 0a236 236 0 0 1 236 -236" stroke="#F4F6FF" stroke-width="5"/>
+      </svg>
+    </div>
+  </div>
+  <div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+  <div class="m-tabs" style="top:138px"><div class="seg"><span class="t-ga">Gallery</span><span class="t-lo">Lottery</span><span class="t-co">Collection</span></div>
+    <span class="label"><b class="gc lr">L</b><b class="gc lr">R</b>Switch</span></div>
+
+  <!-- ================= default: gallery ================= -->
+  <div class="sv ga">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>TROPHIES<i></i>GALLERY</div>
+    <div class="tx">
+      <span class="mono pos">118 / 293</span>
+      <div class="nm">Fox</div>
+      <div class="ser mono"><svg class="em"><use href="#em2"/></svg><span>FIGHTER TROPHY · WON IN CLASSIC MODE</span></div>
+      <p class="desc body">Fast on the ground and faster in the air. He wins by never standing where the last hit landed, and by making every opening count twice.</p>
+      <div class="m-rule"></div>
+      <div class="m-facts">
+        <div><span class="mono">COLLECTED</span><span class="h1 m-tn"><b>1</b><b>1</b><b>8</b> / <b>2</b><b>9</b><b>3</b></span></div>
+        <div><span class="mono">THIS ONE</span><span class="h1">3 of 3 owned</span></div>
+        <div><span class="mono">NEWEST</span><span class="h1">Ray Gun</span></div>
+      </div>
+    </div>
+    <div class="shelfcap mono"><b>THE SHELF</b><i></i><span>114 TO 122</span></div>
+    <div class="shelf" id="sh"></div>
+
+    <svg class="plinth" viewBox="0 0 336 86"><path d="M8 30V58a160 26 0 0 0 320 0V30" fill="#10132B" stroke="#5B6CFF" stroke-width="2"/><ellipse cx="168" cy="30" rx="160" ry="26" fill="#181C3D" stroke="#5B6CFF" stroke-width="2"/><ellipse cx="168" cy="30" rx="120" ry="18" fill="none" stroke="#F4F6FF" stroke-opacity=".5" stroke-width="1.5"/></svg>
+    <div class="fig trophy"><svg viewBox="0 0 300 470"><use href="#man-full"/></svg><span class="ph-tag">LIVE 3D · STAND-IN</span></div>
+    <i class="dim v"></i>
+    <div class="dimt mono">FIG. 118<br><b>FOX</b><br>TURN 034°</div>
+    <div class="turn"><span class="hint"><b class="gc c">C</b>Turn</span><span class="hint"><b class="gc x">X</b><b class="gc y">Y</b>Zoom</span></div>
+  </div>
+
+  <!-- ================= #lottery ================= -->
+  <div class="sv lo">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>TROPHIES<i></i>LOTTERY</div>
+    <div class="coins"><span class="mono">YOUR COINS</span><div class="big"><b>2</b><b>1</b><b>4</b></div></div>
+    <div class="m-list">
+      <div class="m-plate" style="--at:0"></div>
+      <div class="m-row sel"><span class="idx mono">IN</span><span class="name">Coins in</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val"><b>1</b><b>0</b></span><i class="ar r"></i></span></span></div>
+    </div>
+    <p class="after body">After this draw you keep <b>204 coins</b>. Every coin in raises the chance of a trophy you do not own.</p>
+    <div class="shelfcap mono"><b>LAST DRAWS</b><i></i><span>NEWEST FIRST</span></div>
+    <div class="shelf" id="ld"></div>
+    <div class="odds">
+      <span class="mono pos">CHANCE OF A NEW TROPHY</span>
+      <div class="big"><b>6</b><b>2</b><small>%</small></div>
+      <div class="trk"><i></i><b></b></div>
+      <div class="cap mono"><span>1 COIN · 31%</span><span>20 COINS · 95%</span></div>
+      <div class="m-facts">
+        <div><span class="mono">STILL IN THE MACHINE</span><span class="h1 m-tn"><b>4</b><b>1</b> new</span></div>
+        <div><span class="mono">COLLECTED</span><span class="h1 m-tn"><b>1</b><b>1</b><b>8</b> / <b>2</b><b>9</b><b>3</b></span></div>
+        <div><span class="mono">LAST DRAW</span><span class="h1">Ray Gun · new</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= #collection ================= -->
+  <div class="sv co">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>TROPHIES<i></i>COLLECTION</div>
+    <div class="cg" id="cg"></div>
+    <div class="m-card cside">
+      <span class="mono pos">37TH COLLECTED</span>
+      <span class="h1 sk">Fox</span>
+      <div class="ser mono"><svg class="em"><use href="#em2"/></svg>FIGHTER TROPHY</div>
+      <div class="m-facts">
+        <div><span class="mono">COLLECTED</span><span class="h1 m-tn"><b>1</b><b>1</b><b>8</b> / <b>2</b><b>9</b><b>3</b></span></div>
+        <div><span class="mono">FIGHTERS</span><span class="h1 m-tn"><b>4</b><b>1</b> / <b>7</b><b>5</b></span></div>
+        <div><span class="mono">ITEMS AND STAGES</span><span class="h1 m-tn"><b>5</b><b>2</b> / <b>9</b><b>8</b></span></div>
+        <div><span class="mono">SERIES</span><span class="h1 m-tn"><b>2</b><b>5</b> / <b>1</b><b>2</b><b>0</b></span></div>
+      </div>
+      <span class="hint"><b class="gc a">A</b>Open in the gallery</span>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc stk"></b><span class="f1">Next / last</span></span>
+    <span class="hint"><b class="gc a">A</b><span class="f2">Read on</span></span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">TROPHIES · 118 OF 293</span>
+  </div>
+</div>
+<div class="note">TROPHIES · DIRECTION 6.23 · mockup round 3 · style frame, not a game capture · #lottery, #collection · the trophy is the live model's stand-in; shelf marks and the emblem are stand-ins; the text is invented</div>
+<script src="_man.js"></script>
+<script src="_emblems.js"></script>
+<script src="_marks.js"></script>
+<script>
+  (function () {
+    var h = location.hash, st = /lottery/.test(h) ? 'lo' : /collection/.test(h) ? 'co' : 'ga';
+    document.querySelector('.t-' + st).className += ' on';
+    document.querySelector('.f1').textContent = st === 'lo' ? 'Coins' : st === 'co' ? 'Move' : 'Next / last';
+    document.querySelector('.f2').textContent = st === 'lo' ? 'Draw' : st === 'co' ? 'Open' : 'Read on';
+    var g = 'abcdef', o = '';
+    for (var i = 114; i <= 122; i++) {
+      var no = i === 116 || i === 121;
+      o += '<div class="tt' + (i === 118 ? ' cur' : no ? ' no' : '') + '">' + (no ? '<span class="q">?</span>' : '<span class="gl" data-item="' + g[(i * 5) % 6] + '"></span>') + '<span class="n mono">' + i + '</span></div>';
+    }
+    document.getElementById('sh').innerHTML = o;
+    o = '';
+    [[118, 1], [64, 0], [203, 1], [17, 0], [251, 1], [88, 1], [9, 0], [140, 1], [31, 0]].forEach(function (d) {
+      o += '<div class="tt"><span class="gl" data-item="' + g[(d[0] * 5) % 6] + '"></span><span class="n mono">' + d[0] + '</span>' + (d[1] ? '<span class="nw">NEW</span>' : '') + '</div>';
+    });
+    document.getElementById('ld').innerHTML = o;
+    o = '';
+    for (i = 1; i <= 293; i++) o += '<i class="' + (i === 37 ? 'cur' : i <= 118 ? '' : 'n') + '"></i>';
+    document.getElementById('cg').innerHTML = o;
+    window.ruiMarks();
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

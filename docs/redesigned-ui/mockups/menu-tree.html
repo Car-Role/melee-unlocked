@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Submenus</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.19). The skeleton of 6.3 one level down. Three states:
+     default = 1-P Mode, a leaf row selected (its peek is a summary, not a list of rows);
+     #vs = VS. Mode, Custom Rules selected (the peek is the rules as they stand);
+     #special = Special Melee, ten rows at the 68u density, with a notice. */
+  .sv { display: none; }
+  body:not(.s-vs):not(.s-special) .sv.one { display: block; } body.s-vs .sv.vs { display: block; } body.s-special .sv.sp { display: block; }
+  .m-ghost { right: 440px; }
+
+  .sum { margin-top: 16px; width: 760px; grid-template-columns: 200px 200px 1fr; }
+  .ticks { margin-top: 22px; display: flex; gap: 5px; width: 760px; }
+  .ticks i { display: block; flex: 1; height: 18px; background: var(--ink-600); transform: skewX(var(--slant)); }
+  .ticks i.c { background: var(--paper); } .ticks i.n { background: var(--signal); height: 26px; margin-top: -4px; }
+  .tcap { margin-top: 10px; width: 760px; display: flex; justify-content: space-between; color: var(--haze); }
+
+  .sv.sp .m-notice { margin-top: 18px; width: 620px; }
+  .sv.sp .m-rule { margin-top: 22px; }
+  .sv.sp .m-inside { grid-template-rows: 50px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg"></div>
+  <div class="bp-grid" style="opacity:.55"></div>
+  <div class="m-plane m-floor"></div>
+  <div class="sv one"><div class="m-ghost">02</div></div>
+  <div class="sv vs"><div class="m-ghost">04</div></div>
+  <div class="sv sp"><div class="m-ghost">04</div></div>
+  <div class="m-plane">
+    <svg class="m-mark" viewBox="-280 -280 560 560" fill="none" stroke="#5B6CFF" stroke-width="3">
+      <circle r="272" stroke-dasharray="4 18"/><circle r="236"/><circle r="186" stroke-dasharray="64 22" stroke-width="5"/>
+      <circle r="120" stroke-opacity=".6"/><path d="M-272 0H272M0 -272V272" stroke-opacity=".5"/>
+      <path d="M-236 0a236 236 0 0 1 236 -236" stroke="#F4F6FF" stroke-width="5"/>
+    </svg>
+  </div>
+  <div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <!-- ================= default: 1-P Mode ================= -->
+  <div class="sv one">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU<i></i>1-P MODE</div>
+    <div class="m-eyebrow label-l"><i></i>1-P Mode</div>
+    <div class="m-list">
+      <div class="m-plate" style="--at:1"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Regular Match</span></div>
+      <div class="m-row sel"><span class="idx mono">02</span><span class="name">Event Match</span><span class="tail"><span class="go">Enter <b class="gc">A</b></span></span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Online Play</span></div>
+      <div class="m-row"><span class="idx mono">04</span><span class="name">Stadium</span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Training</span></div>
+    </div>
+    <div class="m-peek">
+      <span class="mono pos">02 / 05</span>
+      <span class="h1 sk">Event Match</span>
+      <p class="desc body">Fifty-one set battles. Each one fixes the rules, the stage and what counts as a win.</p>
+      <div class="m-rule"></div>
+      <div class="m-facts sum">
+        <div><span class="mono">CLEARED</span><span class="h1 m-tn"><b>1</b><b>2</b> / <b>5</b><b>1</b></span></div>
+        <div><span class="mono">NEXT OPEN</span><span class="h1">Event 13</span></div>
+        <div><span class="mono">LAST PLAYED</span><span class="h1">Event 12 · 0:04.83</span></div>
+      </div>
+      <div class="ticks" id="tk"></div>
+    </div>
+    <div class="m-pvcap mono"><span>FIG. 02</span><b>EVENT MATCH</b><i></i><span>PREVIEW</span></div>
+    <div class="m-pv"><div class="scr">
+      <i class="w" style="left:22px;top:18px;width:96px;height:14px"></i><i style="left:124px;top:18px;width:378px;height:14px"></i><i style="left:508px;top:18px;width:38px;height:14px"></i>
+      <i class="sk" style="left:22px;top:52px;width:220px;height:24px"></i><i class="sk y" style="left:14px;top:84px;width:240px;height:28px"></i>
+      <i class="sk" style="left:22px;top:120px;width:220px;height:24px"></i><i class="sk" style="left:22px;top:152px;width:220px;height:24px"></i>
+      <i class="sk" style="left:22px;top:184px;width:220px;height:24px"></i><i class="sk" style="left:22px;top:216px;width:220px;height:24px"></i>
+      <i class="sk" style="left:22px;top:248px;width:220px;height:24px"></i>
+      <i class="w sk" style="left:284px;top:56px;width:210px;height:40px"></i>
+      <i class="ln" style="left:284px;top:116px;width:262px"></i><i class="ln" style="left:284px;top:130px;width:230px"></i>
+      <i style="left:284px;top:156px;width:80px;height:44px"></i><i style="left:372px;top:156px;width:80px;height:44px"></i><i style="left:460px;top:156px;width:86px;height:44px"></i>
+      <i class="sk" style="left:284px;top:252px;width:262px;height:16px;background:repeating-linear-gradient(90deg,rgba(244,246,255,.8) 0 3px,transparent 3px 6px)"></i>
+    </div></div>
+  </div>
+
+  <!-- ================= #vs: VS. Mode ================= -->
+  <div class="sv vs">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU<i></i>VS. MODE</div>
+    <div class="m-eyebrow label-l"><i></i>VS. Mode</div>
+    <div class="m-list">
+      <div class="m-plate" style="--at:3"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Melee</span></div>
+      <div class="m-row"><span class="idx mono">02</span><span class="name">Tournament Melee</span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Special Melee</span></div>
+      <div class="m-row sel"><span class="idx mono">04</span><span class="name">Custom Rules</span><span class="tail"><span class="go">Enter <b class="gc">A</b></span></span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Name Entry</span></div>
+    </div>
+    <div class="m-peek">
+      <span class="mono pos">04 / 05</span>
+      <span class="h1 sk">Custom Rules</span>
+      <p class="desc body">Stocks, time, handicap, items and stages for every VS. match played on this machine.</p>
+      <div class="m-rule"></div>
+      <div class="m-inside">
+        <div><span class="k">Mode</span><span class="v">Stock</span></div>
+        <div><span class="k">Stocks</span><span class="v">4</span></div>
+        <div><span class="k">Time limit</span><span class="v">8:00</span></div>
+        <div><span class="k">Items</span><span class="v">Off</span></div>
+        <div><span class="k">Handicap</span><span class="v">Off</span></div>
+        <div><span class="k">Stages</span><span class="v">6 of 29</span></div>
+      </div>
+    </div>
+    <div class="m-pvcap mono"><span>FIG. 04</span><b>CUSTOM RULES</b><i></i><span>PREVIEW</span></div>
+    <div class="m-pv"><div class="scr">
+      <i class="w" style="left:22px;top:18px;width:96px;height:14px"></i><i style="left:124px;top:18px;width:378px;height:14px"></i><i style="left:508px;top:18px;width:38px;height:14px"></i>
+      <i class="sk" style="left:22px;top:52px;width:150px;height:24px"></i><i class="sk" style="left:196px;top:54px;width:56px;height:20px"></i>
+      <i class="sk" style="left:22px;top:86px;width:150px;height:24px"></i><i class="sk" style="left:196px;top:88px;width:56px;height:20px"></i>
+      <i class="sk y" style="left:14px;top:120px;width:252px;height:30px"></i>
+      <i class="sk" style="left:22px;top:160px;width:150px;height:24px"></i><i class="sk" style="left:196px;top:162px;width:56px;height:20px"></i>
+      <i class="sk" style="left:22px;top:194px;width:150px;height:24px"></i><i class="sk" style="left:196px;top:196px;width:56px;height:20px"></i>
+      <i class="sk" style="left:22px;top:228px;width:150px;height:24px"></i><i class="sk" style="left:22px;top:262px;width:150px;height:24px"></i>
+      <i style="left:300px;top:52px;width:246px;height:70px"></i><i class="ln" style="left:300px;top:86px;width:246px"></i>
+      <i style="left:300px;top:150px;width:246px;height:136px"></i>
+      <i class="w sk" style="left:318px;top:170px;width:120px;height:42px"></i><i class="sk" style="left:450px;top:170px;width:76px;height:42px"></i>
+      <i style="left:318px;top:232px;width:48px;height:34px"></i><i style="left:374px;top:232px;width:48px;height:34px"></i><i style="left:430px;top:232px;width:48px;height:34px"></i><i style="left:486px;top:232px;width:42px;height:34px"></i>
+    </div></div>
+  </div>
+
+  <!-- ================= #special: Special Melee, ten rows ================= -->
+  <div class="sv sp">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU<i></i>VS. MODE<i></i>SPECIAL MELEE</div>
+    <div class="m-eyebrow label-l"><i></i>Special Melee</div>
+    <div class="m-list r68">
+      <div class="m-plate" style="--at:3"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Camera Mode</span></div>
+      <div class="m-row"><span class="idx mono">02</span><span class="name">Stamina Mode</span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Super Sudden Death</span></div>
+      <div class="m-row sel"><span class="idx mono">04</span><span class="name">Giant Melee</span><span class="tail"><span class="go">Enter <b class="gc">A</b></span></span></div>
+      <div class="m-row"><span class="idx mono">05</span><span class="name">Tiny Melee</span></div>
+      <div class="m-row"><span class="idx mono">06</span><span class="name">Invisible Melee</span></div>
+      <div class="m-row"><span class="idx mono">07</span><span class="name">Fixed-Camera Mode</span></div>
+      <div class="m-row"><span class="idx mono">08</span><span class="name">Single-Button Mode</span></div>
+      <div class="m-row"><span class="idx mono">09</span><span class="name">Lightning Melee</span></div>
+      <div class="m-row"><span class="idx mono">10</span><span class="name">Slo-Mo Melee</span></div>
+    </div>
+    <div class="m-peek">
+      <span class="mono pos">04 / 10</span>
+      <span class="h1 sk">Giant Melee</span>
+      <p class="desc body">Every fighter starts the match giant. Your own rules apply to everything else.</p>
+      <div class="m-notice body-s"><span class="dia" style="--dc:var(--warn)"></span><b>NOT RECORDED</b>Special Melee matches are left out of the VS. records.</div>
+      <div class="m-rule"></div>
+      <div class="m-inside">
+        <div><span class="k">Fighters</span><span class="v">Giant</span></div>
+        <div><span class="k">Rules</span><span class="v">Custom rules</span></div>
+      </div>
+    </div>
+    <div class="m-pvcap mono"><span>FIG. 04</span><b>GIANT MELEE</b><i></i><span>PREVIEW</span></div>
+    <div class="m-pv"><div class="scr">
+      <i style="left:236px;top:18px;width:96px;height:18px"></i>
+      <i style="left:70px;top:232px;width:428px;height:26px;border-radius:0 0 22px 22px"></i>
+      <i style="left:150px;top:72px;width:92px;height:160px;border-radius:46px;border-color:var(--p1);background:rgba(255,71,87,.22)"></i>
+      <i style="left:330px;top:92px;width:80px;height:140px;border-radius:40px;border-color:var(--p2);background:rgba(63,140,255,.22)"></i>
+      <i class="ln" style="left:36px;top:72px;width:92px;border-style:dashed"></i><i class="ln" style="left:36px;top:232px;width:22px"></i>
+      <i style="left:46px;top:72px;width:0;height:160px;border-width:0 0 0 1.5px;background:none"></i>
+      <i class="w sk" style="left:190px;top:274px;width:70px;height:24px"></i><i class="w sk" style="left:310px;top:274px;width:70px;height:24px"></i>
+    </div></div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Select</span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="hint"><b class="gc st">F1</b>PC Settings</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">RULES · 4 STOCK · 8:00 · ITEMS OFF</span>
+  </div>
+</div>
+<div class="note">SUBMENUS · DIRECTION 6.19 · mockup round 3 · style frame, not a game capture · #vs, #special · counts and times are invented</div>
+<script>
+  (function () { var o = ''; for (var i = 1; i <= 51; i++) o += '<i class="' + (i === 13 ? 'n' : i < 13 ? 'c' : '') + '"></i>'; document.getElementById('tk').innerHTML = o; })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>
