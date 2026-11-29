@@ -104,6 +104,7 @@ typedef struct MuRuiState {
     int css_bounds_saved;
     int css_bounds_applied;
     int bounds_log;   /* MELEE_TEST_RUI_BOUNDS_LOG=1 (tests; -1 not read yet) */
+    int ignore_session;   /* MELEE_TEST_RUI_IGNORE_SESSION=1 (tests; -1 not read yet) */
     MuRuiSavedBounds css_vanilla_bounds[MU_RUI_CSS_SLOTS];
     /* SSS */
     uint32_t sss_frame;
@@ -131,7 +132,7 @@ typedef struct MuRuiState {
     uint8_t pause_cursor;
 } MuRuiState;
 
-static MuRuiState g_rui = { .bounds_log = -1 };
+static MuRuiState g_rui = { .bounds_log = -1, .ignore_session = -1 };
 
 MU_EXCLUSIONS(redesigned_ui, { &g_rui, sizeof(g_rui) })
 
@@ -244,9 +245,19 @@ int mu_rui_menus_active(void)
 int mu_console_active(void);
 int mu_css_origin_host(int operation);
 int mu_live3d_test_session(void);   /* shim/mu_live3d.c */
+const char* mu_test_getenv(const char* name);
 
 int mu_rui_session_vanilla(void)
 {
+    /* MELEE_TEST_RUI_IGNORE_SESSION=1 (tests only): this seat keeps its own select in a session, the
+     * fault this rule fixes, so tools/console_pair.py can show that it catches it. */
+    if (g_rui.ignore_session < 0) {
+        const char* v = mu_test_getenv("MELEE_TEST_RUI_IGNORE_SESSION");
+        g_rui.ignore_session = v != NULL && v[0] == '1';
+    }
+    if (g_rui.ignore_session) {
+        return 0;
+    }
     return mu_console_active() || mu_css_join_locked() || mu_css_origin_host(32) || mu_online_resim_active() ||
            mu_live3d_test_session();
 }
