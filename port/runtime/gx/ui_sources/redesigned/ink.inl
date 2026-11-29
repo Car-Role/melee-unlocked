@@ -354,7 +354,79 @@ inline HalftoneTile& halftone_tile() {
   return t;
 }
 
+// Antialiased annulus and disc masks (white, alpha = coverage): the lens ring's two bands and the stock
+// icons' discs as one textured quad each (review round 4, H28: the ring's stroked circles were 190
+// vertices a lens, a stock icon's two filled discs about 80). The mask's centre is the texture's
+// centre; one mask per (inner, outer) radius in use, which changes only with the picture height and
+// the fighters. Made on first use; the match prewarm draws the lens and the plates on a menu frame.
+class RingTiles {
+ public:
+  // The mask for inner..outer px, and its side in px (the quad is centred on the ring's centre).
+  ImTextureData* get(float inner, float outer, int* side) {
+    const int qi = (int)std::lround(inner * 8.0f), qo = (int)std::lround(outer * 8.0f);
+    for (auto& t : tiles_) {
+      if (t.inner == qi && t.outer == qo) {
+        gx::keep_user_texture(t.tex.get(), registered_in_);
+        *side = t.side;
+        return t.tex.get();
+      }
+    }
+    if (tiles_.size() >= 48 || outer <= inner || outer > 1024.0f) return nullptr;
+    Tile t;
+    t.inner = qi;
+    t.outer = qo;
+    t.side = 2 * ((int)std::ceil(outer) + 2);
+    t.tex = std::make_unique<ImTextureData>();
+    t.tex->Create(ImTextureFormat_RGBA32, t.side, t.side);
+    t.tex->UseColors = false;
+    const float c = t.side * 0.5f;
+    for (int y = 0; y < t.side; ++y) {
+      unsigned char* px = (unsigned char*)t.tex->GetPixelsAt(0, y);
+      for (int x = 0; x < t.side; ++x, px += 4) {
+        const float dx = (float)x + 0.5f - c, dy = (float)y + 0.5f - c;
+        const float d = std::sqrt(dx * dx + dy * dy);
+        const float a = (inner > 0.0f ? std::clamp(d - inner + 0.5f, 0.0f, 1.0f) : 1.0f) * std::clamp(outer + 0.5f - d, 0.0f, 1.0f);
+        px[0] = px[1] = px[2] = 255;
+        px[3] = (unsigned char)std::lround(a * 255.0f);
+      }
+    }
+    gx::keep_user_texture(t.tex.get(), registered_in_);
+    tiles_.push_back(std::move(t));
+    *side = tiles_.back().side;
+    return tiles_.back().tex.get();
+  }
+  void reset() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (auto& t : tiles_)
+      if (now && t.tex && now->UserTextures.contains(t.tex.get())) ImGui::UnregisterUserTexture(t.tex.get());
+    tiles_.clear();
+  }
+
+ private:
+  struct Tile { int inner = 0, outer = 0, side = 0; std::unique_ptr<ImTextureData> tex; };
+  std::vector<Tile> tiles_;
+  ImGuiContext* registered_in_ = nullptr;
+};
+
+inline RingTiles& ring_tiles() {
+  static RingTiles t;
+  return t;
+}
+
 }  // namespace ink_detail
+
+// A ring from `inner` to `outer` px around `c`: one textured quad, or a stroked circle without a mask.
+inline void ring(ImDrawList* dl, ImVec2 c, float inner, float outer, ImU32 col) {
+  int side = 0;
+  if (ImTextureData* t = ink_detail::ring_tiles().get(inner, outer, &side)) {
+    const float h = side * 0.5f;
+    dl->AddImage(t->GetTexRef(), ImVec2(c.x - h, c.y - h), ImVec2(c.x + h, c.y + h), ImVec2(0, 0), ImVec2(1, 1), col);
+    return;
+  }
+  if (inner <= 0.0f) dl->AddCircleFilled(c, outer, col, 0);
+  else dl->AddCircle(c, (inner + outer) * 0.5f, col, 48, outer - inner);
+}
+inline void disc(ImDrawList* dl, ImVec2 c, float r, ImU32 col) { ring(dl, c, 0.0f, r, col); }
 
 // Call once per frame before any ink is drawn.
 inline void ink_begin_frame(bool synchronous) {
@@ -365,7 +437,10 @@ inline void ink_begin_frame(bool synchronous) {
 }
 inline void ink_reset(bool context_teardown) {
   ink_detail::cache().reset(context_teardown);
-  if (context_teardown) ink_detail::halftone_tile().reset();
+  if (context_teardown) {
+    ink_detail::halftone_tile().reset();
+    ink_detail::ring_tiles().reset();
+  }
 }
 // Queues the ink for every glyph of `text` without drawing (e.g. GO! while READY is up).
 inline void ink_prewarm(ImFont* font, float px, const char* text, float radius) {

@@ -196,8 +196,10 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
   float art_r = half;
   if (tex && tex->Width > 0 && cov > 0.0f) art_r = std::min(half, cov * size / ((float)tex->Width / (float)k));
   const float disc = art_r + ring;
-  dl->AddCircleFilled(ImVec2(c.x + ring, c.y + ring), disc, tok::void_(tok::kHardShadow * alpha), 0);
-  dl->AddCircleFilled(c, disc, tok::void_(alpha), 0);
+  // On whole pixels: the discs are masks drawn 1:1 (crisp only when their texels meet the pixels).
+  c = ImVec2(std::round(c.x), std::round(c.y));
+  theme::disc(dl, ImVec2(c.x + std::round(ring), c.y + std::round(ring)), disc, tok::void_(tok::kHardShadow * alpha));
+  theme::disc(dl, c, disc, tok::void_(alpha));
   if (tex && tex->Width > 0) {
     // The square inscribing the disc's inner circle, with its UVs cut to match: a full rounding of
     // that square is the circle the art is clipped to.
@@ -206,8 +208,8 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
                         ImVec2(0.5f - f, 0.5f - f), ImVec2(0.5f + f, 0.5f + f),
                         IM_COL32(255, 255, 255, (int)(255.0f * alpha)), art_r, ImDrawFlags_RoundCornersAll);
   } else {
-    dl->AddCircleFilled(c, half, tok::paper(alpha), 32);
-    dl->AddCircleFilled(c, half - 7.0f * u * k_u, tok::ink600(alpha), 32);
+    theme::disc(dl, c, half, tok::paper(alpha));
+    theme::disc(dl, c, half - 7.0f * u * k_u, tok::ink600(alpha));
   }
 }
 
@@ -686,9 +688,10 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
       const ImVec2 c(g.pic_min.x + nx * g.W, g.pic_min.y + ny * g.H);
       const float r = ext->lens_r * g.H / 480.0f;
       const float band = 6.0f * u, edge = 3.0f * u;
-      // 3u void, 6u port colour, 3u void: the colour ring sits just outside the picture's rim.
-      dl->AddCircle(c, r + band * 0.5f, tok::void_(), 48, band + 2.0f * edge);
-      dl->AddCircle(c, r + band * 0.5f, pc, 48, band);
+      // 3u void, 6u port colour, 3u void: the colour ring sits just outside the picture's rim. One
+      // textured quad per band (review round 4, H28).
+      theme::ring(dl, c, r - edge, r + band + edge, tok::void_());
+      theme::ring(dl, c, r, r + band, pc);
       // The port chip docks on the ring, overlapping it by 4u, on the side away from the HUD
       // (round 2): above it for a lens on the bottom edge or low in the frame, where the chip would
       // otherwise reach into the HUD band (below y 800); under it everywhere else, which keeps it

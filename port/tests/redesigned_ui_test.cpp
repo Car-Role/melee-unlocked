@@ -1032,6 +1032,37 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     const int hud4_vtx = vertex_bounds(budget4, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
     std::printf("redesigned_ui_test: 4-player HUD vertices %d\n", hud4_vtx);
     expect(hud4_vtx > 0 && hud4_vtx < 3000, "4-player HUD stays under 3k vertices");
+    // The worst case of section 5 (round 4; review round 4, H28): four players, two lenses up and four
+    // delta chips, every vertex counted (the budget line counts the transparent edges too).
+    {
+      MuRedesignedUiSnapshot pre = budget4, worst = budget4;
+      for (int i = 0; i < 4; ++i) worst.hud_players[i].damage = (int16_t)(pre.hud_players[i].damage + 13 + i);
+      const int lens_ports[2] = {1, 3};
+      for (int k = 0; k < 2; ++k) {
+        const int p = lens_ports[k];
+        worst.hud_players[p].tag_visible = 0;
+        worst.hud_ext[p].lens_x = k ? 600.0f : 250.0f;
+        worst.hud_ext[p].lens_y = k ? 150.0f : 300.0f;
+        worst.hud_ext[p].lens_r = MU_RUI_LENS_RADIUS_480;
+        worst.hud_ext[p].lens_edge = k ? MU_RUI_EDGE_RIGHT : MU_RUI_EDGE_BOTTOM;
+      }
+      auto all_vertices = [&](const MuRedesignedUiSnapshot& s, float dt) {
+        io.DisplaySize = ImVec2(1920.0f, 1080.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        gx::redesigned_ui::draw_snapshot_for_test(s, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2(1920.0f, 1080.0f), 1.0f, dt);
+        ImGui::Render();
+        ImDrawData* dd = ImGui::GetDrawData();
+        ack_textures(dd);
+        return count_draw_vertices(dd);
+      };
+      reset_match_anim();
+      all_vertices(pre, 1.0f / 60.0f);
+      all_vertices(pre, 1.0f / 60.0f);
+      const int worst_vtx = all_vertices(worst, 0.2f);
+      std::printf("redesigned_ui_test: 4-player HUD, two lenses, four delta chips: %d vertices\n", worst_vtx);
+      expect(worst_vtx > 0 && worst_vtx <= 3000, "4-player HUD with two lenses and four delta chips stays within 3k vertices");
+    }
 
     // GO!: 1.7x on frame 0, 1x by frame 7, gone by frame 30; Motion Off draws it at rest at once.
     MuRedesignedUiSnapshot gos = make_v2_snap(MU_RUI_SCREEN_MATCH);
