@@ -83,6 +83,7 @@ void vulkan_forget_failed_starts() {}
 #include "lab_view.h"
 #include "pc_settings_shared.h"
 #include "texture_pack.h"
+#include "redesigned_ui.h"
 #include "imgui.h"
 #include "backends/imgui_impl_vulkan.h"
 #endif
@@ -557,6 +558,7 @@ class VulkanBackend final : public Backend {
     // The last save, on the saver thread, while the pipeline cache and the device still exist.
     cache_saver_.stop();
     log_pipeline_stats("session", cache_saver_.saved_bytes());
+    host::log("vulkan: pipelines built on the render thread inside a match: %llu", (unsigned long long)match_builds_);
 #ifdef _WIN32
     vblank_.stop();
     if (present_timer_) { CloseHandle(present_timer_); present_timer_ = nullptr; }
@@ -688,7 +690,6 @@ class VulkanBackend final : public Backend {
     cache_saver_.hold(frame_in_match(frame));   // timed cache saves wait for the next menu
     exact_frame_ = !frame_in_match(frame) &&
                    std::any_of(frame.copies.begin(), frame.copies.end(), [](const EfbCopy& c) { return !c.to_xfb; });
-    fresh_copies_.clear();
     const size_t original = frame.vertices.size();
     vertex_offsets_.assign(frame.draws.size(), kNoOverride);
     size_t extra = 0;
@@ -749,8 +750,6 @@ class VulkanBackend final : public Backend {
           if ((int64_t)(&command - frame.commands.data()) == frame.under_hand_command && screen) draw_under_hand(*screen);
           draw_video_slot_ = -1;
           draw(frame, dc, overrides ? overrides + command.index : nullptr, vertex_offsets_[command.index]);
-          last_draw_ortho_textured_ = dc.xf_regs[0x26] != 0 &&
-                                      std::any_of(std::begin(dc.textures), std::end(dc.textures), [](const TextureRef& t) { return t.used; });
           if (fullscreen && screen && fullscreen_slot == 1 && draw_video_slot_ == 1 && !background_drawn) {
             draw_video_background(fullscreen, fullscreen_slot, *screen);
             background_drawn = true;
@@ -1734,6 +1733,17 @@ class VulkanBackend final : public Backend {
     ++sequence_;
     swap_in_ready_replacements();
     if (async_pipelines_) integrate_pipelines();
+    // Hidden checks only (--capture-sim-frame, one still): the still frame waits for the worker to
+    // deliver what earlier frames asked for, so a still of a cold-cache session shows what its next
+    // frames show (the lens's picture rather than its stand-in). Players never take this path, and the
+    // render thread still builds nothing (review round 5, H29).
+    if (async_pipelines_ && opts_.capture_sim_frame && !opts_.capture_burst && !capture_frame_ &&
+        sequence_ >= opts_.capture_sim_frame && !opts_.capture_path.empty()) {
+      for (int i = 0; i < 5000 && !pending_pipelines_.empty(); ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        integrate_pipelines();
+      }
+    }
     VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     check(vkBeginCommandBuffer(f.upload, &begin), "begin upload");
@@ -1760,6 +1770,8 @@ class VulkanBackend final : public Backend {
       // With a shader preset the Coming soon stickers go into the picture, under the preset (as Direct3D).
       coming_soon_overlay::set_in_picture(shader_was_on_ && imgui_picture_pipeline_ != VK_NULL_HANDLE);
       arena_panel::set_under_hand(frame.under_hand_command >= 0 && !card_failed_, 640.0f * (float)scale_);   // drawn in the command loop
+      // Before the overlay is built: whether this frame's lens picture will be skipped (review round 5, H29).
+      gx::redesigned_ui::set_lens_picture_missing(frame_in_match(frame) && magnifier_pipeline_missing(frame));
       if (settings_frame(settings_state_, opts_)) {
         apply_fullscreen_mode();
         if (opts_.vsync != old_vsync) swapchain_dirty_ = true;
@@ -2093,26 +2105,63 @@ class VulkanBackend final : public Backend {
     return s;
   }
 
-  VkPipeline pipeline(const DrawCall& dc, DrawTopology topology, bool wire) {
+  PipelineKey draw_key(const DrawCall& dc, DrawTopology topology, bool wire, VSUid* vs_out = nullptr, PSUid* ps_out = nullptr) const {
     auto vs = make_vs_uid(dc); auto ps = make_ps_uid(dc);
     if (upscaling_) vs.motion_vectors = ps.motion_vectors = 1;   // the shaders also write motion and the HUD mask
+    if (vs_out) *vs_out = vs;
+    if (ps_out) *ps_out = ps;
     // Bits 19 and up: the EFB's sample count, so an MSAA change builds its own pipelines.
-    const PipelineKey key{vs.hash(), ps.hash(), pipeline_state(dc, topology, wire && wire_supported_) | (uint32_t(samples_) << 19) |
-                                                (upscaling_ ? kStateUpscaleOutputs : 0u)};
+    return PipelineKey{vs.hash(), ps.hash(), pipeline_state(dc, topology, wire && wire_supported_) | (uint32_t(samples_) << 19) |
+                                             (upscaling_ ? kStateUpscaleOutputs : 0u)};
+  }
+
+  // The magnifier's lens (review round 5, H29): the fighter drawn by the lens's own orthographic
+  // camera into the EFB, copied, and drawn back by the HUD in the same frame. Whether that last draw
+  // has no pipeline yet, so it will be skipped this frame: read before the overlay is built, which
+  // then fills the ring with its stand-in (DIRECTION.md 6.10) instead of framing the bare stage.
+  // Nothing waits for the pipeline: the worker builds it as for every other draw.
+  bool magnifier_pipeline_missing(const Frame& frame) {
+    if (!async_pipelines_) return false;
+    lens_copies_.clear();
+    bool last_ortho_textured = false;
+    for (const auto& command : frame.commands) {
+      if (command.kind == FrameCommand::Draw) {
+        const DrawCall& dc = frame.draws[command.index];
+        bool textured = false, reads_copy = false;
+        for (const TextureRef& t : dc.textures) {
+          if (!t.used) continue;
+          textured = true;
+          if (lens_copies_.count(t.addr & 0x3FFFFFFFu)) reads_copy = true;
+        }
+        if (reads_copy) {
+          const uint32_t primitive = dc.segment_count ? frame.segments[dc.first_segment + dc.segment_count - 1].primitive : dc.primitive;
+          const DrawTopology topology = (primitive == 0xA8 || primitive == 0xB0) ? DrawTopology::Lines
+                                      : (primitive >= 0x80 && primitive <= 0xA0) ? DrawTopology::Triangles : DrawTopology::Unsupported;
+          if (topology != DrawTopology::Unsupported && !pipelines_.count(draw_key(dc, topology, look_wire(lightweight_filter_, dc))))
+            return true;
+        }
+        last_ortho_textured = dc.xf_regs[0x26] != 0 && textured;
+      } else {
+        const EfbCopy& c = frame.copies[command.index];
+        if (!c.to_xfb && c.live_slot < 0 && last_ortho_textured) lens_copies_.insert(c.dest_addr & 0x3FFFFFFFu);
+      }
+    }
+    return false;
+  }
+
+  VkPipeline pipeline(const DrawCall& dc, DrawTopology topology, bool wire) {
+    VSUid vs; PSUid ps;
+    const PipelineKey key = draw_key(dc, topology, wire, &vs, &ps);
     if (auto i = pipelines_.find(key); i != pipelines_.end()) return i->second;
     const std::string vs_hlsl = generate_vertex_shader(vs), ps_hlsl = generate_pixel_shader(ps);
     // A pipeline not built yet goes to the worker and this draw is skipped until it is there (a frame
     // or two), as Dolphin's "skip drawing" does: compiling it here held the whole frame, a hitch at
     // every new scene, effect and stage piece in a first session. A frame that copies the picture
     // into a texture outside a match (a portrait, a stage screen) and a depth-texture draw still wait
-    // for theirs, since what they draw lasts in that texture for the whole scene.
-    // A draw of this frame's copy of a textured orthographic picture waits too (review round 4, H27):
-    // the magnifier's lens is the fighter drawn by its own orthographic camera into the EFB, copied,
-    // and drawn back by the HUD in the same frame; skipped, the lens was a hole over the stage for as
-    // long as the worker took (an empty lens on a cold shader cache). One pipeline, once; the recipes
-    // keep it after. Copies of untextured silhouettes (shadow maps) and of the perspective scene
-    // (reflections) are not marked, so the draws that read them still go to the worker.
-    if (async_pipelines_ && !exact_frame_ && !(dc.bp.ztex2() & 12) && !worker_failed_.count(key) && !samples_fresh_copy(dc)) {
+    // for theirs, since what they draw lasts in that texture for the whole scene. Inside a match
+    // nothing waits (review round 5, H29; decision 18): a depth-texture draw is redrawn every frame
+    // there like the rest, so it is skipped the frame or two its pipeline takes.
+    if (async_pipelines_ && !exact_frame_ && !((dc.bp.ztex2() & 12) && !in_match_) && !worker_failed_.count(key)) {
       if (pending_pipelines_.insert(key).second) {
         std::lock_guard<std::mutex> lock(jobs_mutex_);
         jobs_.push_back({key, vs_hlsl, ps_hlsl});
@@ -2120,12 +2169,12 @@ class VulkanBackend final : public Backend {
       }
       return VK_NULL_HANDLE;
     }
-    const bool copy_wait = async_pipelines_ && !exact_frame_ && samples_fresh_copy(dc);
-    const auto t0 = std::chrono::steady_clock::now();
+    // Counted (review round 5, H29: nothing is built on the render thread inside a match).
+    if (in_match_ && ++match_builds_ <= 8)
+      host::log("vulkan: a pipeline built on the render thread inside a match (%s)",
+                !async_pipelines_ ? "synchronous pipelines" : exact_frame_ ? "a copy outside a match" :
+                "the worker failed it");
     VkPipeline p = game_pipeline(key, cached_module(key.vs, vs_hlsl, true), cached_module(key.ps, ps_hlsl, false));
-    if (copy_wait && ++copy_waits_ <= 8)
-      host::log("vulkan: built a pipeline for a draw of this frame's EFB copy in %.1f ms (%d this session)",
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), copy_waits_);
     if (recipes_.size() < kMaxRecipes) remember_recipe({key.vs, key.ps, spirv_hash(vs_hlsl, true), spirv_hash(ps_hlsl, false), key.state, 0});
     return p;
   }
@@ -2204,15 +2253,8 @@ class VulkanBackend final : public Backend {
   std::thread worker_;
   std::unordered_set<PipelineKey, PipelineKeyHash> pending_pipelines_, worker_failed_;   // render thread only
   bool async_pipelines_ = false, exact_frame_ = false;
-  std::unordered_set<uint32_t> fresh_copies_;   // this frame's copies of a textured orthographic draw (guest address)
-  bool last_draw_ortho_textured_ = false;
-  int copy_waits_ = 0;
-  bool samples_fresh_copy(const DrawCall& dc) const {
-    if (fresh_copies_.empty()) return false;
-    for (const TextureRef& t : dc.textures)
-      if (t.used && fresh_copies_.count(t.addr & 0x3FFFFFFFu)) return true;
-    return false;
-  }
+  uint64_t match_builds_ = 0;                  // pipelines built on the render thread inside a match
+  std::unordered_set<uint32_t> lens_copies_;   // magnifier_pipeline_missing's scratch
 
   void start_pipeline_worker() {
     const char* sync = std::getenv("MELEE_VULKAN_SYNC_PIPELINES");
@@ -2598,7 +2640,6 @@ class VulkanBackend final : public Backend {
       e = make_image(w, h, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     }
     e.used = sequence_;
-    if (last_draw_ortho_textured_) fresh_copies_.insert(c.dest_addr & 0x3FFFFFFFu);
     Frame_& f = frames_[slot_];
     end_efb();
     Image& source = c.is_depth ? efb_depth_ : efb_color_;

@@ -260,6 +260,15 @@ def budget_report(set_dir):
     restarts = []          # glyphs rasterised by each prewarm restart after the boot one
     ink_max = 0.0
     vtx_by_lenses = {}
+    standin = []           # match frames with the lens stand-in up (lsi=1)
+    # Vulkan: pipelines built on the render thread inside a match, from each run's log (review round 5, H29).
+    match_builds, build_lines = [], 0
+    for log in sorted(set_dir.glob("_work/*/*/game.log")):
+        m = re.search(r"pipelines built on the render thread inside a match: (\d+)", log.read_text(errors="replace"))
+        if m:
+            build_lines += 1
+            if int(m.group(1)):
+                match_builds.append(("%s/%s" % (log.parent.parent.name, log.parent.name), int(m.group(1))))
     for name, lines in runs:
         rep["frames"] += len(lines)
         # The prewarm's glyph count restarts at 0 with every re-key; a run's first segment is the boot.
@@ -280,6 +289,8 @@ def budget_report(set_dir):
                 first_match = True
                 continue
             rep["match_frames"] += 1
+            if ln.get("lsi") == 1:
+                standin.append((name, i))
             if first_match:
                 first_match = False
                 if "pw" in ln:
@@ -337,6 +348,8 @@ def budget_report(set_dir):
         "prewarm_restart_glyphs_max": restarts[0][0] if restarts else 0,
         "prewarm_restarts_over_100": [r for r in restarts if r[0] > 100],
         "hud_vtx_max_by_lenses": {str(k): v for k, v in sorted(vtx_by_lenses.items())},
+        "lens_standin_frames": len(standin), "lens_standin_examples": standin[:10],
+        "vk_match_builds_runs_reported": build_lines, "vk_match_builds": match_builds,
     })
     (set_dir / "budget.json").write_text(json.dumps(rep, indent=1))
     (set_dir / "budget.md").write_text(budget_markdown(rep), encoding="utf-8")
@@ -371,6 +384,11 @@ def budget_markdown(r):
                             sum(1 for f in r["banner_first_frames"] if f["band"]))),
           "| HUD-only vertices, highest, by lenses up | %s |" % (
               ", ".join("%s: %d" % (k, v) for k, v in r["hud_vtx_max_by_lenses"].items()) or "no HUD frames"),
+          "| match frames with the lens stand-in (`lsi=1`) | %d |" % r["lens_standin_frames"],
+          "| Vulkan: pipelines built on the render thread inside a match | %s |" % (
+              "not on Vulkan" if not r["vk_match_builds_runs_reported"] else
+              "0 in all %d runs" % r["vk_match_builds_runs_reported"] if not r["vk_match_builds"] else
+              "FAIL: %s" % ", ".join("%s %d" % b for b in r["vk_match_builds"][:8])),
           "", "## Events: first three frames across runs (median / max ms)", "",
           "| event | runs | frame 0 | frame 1 | frame 2 |", "|---|---|---|---|---|"]
     for e in r["events"]:

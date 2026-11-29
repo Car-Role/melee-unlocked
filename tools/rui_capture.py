@@ -853,6 +853,8 @@ class Runner:
             shutil.rmtree(d)
         (d / "user").mkdir(parents=True)
         extra_settings = ["%s %s" % (k[len("RUI_SETTING_"):], v) for k, v in env_extra.items() if k.startswith("RUI_SETTING_")]
+        if self.args.msaa:
+            extra_settings.append("msaa %d" % self.args.msaa)
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
         env = os.environ.copy()
@@ -878,7 +880,18 @@ class Runner:
             # Vulkan keeps a start marker in its shader cache folder (two unfinished starts and the game
             # falls back to Direct3D 12). Parallel runs sharing the default ./shadercache read each
             # other's markers, so each run gets its own.
-            cmd += ["--shader-cache", str(d / "shadercache")]
+            # --shader-cache DIR (with --jobs 1): every run builds into one cache, as a packaging warm
+            # run does (tools/vk_warm_cache.py). --vk-seed DIR: each run starts from a release's shipped
+            # Vulkan cache (its SPIR-V and recipes), as a player's first session does.
+            cache = Path(self.args.shader_cache).resolve() if self.args.shader_cache else d / "shadercache"
+            if self.args.vk_seed and not self.args.shader_cache:
+                seed, vk = Path(self.args.vk_seed), cache / "vulkan-v1"
+                vk.mkdir(parents=True, exist_ok=True)
+                for spv in seed.glob("*.spv"):
+                    shutil.copy2(spv, vk / spv.name)
+                shipped = seed / "vk_recipes.shipped.bin"
+                shutil.copy2(shipped if shipped.is_file() else seed / "vk_recipes.bin", vk / "vk_recipes.shipped.bin")
+            cmd += ["--shader-cache", str(cache)]
         if capture:
             cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
             if capture[1] > 1:
@@ -1055,6 +1068,9 @@ def main():
                          "'slippi' (the Slippi 16:9 code, --widescreen)")
     ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
+    ap.add_argument("--msaa", type=int, choices=[1, 2, 4, 8], help="multisampling of the captured runs (default: the settings' own)")
+    ap.add_argument("--shader-cache", help="Vulkan: one shader cache folder for every run (use with --jobs 1)")
+    ap.add_argument("--vk-seed", help="Vulkan: seed each run's cache from this folder (*.spv and vk_recipes[.shipped].bin)")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--iso", type=Path)
     ap.add_argument("--jobs", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))
