@@ -12,6 +12,8 @@ Contents: 1 Point of view · 2 Principles · 3 Tokens · 4 Motion · 5 Effects a
 
 **Live-3d L-A review** (2026-11-28). Phase L-A (one live fighter in door 1) is built and reviewed: `reviews/live3d-LA.md`, 76 of 100, the proof holds. Changed here, each marked "live-3d L-A review": 3.8, 5, 6.5, 7, 8 and 10 (decisions 14 to 16).
 
+**Live-3d L-B0 review** (2026-11-28). The fix-ups before four doors (L-B step 0) are built and reviewed: `reviews/live3d-LB0.md`, 89 of 100; five small items remain. Changed here, each marked "live-3d L-B0 review": 5, 7, 8 and 10 (question 17).
+
 ---
 
 ## 1. Point of view
@@ -325,6 +327,12 @@ Live-3d L-A review:
 - **What L-A measured.** One fighter: 0.005 ms a frame of animation, 0.27 ms on the frame it loads, under 0.02 ms to record its resolve; the overlay's own time and vertices did not move. All inside the lines above.
 - **What it did not.** The drawing of the model, on either thread, and the GPU. The reviewer's wall-clock runs put the drawing at about 0.5 ms a frame for one fighter, at any resolution, moving or still. The simulation and render lines above are therefore suspended: the budget line must time the draw on both threads and on the GPU, and until it does the ceiling is 2.0 ms of CPU a frame for four fighters that are playing (`live-3d.md` section 6).
 - **A still fighter is drawn once.** Choosing, Motion Reduced and Motion Off hold one picture; it is not drawn again until it changes. Only a playing idle animation has a steady cost.
+
+Live-3d L-B0 review:
+
+- **What a fighter costs.** By the clock, one playing fighter adds 0.50 ms of CPU to a select frame and four add about 1.5 ms; the GPU adds 0.02 ms at 1080p and 0.04 ms at 4K; a still fighter adds nothing. The budget line as built explains 0.32 of the 0.50 ms and must explain all of it.
+- **The allowance.** One playing fighter: 0.6 ms of CPU a frame over the same screen without him, all threads. Four: 2.0 ms. GPU for four: 0.6 ms at 1080p, 1.5 ms at 4K, MSAA included. The per-thread figures of round 1 (0.08 ms and 0.075 ms a fighter) are retired: the fighter is drawn by the engine's own path, as in a match, and that is what it costs. No cheaper path is asked for; if four real doors miss the allowance, the idle animation is drawn on every second frame first (`live-3d.md` section 6).
+- **The first time a fighter is drawn** the render thread decodes his textures in that frame (8 ms for Fox, once). A lock-in may have that frame. A hover may not.
 
 ---
 
@@ -660,7 +668,7 @@ Character select:
 - `css_door_rect[4][4]` and, per door, the kind toggle, name tag, slider and team zones in the same space.
 - `css_ports[i].hover_icon` (0xFF when none), `is_local`, `connected`.
 - Rules as fields: item switch on or off, and a short free-text slot for build tags such as the UCF version.
-- Live-3d round 1 (snapshot version 5), per port: `live_state` (0 none, 1 loading, 2 ready, 3 failed), `live_kind`, `live_costume`, `live_seq` (rises on every change), `live_anim` (0 holding the first frame, 1 playing). The overlay draws the fighter only when the texture the host holds carries the same kind, costume and sequence as the door. (Live-3d L-A review: L-A compares kind and costume only; the sequence is added in L-B's step 0, where it becomes the only proof that a still picture is current.) A new flag bit, `MU_RUI_FLAG_LIVE3D`, is the only thing the game reads; it is zero in Friends rooms and console sessions.
+- Live-3d round 1 (snapshot version 5), per port: `live_state` (0 none, 1 loading, 2 ready, 3 failed), `live_kind`, `live_costume`, `live_seq` (rises on every change), `live_anim` (0 holding the first frame, 1 playing). The overlay draws the fighter only when the texture the host holds carries the same kind, costume and sequence as the door. (Live-3d L-A review: L-A compares kind and costume only; the sequence is added in L-B's step 0, where it becomes the only proof that a still picture is current.) A new flag bit, `MU_RUI_FLAG_LIVE3D`, is the only thing the game reads; it is zero in Friends rooms and console sessions. (Live-3d L-B0 review: snapshot version 6 appends `live3d_draw_us` for the budget line. The game now also reads a still flag and one redraw bit per door, set by the host while it holds no current picture of a still fighter; `live-3d.md` 5.5. The read is a single atomic load and never waits.)
 
 Stage select: `sss_picker_port`; `sss_pick_seconds_left` (or -1). Stage pictures need nothing from the snapshot: the overlay finds them by `sss_hovered_stkind` and `sss_frozen_stadium`, which exist.
 
@@ -697,7 +705,7 @@ Live-3d round 1 takes the live fighter out of P5 and gives it, and the stage pic
 | Phase | Scope | Kind | Cost |
 |---|---|---|---|
 | **L-A Proof** | One fighter in door 1, locked, D3D12, offline VS select. Measures the heap, the budgets and the digest before anything else is built. **Done, reviewed 2026-11-28: 76 (`reviews/live3d-LA.md`).** | Game shim, engine, overlay | About 1 week |
-| **L-B Doors** | Live-3d L-A review: starts with a step 0 of about three days (review items L1 to L6 and X1). Then four doors, choosing and locked, costumes, teams, CPU, 4:3, all 26 fighters by allow-list, D3D11 and Vulkan, the setting. The engine work can run on today's door; the look needs P2's doors. | Game shim, engine, overlay | 2 to 3 weeks |
+| **L-B Doors** | Live-3d L-A review: starts with a step 0 of about three days (review items L1 to L6 and X1). Live-3d L-B0 review: step 0 is built and scores 89; items M1 to M5 of `reviews/live3d-LB0.md` close it. Then four doors, choosing and locked, costumes, teams, CPU, 4:3, all 26 fighters by allow-list, D3D11 and Vulkan, the setting. The engine work can run on today's door; the look needs P2's doors. | Game shim, engine, overlay | 2 to 3 weeks |
 | **L-C Online and after** | The Slippi-protocol online select proven by test; VS splash; results winner. Needs P4's blocks for the last two. | Game shim, overlay | 1 to 2 weeks |
 | **L-D Stage pictures** | The hidden producer, its cache and scheduler; stage select recomposed (6.7), cards, loading band. Independent of L-A to L-C. | Host, overlay | 2 to 3 weeks |
 | **L-E Optional** | Two-plane stage pictures; a live stage feed from the producer. | Host | Small; large |
@@ -803,3 +811,9 @@ The evidence for each is in `reviews/live3d-LA.md`.
 14. **ACCEPTED 2026-11-28 by Carl (as recommended). Console sessions show the vanilla select.** The Redesigned character select and stage select change the game's own cursor logic and hit boxes, from each player's own setting. In a Friends console session the menus are lockstep, so two players with different settings cannot hold a session. Recommendation: both screens are switched off for everyone inside a console session (players see the vanilla select there), until a setting synced between the seats exists. Confirm, or ask for the synced setting to be priced.
 15. **ACCEPTED 2026-11-28 by Carl (as recommended). The live fighter's look waits for the Main Stage doors.** The select on screen is still the retired draft. Recommendation: the engine work of L-B goes ahead now; lighting, the rim colour per door and placement are done on P2's doors. Confirm, or ask for the look to be tuned on the draft first.
 16. **ACCEPTED 2026-11-28 by Carl (as recommended). Brighter than L-A.** The live fighter is lit at about half the brightness of the portrait, with the rim light washing over light clothing. The direction is to light it so its own colours stay true (6.5). Say so if the darker look was what you wanted.
+
+### Open since the live-3d L-B0 review
+
+The evidence is in `reviews/live3d-LB0.md`.
+
+17. **A real two-copy Friends test of the select fix.** Decision 14's fix is in: inside a Friends console session both players get the vanilla select. Nothing on the development machine can run such a session between two copies of the game without hands, so it is checked for now by comparing two hidden runs, one with the Redesigned select on and one with it off, which must end with identical memory. A true two-copy test needs a small test rig, two to three days. Recommendation: build it before the Redesigned select reaches players, not now; until then a wrong fix would show as a Friends join being refused, not as a broken match. Confirm, or ask for the rig now.
