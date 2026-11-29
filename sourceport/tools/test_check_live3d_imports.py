@@ -24,6 +24,10 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(extra, ["Player_GetPlayerSlotType"])
         self.assertEqual(unused, [])
 
+    def test_one_leading_underscore_at_most(self):
+        extra, _ = c.check({"_GXCopyTex", "__assert"}, {"GXCopyTex", "assert"})
+        self.assertEqual(extra, ["__assert"])
+
     def test_unused_is_only_reported(self):
         extra, unused = c.check({"HSD_JObjAnimAll"}, {"HSD_JObjAnimAll", "GXCopyTex"})
         self.assertEqual(extra, [])

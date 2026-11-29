@@ -52,15 +52,13 @@ typedef s32 int32_t;
 
 const char* mu_test_getenv(const char* name);
 void* mu_os_heap_descriptor(int heap, unsigned int* size);
-int mu_console_active(void);
 int mu_lobby_css(void);
 int mu_slippi_css_online(void);
 int mu_online_active(void);
 int mu_online_resim_active(void);
 int mu_replay_on(void);
 unsigned int mu_rui_flags(void);
-int mu_rui_css_active(void);
-int mu_rui_session_vanilla(void);   /* shim/mu_redesigned_ui.c: console session, join, resimulation */
+int mu_rui_css_active(void);   /* shim/mu_redesigned_ui.c: 0 in a console session, a join or a resimulation */
 /* shim/mu_live3d_abi.c: the disc, read straight into the caller's buffer (no DVD queue, no event). */
 int mu_live3d_abi_file(const char* path, unsigned int* start, unsigned int* length);
 int mu_live3d_abi_read(unsigned int start, unsigned int length, void* dst);
@@ -190,11 +188,11 @@ static struct {
     int framing_set;
     float framing[3];      /* MELEE_TEST_LIVE3D_FRAME=look_y,distance,yaw_degrees (tests: tuning) */
     int heaphash_on;       /* MELEE_TEST_LIVE3D_HEAPHASH=1 (-1: not read yet) */
-    unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0: off) */
     int draw_repeat;       /* MELEE_TEST_LIVE3D_DRAW_REPEAT=n: draw each model n times (cost of n fighters) */
     int on;                /* allowed this visit (flags and session, decided at entry) */
     int stopped;           /* a session started mid-visit: nothing more is loaded, freed or drawn */
     unsigned int frames;
+    unsigned int sss_frames;   /* stage-select frames since the select's entry (tests: the heap line) */
     u32 module_bytes;
     u32 frame_us;          /* this frame's module time (budget line) */
     u32 draw_us;           /* the camera callback's time this frame: the draws and their decode (budget) */
@@ -252,29 +250,25 @@ static void l3_read_env(void)
         }
         l3.framing_set = n == 3;
     }
-    v = mu_test_getenv("MELEE_TEST_LIVE3D_SESSION_AT");
-    l3.test_session_at = 0;
-    if (v != NULL) {
-        for (; *v >= '0' && *v <= '9'; ++v) l3.test_session_at = l3.test_session_at * 10u + (unsigned) (*v - '0');
-    }
     v = mu_test_getenv("MELEE_TEST_LIVE3D_DRAW_REPEAT");
     l3.draw_repeat = v != NULL && v[0] >= '1' && v[0] <= '4' ? v[0] - '0' : 1;
 }
 
-/* Tests (MELEE_TEST_LIVE3D_SESSION_AT=N): from the select's frame N the select acts as if a console
- * session had begun (shim/mu_redesigned_ui.c mu_rui_session_vanilla). */
-int mu_live3d_test_session(void)
+/* The select's frames this visit: the test switch MELEE_TEST_LIVE3D_SESSION_AT=N, which lives with the
+ * session rule (shim/mu_redesigned_ui.c mu_rui_session_vanilla), counts from here. */
+unsigned int mu_live3d_select_frames(void)
 {
-    return l3.test_session_at != 0 && l3.frames >= l3.test_session_at;
+    return l3.frames;
 }
 
 /* The session rules (live-3d.md 5.8): offline VS select only. Console sessions (menus in lockstep,
- * a join pending or locked), Friends rooms, the Slippi online select, resimulation and replays: never. */
+ * a join pending or locked), Friends rooms, the Slippi online select, resimulation and replays: never.
+ * The console session, the join and the resimulation are mu_rui_session_vanilla's, which
+ * mu_rui_css_active applies (l3_flags_ok): asked once (review P11). */
 static int l3_session_ok(void)
 {
-    return gm_GetCurrentGameMode() == GM_VS && !mu_console_active() && !mu_rui_session_vanilla() &&
-           !mu_lobby_css() && !mu_slippi_css_online() && !mu_online_active() && !mu_online_resim_active() &&
-           !mu_replay_on();
+    return gm_GetCurrentGameMode() == GM_VS && !mu_lobby_css() && !mu_slippi_css_online() && !mu_online_active() &&
+           !mu_online_resim_active() && !mu_replay_on();
 }
 
 static int l3_flags_ok(void)
@@ -295,7 +289,7 @@ static int l3_may_run(const char* where)
     if (l3_session_ok() && l3_flags_ok()) return 1;
     l3.stopped = 1;
     for (i = 0; i < L3_SLOTS; i++) l3.slot[i].state = MU_RUI_LIVE_NONE;
-    l3_log("stopped in %s (session or setting) at select frame %u", where, l3.frames);
+    l3_log("stopped in %s (session, setting, or the host gave the view up) at select frame %u", where, l3.frames);
     return 0;
 }
 
@@ -640,6 +634,7 @@ void mu_live3d_css_enter(void)
     l3.lights = NULL;
     l3.module_bytes = 0;
     l3.frames = 0;
+    l3.sss_frames = 0;
     l3.stopped = 0;
     for (i = 0; i < L3_SLOTS; i++) {
         L3Slot* s = &l3.slot[i];
@@ -809,16 +804,29 @@ void mu_live3d_css_render(void)
             }
         }
         HSD_CObjEndCurrent();
+        s->drawn = 1;   /* only a model actually drawn counts as drawn (review P9) */
+        l3.draws = (u32) l3.draw_repeat;
     }
     l3_copy(0, 0, l3.fail == L3_FAIL_MISMATCH ? (s->kind ^ 1) : s->kind, s->costume, s->seq);
     l3_seed_check(seed, "the select's camera");
-    s->drawn = 1;
-    l3.draws = (u32) l3.draw_repeat;
     mu_wg_flush();
     l3.draw_us = (u32) (mu_live3d_abi_ticks_us() - t0);
 }
 
-/* The snapshot's live fields (MuRedesignedUiSnapshot.css_live, version 5), from mu_rui_publish_frame. */
+/* Tests (MELEE_TEST_LIVE3D_LOG=2 or 3): heap 0's line on every stage-select frame too (from
+ * mu_rui_note_sss), so the seat pair compares heap 0 through the stage select (review M1). Reads only. */
+void mu_live3d_sss_frame(void)
+{
+    unsigned int f = 0, big = 0, total = 0;
+    l3_read_env();
+    if (l3.log_on < 2) return;
+    ++l3.sss_frames;
+    mu_live3d_heap0(&f, &big, &total);
+    OSReport("live3d: sss heap0 frame=%u free=%u largest=%u size=%u hash=%016llX\n", l3.sss_frames, f, big, total,
+             l3.log_on == 3 ? l3_heap0_hash() : 0ull);
+}
+
+/* The snapshot's live fields (MuRuiCssLive, version 5), from mu_rui_publish_frame. */
 void mu_live3d_publish(MuRuiCssLive live[4], uint32_t* sim_us, uint32_t* draw_us)
 {
     int i;

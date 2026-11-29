@@ -645,6 +645,11 @@ mu_boundary_fixture(stage_item_link "${D}/src/melee/it/kinds/itwhitebea.c" mu_wh
 mu_boundary_fixture(envelope_ready "${D}/src/sysdolphin/baselib/pobj.c" PObjNativeEnvelopeReady)
 mu_boundary_fixture(fod_scenery "${D}/src/melee/gr/grizumi.c"
   mu_fod_joint_uses_image mu_fod_scenery_plan mu_fod_draw_scenery mu_fod_render_reflection_scene)
+# The select screens in a console session (docs/redesigned-ui/live-3d.md 5.10; review M1): the shipping
+# session rule, both screens' switches and the hit-box sync, with each session condition true in turn.
+mu_boundary_fixture(rui_session "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_redesigned_ui.c"
+  rui_test_session mu_rui_session_vanilla mu_rui_css_active mu_rui_sss_active rui_bounds_log mu_rui_sync_css_bounds)
+target_include_directories(mu_rui_session_test PRIVATE "${REPO}/port/runtime/abi")
 
 add_test(NAME native_collision_geometry
   COMMAND "${Python3_EXECUTABLE}" "${REPO}/tools/check_collision_geometry.py" "${D}/src/melee/lb/lbcollision.c")

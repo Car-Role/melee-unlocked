@@ -104,6 +104,8 @@ typedef struct MuRuiState {
     int css_bounds_saved;
     int css_bounds_applied;
     int bounds_log;   /* MELEE_TEST_RUI_BOUNDS_LOG=1 (tests; -1 not read yet) */
+    int test_session;   /* MELEE_TEST_RUI_SESSION=1: a session from the process's first frame (-1 not read yet) */
+    unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0 off) */
     MuRuiSavedBounds css_vanilla_bounds[MU_RUI_CSS_SLOTS];
     /* SSS */
     uint32_t sss_frame;
@@ -131,7 +133,7 @@ typedef struct MuRuiState {
     uint8_t pause_cursor;
 } MuRuiState;
 
-static MuRuiState g_rui = { .bounds_log = -1 };
+static MuRuiState g_rui = { .bounds_log = -1, .test_session = -1 };
 
 MU_EXCLUSIONS(redesigned_ui, { &g_rui, sizeof(g_rui) })
 
@@ -239,16 +241,33 @@ int mu_rui_menus_active(void)
  * mu_rui_sss_active(), which is simulation, while the flags are each seat's own display setting. So in
  * a console session, with a join pending or locked (a join boot included), and during a rollback
  * resimulation, both seats run the vanilla screens, whole: both functions return 0.
- * MELEE_TEST_LIVE3D_SESSION_AT=N (tests) makes the select act as if a session began on its frame N
- * (shim/mu_live3d.c counts the frames). */
+ *
+ * Tests (live-3d.md 7, test switches): MELEE_TEST_RUI_SESSION=1 makes this true from the first frame of
+ * the process, as a real session is on before the select's scene is entered (review M1: the seat
+ * pair); MELEE_TEST_LIVE3D_SESSION_AT=N from the select's frame N, for a session that begins mid-visit
+ * (shim/mu_live3d.c counts the frames and only reads this). */
 int mu_console_active(void);
 int mu_css_origin_host(int operation);
-int mu_live3d_test_session(void);   /* shim/mu_live3d.c */
+const char* mu_test_getenv(const char* name);
+unsigned int mu_live3d_select_frames(void);   /* shim/mu_live3d.c */
+void mu_live3d_sss_frame(void);
+
+static int rui_test_session(void)
+{
+    if (g_rui.test_session < 0) {
+        const char* v = mu_test_getenv("MELEE_TEST_RUI_SESSION");
+        g_rui.test_session = v != NULL && v[0] == '1';
+        v = mu_test_getenv("MELEE_TEST_LIVE3D_SESSION_AT");
+        g_rui.test_session_at = 0;
+        for (; v != NULL && *v >= '0' && *v <= '9'; ++v) g_rui.test_session_at = g_rui.test_session_at * 10u + (unsigned) (*v - '0');
+    }
+    return g_rui.test_session || (g_rui.test_session_at != 0 && mu_live3d_select_frames() >= g_rui.test_session_at);
+}
 
 int mu_rui_session_vanilla(void)
 {
     return mu_console_active() || mu_css_join_locked() || mu_css_origin_host(32) || mu_online_resim_active() ||
-           mu_live3d_test_session();
+           rui_test_session();
 }
 
 int mu_rui_css_active(void)
@@ -532,8 +551,6 @@ float mu_rui_css_nameplate_hand_y(void)
     return mu_rui_css_ny_to_world(mid_ny) - MU_RUI_CSS_HAND_TO_TIP_Y;
 }
 
-const char* mu_test_getenv(const char* name);
-
 /* Tests (MELEE_TEST_RUI_BOUNDS_LOG=1): one line whenever the select's hit boxes change, with a hash of
  * all 26, so a run can show they are the vanilla table while a session is active (review X1). */
 static void rui_bounds_log(const char* what, const CSSIcon* icons)
@@ -623,6 +640,7 @@ void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, 
     g_rui.sss_struck_mask = (uint32_t) struck_mask;
     g_rui.sss_cursor_x = cursor_x;
     g_rui.sss_cursor_y = cursor_y;
+    mu_live3d_sss_frame();   /* tests: heap 0's line (MELEE_TEST_LIVE3D_LOG=2 or 3) */
 }
 
 /* Maps Melee's SSS cursor coordinates (-27..+27, -19..+19) directly onto the Redesigned SSS

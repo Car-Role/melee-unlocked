@@ -40,7 +40,9 @@ def undefined_symbols(nm, obj):
 
 def check(undefined, allowed):
     """Returns (extra, unused): symbols outside the list, and listed symbols the object does not use."""
-    extra = sorted(name for name in undefined if name not in allowed and name.lstrip("_") not in allowed)
+    # One leading underscore at most (a toolchain's prefix): "__assert" is not "assert" (review P10).
+    extra = sorted(name for name in undefined if name not in allowed and
+                   not (name.startswith("_") and name[1:] in allowed))
     unused = sorted(name for name in allowed if name not in undefined and "_" + name not in undefined)
     return extra, unused
 

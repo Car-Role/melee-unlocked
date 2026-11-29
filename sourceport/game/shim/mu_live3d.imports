@@ -69,14 +69,12 @@ OSReport
 mu_os_heap_descriptor
 
 # The shim: session rules, flags, the disc and clock (mu_live3d_abi.c), tests
-mu_console_active
 mu_lobby_css
 mu_online_active
 mu_online_resim_active
 mu_replay_on
 mu_rui_css_active
 mu_rui_flags
-mu_rui_session_vanilla
 mu_slippi_css_online
 mu_test_getenv
 mu_live3d_abi_aram
