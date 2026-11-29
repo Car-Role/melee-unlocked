@@ -147,14 +147,16 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
       s.match_banner_frame = (uint8_t)(it == 0 ? 60 : 0);
       more = it == 0;
       break;
-    case 2:   // the 1v1 HUD, a hit (delta chip) and the digits 1 to 9
+    case 2:   // the 1v1 HUD, a hit (delta chip), the digits 1 to 9 and P2 down to its last stock
       two(it ? 147 : 123, 58 + 31 * it);
+      s.hud_players[1].stocks = (uint8_t)(it ? 1 : 2);
       s.timer_seconds = 754;
       s.timer_centiseconds = 69;
       more = it == 0;
       break;
     case 3:   // four players, free for all, a hit, digits and the 3-digit damage
       four(it ? 999 : 980, 456, 7, 38 + 24 * it, false);
+      s.hud_players[2].stocks = (uint8_t)(it ? 1 : 2);   // LAST STOCK at the column scale
       s.timer_seconds = 478;
       s.timer_centiseconds = 21;
       more = it == 0;
@@ -258,6 +260,11 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
 }
 
 inline void reset(State& S, const Key& k) {
+  // What the prewarm rasterised stays held across a re-key (DIRECTION.md 3.2, round 4; review round 4,
+  // F17): the probe records only glyphs the atlas lacks, so a cleared keep list would hold nothing
+  // after a lock-in and the atlas would drop the bakes. Only new fonts or a new picture size (every
+  // bake changes size) let go of them.
+  const bool same_bakes = S.keyed && S.key.fonts == k.fonts && S.key.w == k.w && S.key.h == k.h;
   S.key = k;
   S.keyed = true;
   S.pass = S.step = 0;
@@ -268,8 +275,10 @@ inline void reset(State& S, const Key& k) {
   S.head = 0;
   S.seen.clear();
   S.alphabet.clear();
-  S.keep.clear();
-  S.keep_keys.clear();
+  if (!same_bakes) {
+    S.keep.clear();
+    S.keep_keys.clear();
+  }
   match::reset(S.scratch);
   S.stats = Stats{};
 }
@@ -317,7 +326,10 @@ inline void probe_state(State& S, int idx, const theme::Fonts& fonts, assets::Di
   WarmProbe probe;
   theme::warm_probe() = &probe;
   const std::string names[4];
-  for (int it = 0; it < 2; ++it) {
+  // The state's last snapshot is drawn twice (review round 4, F16): anything with an entrance that
+  // draws nothing on its first frame (a band wipe, a chip growing in) lays out its text on the second.
+  bool settled = false;
+  for (int it = 0;;) {
     MuRedesignedUiSnapshot s;
     const bool more = make_state(idx, it, live, S, s);
     s.frame_counter = ++S.frame;
@@ -325,7 +337,9 @@ inline void probe_state(State& S, int idx, const theme::Fonts& fonts, assets::Di
     S.dl->PushClipRectFullScreen();
     S.dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
     match::draw_match_screen(S.dl.get(), fonts, bank, S.scratch, s, names, pic_min, pic_max, 1.0f / 60.0f, pres, lift, ws);
-    if (!more) break;
+    if (more) ++it;
+    else if (settled) break;
+    else settled = true;
   }
   theme::warm_probe() = nullptr;
   S.dl->_ResetForNewFrame();
