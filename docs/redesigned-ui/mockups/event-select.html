@@ -11,6 +11,12 @@
   /* Mockup round 3 (DIRECTION 6.22). Event match select: a windowed list of 51 (eight rows of 84u, a scroll rail),
      the event as a hero block, and one ruler that shows all 51 at once. #locked = a locked event under the plate. */
   body:not(.s-locked) .only-lk { display: none !important; } body.s-locked .only-op { display: none !important; }
+  body.s-archives .only-op, body.s-archives .only-lk, body.s-archives .only-ev { display: none !important; } body:not(.s-archives) .only-ar { display: none !important; }
+  .still { position: relative; margin-top: 16px; width: 640px; height: 360px; background: var(--ink-700); overflow: hidden; box-shadow: 10px 10px 0 rgba(5,6,15,0.55); }
+  .still img { position: absolute; left: -330px; top: -120px; width: 1300px; } .still .ph-tag { left: 14px; bottom: 12px; }
+  .still .pl { position: absolute; left: 24px; top: 24px; display: flex; align-items: center; gap: 10px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); background: var(--ink-900); padding: 8px 12px; }
+  .hero .t2 { margin-top: 22px; font: 800 84px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .hero .m-facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 640px; }
   .evs { display: flex; align-items: center; gap: 12px; font: 500 16px/20px 'JetBrains Mono'; letter-spacing: 0.04em; color: var(--mist); }
   .evs.no { color: var(--haze); }
   .m-row.sel .evs { color: var(--signal-ink); font-weight: 700; } .m-row.sel .evs .dia { --dc: var(--signal-ink); }
@@ -45,17 +51,22 @@
   .rul .cap { margin-top: 12px; display: flex; justify-content: space-between; color: var(--haze); } .rul .cap b { color: var(--paper); font-weight: 500; }
   .rul .lgd { display: flex; gap: 18px; } .rul .lgd span { display: flex; align-items: center; gap: 8px; }
   .rul .lgd i { display: block; width: 8px; height: 12px; transform: skewX(var(--slant)); }
+  /* 4:3 */
+  body.s-r43 .hero { left: 820px; width: 556px; } body.s-r43 .hero .t { font-size: 76px; } body.s-r43 .hero .desc { width: 540px; }
+  body.s-r43 .hero .m-facts { grid-template-columns: 1fr 1fr; gap: 16px 24px; } body.s-r43 .win { margin-top: 20px; }
+  body.s-r43 .rec { left: 820px; top: 720px; width: 556px; height: 112px; padding: 0 24px; gap: 20px; } body.s-r43 .rec .v { font-size: 64px; } body.s-r43 .rec .r { display: none; }
+  body.s-r43 .rul { left: 820px; width: 556px; } body.s-r43 .rul .tks { gap: 4px; } body.s-r43 .rul .lgd { display: none; }
 </style>
 </head>
 <body>
 <div class="stage">
   <div class="m-bg calm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
-  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>EVENT MATCH</div>
+  <div class="crumb mono only-ev"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>EVENT MATCH</div><div class="crumb mono only-ar"><b>MELEE UNLOCKED</b><i></i>DATA<i></i>ARCHIVES</div>
   <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
 
-  <div class="m-eyebrow label-l"><i></i>Event Match</div>
-  <div class="m-rail" style="top:240px;height:672px"><i class="only-op" style="top:105px;height:105px"></i><i class="only-lk" style="top:171px;height:105px"></i></div>
+  <div class="m-eyebrow label-l only-ev"><i></i>Event Match</div><div class="m-eyebrow label-l only-ar"><i></i>Archives</div>
+  <div class="m-rail only-ev" style="top:240px;height:672px"><i class="only-op" style="top:105px;height:105px"></i><i class="only-lk" style="top:171px;height:105px"></i></div>
 
   <div class="m-list r84 only-op">
     <div class="m-plate" style="--at:3"></div>
@@ -119,7 +130,22 @@
     <span class="k mono r"><b>EVENTS 11 TO 15</b><span>2 OF 5 CLEARED</span></span>
   </div>
 
-  <div class="rul">
+  <div class="m-list r84 only-ar">
+    <div class="m-plate" style="--at:1"></div>
+    <div class="m-row"><span class="idx mono">01</span><span class="name">Opening movie</span><span class="tail"><span class="evs">1:44</span></span></div>
+    <div class="m-row sel"><span class="idx mono">02</span><span class="name">How to play</span><span class="tail"><span class="evs">4:10</span></span></div>
+    <div class="m-row"><span class="idx mono">03</span><span class="name">Special movie</span><span class="tail"><span class="evs">2:58</span></span></div>
+    <div class="m-row"><span class="idx mono">04</span><span class="name">Classic endings</span><span class="tail"><span class="evs">14 OF 25</span></span></div>
+    <div class="m-row"><span class="idx mono">05</span><span class="name">Adventure endings</span><span class="tail"><span class="evs">6 OF 25</span></span></div>
+    <div class="m-row dis"><span class="idx mono">06</span><span class="name">All-Star endings</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+  </div>
+  <div class="hero only-ar">
+    <span class="mono pos">ARCHIVE 02 / 06</span>
+    <div class="still"><img src="_blockout.svg" alt=""><span class="pl"><b class="gc a">A</b>PLAY</span><span class="ph-tag">THE MOVIE'S FIRST FRAME · STAND-IN</span></div>
+    <div class="t2">How to play</div>
+    <div class="m-facts three" style="margin-top:18px"><div><span class="mono">LENGTH</span><span class="h1">4:10</span></div><div><span class="mono">WATCHED</span><span class="h1">Twice</span></div><div><span class="mono">SOUND</span><span class="h1">Stereo</span></div></div>
+  </div>
+  <div class="rul only-ev">
     <div class="tks" id="tk"></div>
     <div class="cap mono"><span><b>12 OF 51 CLEARED</b></span>
       <span class="lgd"><span><i style="background:var(--paper)"></i>CLEARED</span><span><i style="background:var(--haze);opacity:.55"></i>OPEN</span><span><i style="background:var(--ink-600)"></i>LOCKED</span><span><i style="background:var(--signal)"></i>THIS ONE</span></span></div>
@@ -128,13 +154,13 @@
   <div class="footer">
     <span class="hint only-op"><b class="gc a">A</b>Play</span>
     <span class="hint only-lk" style="opacity:.35"><b class="gc a">A</b>Play</span>
-    <span class="hint"><b class="gc lr">L</b><b class="gc lr">R</b>Ten at a time</span>
+    <span class="hint only-ev"><b class="gc lr">L</b><b class="gc lr">R</b>Ten at a time</span>
     <span class="hint"><b class="gc b">B</b>Back</span>
     <span class="sp"></span>
-    <span class="mono c-haze">EVENT MATCH · 12 OF 51 CLEARED</span>
+    <span class="mono c-haze only-ev">EVENT MATCH · 12 OF 51 CLEARED</span><span class="mono c-haze only-ar">ARCHIVES · 5 OF 6 OPEN · SNAPSHOTS USE THIS SCREEN</span>
   </div>
 </div>
-<div class="note">EVENT MATCH · DIRECTION 6.22 · mockup round 3 · style frame, not a game capture · #locked · event names are the game's own words; times are invented; the emblem is designer A's stand-in (_emblems.js)</div>
+<div class="note">EVENT MATCH · DIRECTION 6.22 · mockup round 3 · style frame, not a game capture · #locked, #archives · event names are the game's own words; times are invented; the emblem is designer A's stand-in (_emblems.js)</div>
 <script src="_emblems.js"></script>
 <script>
   (function () {

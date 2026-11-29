@@ -12,7 +12,17 @@
      full size and redraws with every value); #bracket = the bracket between two matches.
      One idea: the bracket is the blueprint. Structure is blueprint line; a result is paper; the match to play is the plate. */
   .sv { display: none; }
-  body:not(.s-bracket) .sv.su { display: block; } body.s-bracket .sv.br { display: block; }
+  body:not(.s-bracket):not(.s-winnerout) .sv.su { display: block; } body.s-bracket .sv.br { display: block; } body.s-winnerout .sv.wo { display: block; }
+  .wo .now { left: 34px; top: 288px; width: 880px; height: 260px; } .wo .mc { left: 64px; top: 300px; width: 820px; height: 236px; } .wo .mc .e { height: 118px; gap: 18px; padding: 0 28px; }
+  .wo .mc .e .chip { height: 36px; font-size: 26px; min-width: 64px; } .wo .mc .e .n { font-size: 72px; font-weight: 800; transform: skewX(var(--slant)); } .wo .mc .e .s { font-size: 64px; }
+  .wo .nowt { left: 64px; top: 248px; width: 820px; }
+  .wo .st { position: absolute; left: 64px; top: 590px; width: 820px; color: var(--mist); } .wo .st b { color: var(--paper); font-weight: 600; }
+  .wo .line { position: absolute; left: 980px; top: 240px; width: 876px; }
+  .wo .lh { display: flex; gap: 12px; align-items: center; color: var(--haze); margin-bottom: 8px; } .wo .lh b { color: var(--paper); font-weight: 500; } .wo .lh i { flex: 1; height: 1px; background: var(--ink-500); }
+  .wo .q { height: 84px; display: flex; align-items: center; gap: 20px; border-bottom: 1px solid rgba(244,246,255,0.10); }
+  .wo .q .mono { width: 30px; color: var(--haze); } .wo .q .chip { height: 28px; } .wo .q .n { font: 700 54px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); transform: skewX(var(--slant)); }
+  .wo .q .w { margin-left: auto; text-align: right; color: var(--haze); } .wo .q .w b { display: block; font: 700 34px/1 'Barlow Condensed'; color: var(--paper); margin-top: 4px; }
+  .wo .q.out > * { opacity: 0.4; }
 
   .desc { position: absolute; left: 64px; top: 772px; width: 720px; color: var(--mist); }
   .figcap { position: absolute; left: 980px; top: 240px; width: 876px; display: flex; gap: 14px; align-items: center; color: var(--blueprint); }
@@ -91,6 +101,25 @@
     <div class="champ"><span class="num">1</span><span class="label-l">Champion</span><span class="mono">DECIDED<br>IN THE FINAL</span></div>
   </div>
 
+  <!-- ================= #winnerout: no bracket, the line ================= -->
+  <div class="sv wo">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>TOURNAMENT MELEE<i></i>WINNER OUT</div>
+    <div class="hd"><span class="t">Winner out</span><span class="m mono"><span><b>MATCH 5</b></span><span>6 ENTRANTS · THE WINNER LEAVES, THE LOSER STAYS</span></span></div>
+    <div class="now"></div>
+    <div class="nowt"><span class="lb">NEXT MATCH</span><span class="hint"><b class="gc a">A</b>Start</span></div>
+    <div class="mc cur"><div class="e"><span class="chip p3">P3</span><span class="n">Kite</span><span class="c mono">SHEIK · LOST 2</span></div><div class="e"><span class="chip p1">P1</span><span class="n">Vesper</span><span class="c mono">FOX · FIRST MATCH</span></div></div>
+    <p class="st body">Whoever wins is <b>out with a win</b>. The loser stays on stage and meets the next in the line.</p>
+    <div class="line">
+      <div class="lh mono"><b>THE LINE</b><i></i>3 WAITING</div>
+      <div class="q"><span class="mono">01</span><span class="chip p2">P2</span><span class="n">Nova</span><span class="w mono">PLAYED<b>0</b></span></div>
+      <div class="q"><span class="mono">02</span><span class="chip cpu">CPU</span><span class="n">Ganondorf</span><span class="w mono">PLAYED<b>0</b></span></div>
+      <div class="q"><span class="mono">03</span><span class="chip p4">P4</span><span class="n">Juno</span><span class="w mono">PLAYED<b>1</b></span></div>
+      <div class="lh mono" style="margin-top:34px"><b>OUT WITH A WIN</b><i></i>2</div>
+      <div class="q out"><span class="mono">1ST</span><span class="chip cpu">CPU</span><span class="n">Falco</span><span class="w mono">WON IN<b>1</b></span></div>
+      <div class="q out"><span class="mono">2ND</span><span class="chip cpu">CPU</span><span class="n">Samus</span><span class="w mono">WON IN<b>2</b></span></div>
+    </div>
+  </div>
+
   <div class="footer">
     <span class="hint sv su" style="display:none"></span>
     <span class="hint only-su"><b class="gc stk"></b>Change</span>
@@ -103,10 +132,10 @@
     <span class="mono c-haze">RULES · 4 STOCK · 8:00 · ITEMS OFF</span>
   </div>
 </div>
-<div class="note">TOURNAMENT MELEE · DIRECTION 6.21 · mockup round 3 · style frame, not a game capture · #bracket · tags are invented</div>
+<div class="note">TOURNAMENT MELEE · DIRECTION 6.21 · mockup round 3 · style frame, not a game capture · #bracket, #winnerout · tags are invented</div>
 <script>
   (function () {
-    var br = /bracket/.test(location.hash);
+    var br = /bracket|winnerout/.test(location.hash);
     Array.prototype.forEach.call(document.querySelectorAll('.only-su'), function (e) { e.style.display = br ? 'none' : ''; });
     Array.prototype.forEach.call(document.querySelectorAll('.only-br'), function (e) { e.style.display = br ? '' : 'none'; });
     document.querySelector('.fb').textContent = br ? 'Quit tournament' : 'Back';

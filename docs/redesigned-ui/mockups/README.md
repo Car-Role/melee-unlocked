@@ -50,6 +50,8 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 | `net-overlay.html` | 6.33 | The host's readouts in a match; `#unstable`; `#bright`. |
 | `prompts.html` | 6.34 | Host prompts: Update to play online; `#gecko`; `#reach`; `#soon`. |
 | `motion.html` | 4, 6 | Motion strips: eight key frames of a real frame file, each frozen at the printed time with `?at=<ms>` (`_stage.js`). `#banners`, `#lockin`, `#hover`, `#pause`, `#results`, `#splash`, `#rank`. |
+| `notices.html` | 6.35 | The game's own notices on the READY band: Challenger approaching; `#unlock`, a new fighter; `#stage`, a 1-P interstitial. |
+| `motion-b.html` | 4, 6.19, 6.20, 6.28, 6.34 | Motion strips of designer B's frames, built as `motion.html` is: `#menu`, `#grid`, `#band`, `#prompt`. |
 | `index.html` | | Contact sheet linking every frame, with the JPEGs in `renders/`. |
 
 **4:3.** Any of designer A's frames takes `#r43` in its state and is then drawn on the 1440 x 1080 canvas (`hud.html#four bright r43`); each file's own `<style>` ends with its 4:3 block. `character-select-43.html` is the older, separate file for the offline select.
@@ -57,6 +59,8 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 The three character-select files hold the same markup and differ only in the class on `<body>` (`s-ready`, `r43`); the layout lives in `_select.css`. Change one, change all three.
 
 **Mockup round 3, designer B.** The fifteen files above from `menu-tree.html` on. Their shared rules are in three new files: `_menus.css` (the 6.3 skeleton as classes prefixed `m-`), `_host.css` (the 6.13 control set as classes prefixed `h-`, the controls 6.29 adds, and the marks a tool draws over the game, prefixed `g-`) and `_marks.js` (item stand-ins). A frame that sits over another screen loads that screen itself in an `<iframe>` (`main-menu.html` under the settings window, `hud.html` under the replay bar), so an overlay is never drawn over a version of the screen that no longer exists. Emblems and stock icons are designer A's stand-ins.
+
+**Mockup round 3, designer B, part 2.** New states in the files above: `arena.html#turn`, `event-select.html#archives` (Snapshots and Archives), `tournament.html#winnerout`, `settings-pages.html#search`. 4:3 is `#r43` on the same file (`menu-tree`, `rules`, `event-select`, `data`, `online-states`, `settings-pages`, `disconnect`, `practice-menu`, `replay`, `net-overlay`, `prompts.html#reach r43`); the overrides are at the end of each file's style and of `_menus.css`. `_under.js` gives a 4:3 screen loaded as an underlay the one resize it needs.
 
 Shared files: `_system.css` (tokens, type roles, primitives, the three bundled font families loaded from `port/runtime/gx/ui_sources/redesigned/assets/fonts/`), `_select.css` (the roster and the doors; also used by `online-character-select.html`), `_hud.css` (the stand-in game frame and the HUD marks; used by `hud.html`, `pause.html`, `training.html`, `toasts.html` and `name-entry.html`), `_r2.css` (small pieces shared by the round-2 frames; no new token), `_man.js` (the live fighter's stand-in as an SVG symbol), `_blockout.svg` (the stage-picture stand-in used by `stage-select.html`, `loading.html` and `ranked-set.html`), `_stage.js` (fits the frame to the window; mirrors `#state` onto `<body class="s-state">`; `?shot` hides the caption strip and freezes animation for captures).
 

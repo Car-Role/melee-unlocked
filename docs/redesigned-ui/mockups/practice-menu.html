@@ -43,14 +43,18 @@
   .turn .r { position: absolute; right: 196px; top: 26px; display: flex; align-items: center; gap: 22px; text-align: right; color: var(--mist); } .turn .r b { color: var(--paper); font-weight: 500; }
   .turn .r .n { font: 800 64px/0.84 'Barlow Condensed'; color: var(--signal); transform: skewX(var(--slant)); transform-origin: 100% 100%; } .turn .r .n b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; color: var(--signal); }
   .turn .bar { position: absolute; right: 196px; bottom: 18px; width: 380px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); } .turn .bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 40%; background: var(--signal); }
+  /* 4:3: the counters come in to x 520, so the sheet is 460u and the page list becomes the header's own line */
+  body:not(.s-r43) .o43 { display: none; }
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .sheet { width: 460px; } body.s-r43 .tabs { display: none; } body.s-r43 .rows { left: 40px; width: 388px; }
+  body.s-r43 .sheet .ft { gap: 12px; } body.s-r43 .sheet .hd h1 .o43 { color: var(--signal); }
 </style>
 </head>
 <body>
 <div class="stage">
-  <iframe class="g-under" src="training.html?shot" tabindex="-1"></iframe>
+  <iframe class="g-under" id="u" tabindex="-1"></iframe>
 
   <div class="sheet">
-    <div class="hd"><div class="mono"><b>TRAINING</b><i></i>PRACTICE MENU</div><h1>Practice</h1><span class="pg"><b class="gc lr">L</b><b class="gc lr">R</b>Page</span></div>
+    <div class="hd"><div class="mono"><b>TRAINING</b><i></i>PRACTICE MENU</div><h1>Practice<span class="o43"> · CPU</span></h1><span class="pg"><b class="gc lr">L</b><b class="gc lr">R</b>Page</span></div>
     <div class="tabs">
       <div class="o-cpu"><span>Queue</span></div><div class="o-queue on"><span>Queue</span></div>
       <div class="o-cpu on"><span>CPU</span></div><div class="o-queue"><span>CPU</span></div>
@@ -104,6 +108,8 @@
   </div>
 </div>
 <div class="note">PRACTICE MENU · DIRECTION 6.32 · mockup round 3 · style frame, not a game capture · #queue, #warmup · the Training screen underneath is training.html; row names follow practice_menu.cpp</div>
+<script src="_under.js"></script>
+<script>document.getElementById('u').src = 'training.html?shot' + (/r43/.test(location.hash) ? '#r43' : '');</script>
 <script src="_stage.js"></script>
 </body>
 </html>

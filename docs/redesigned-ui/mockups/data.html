@@ -81,6 +81,10 @@
   .dlg .bts { margin-top: 36px; display: flex; gap: 22px; align-items: center; }
   .dlg .hold { margin-top: 24px; display: flex; align-items: center; gap: 16px; color: var(--haze); }
   .dlg .hold .trk { width: 300px; height: 6px; background: var(--ink-600); transform: skewX(var(--slant)); }
+  /* 4:3: the table drops the two damage columns */
+  body.s-r43 .who { left: 60px; width: 420px; } body.s-r43 .who .nm { font-size: 104px; } body.s-r43 .who .pct .n { font-size: 120px; }
+  body.s-r43 .tb { left: 520px; width: 860px; } body.s-r43 .tb .hr, body.s-r43 .tb .tr { grid-template-columns: 50px 250px repeat(4, 1fr) 30px; padding-left: 22px; }
+  body.s-r43 .tb .hr span:nth-child(6), body.s-r43 .tb .hr span:nth-child(7), body.s-r43 .tb .tr > :nth-child(6), body.s-r43 .tb .tr > :nth-child(7) { display: none; }
 </style>
 </head>
 <body>

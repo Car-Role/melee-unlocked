@@ -28,6 +28,8 @@
   .pad { width: 236px; height: 126px; bottom: 60px; --pc: var(--p1); box-shadow: 0 0 0 3px var(--void), inset 0 -3px 0 var(--pc); }
   .pad.l { left: 60px; } .pad.r { right: 60px; --pc: var(--p2); }
   .pad svg { display: block; } .pad .chip { position: absolute; left: 0; top: -31px; height: 28px; box-shadow: 0 0 0 3px var(--void); transform: none; }
+  /* 4:3 */
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .np { width: 360px; }
 </style>
 </head>
 <body>
@@ -67,10 +69,11 @@
     </svg></div>
 </div>
 <div class="note">READOUTS IN A MATCH · DIRECTION 6.33 · mockup round 3 · style frame, not a game capture · #unstable, #bright · the HUD underneath is hud.html; every value is invented</div>
+<script src="_under.js"></script>
 <script>
   (function () {
     var h = location.hash, bad = /unstable/.test(h);
-    document.getElementById('u').src = bad ? 'toasts.html?shot#match' : /bright/.test(h) ? 'hud.html?shot#bright' : 'hud.html?shot';
+    document.getElementById('u').src = bad ? 'toasts.html?shot#match' : /bright/.test(h) ? 'hud.html?shot#bright' : /r43/.test(h) ? 'hud.html?shot#r43' : 'hud.html?shot';
     function bars(id, f) { var el = document.getElementById(id), o = ''; for (var i = 0; i < 60; i++) { var v = f(i); o += '<i class="' + (v[1] || '') + '" style="height:' + v[0] + 'px"></i>'; } el.insertAdjacentHTML('beforeend', o); }
     var s = 11; function r() { s = (s * 73 + 41) % 997; return s / 997; }
     bars('g1', function (i) { var x = r(); return bad && x > 0.82 ? [28, 'w'] : [15 + Math.round(x * 3)]; });

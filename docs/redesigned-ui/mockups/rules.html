@@ -55,6 +55,9 @@
   .grid { position: absolute; left: 70px; top: 330px; width: 1166px; display: grid; grid-template-columns: repeat(4, 284px); gap: 10px; }
   .tile { position: relative; height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 20px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 4px 0 0 var(--paper); }
   .tile > * { transform: skewX(var(--unslant)); }
+  .tile { animation: tin var(--t-base) var(--e-snap) both; } @keyframes tin { from { opacity: 0; translate: -28px 0; } }
+  .tile:nth-child(n+5) { animation-delay: 24ms; } .tile:nth-child(n+9) { animation-delay: 48ms; } .tile:nth-child(n+13) { animation-delay: 72ms; } .tile:nth-child(n+17) { animation-delay: 96ms; } .tile:nth-child(n+21) { animation-delay: 120ms; }
+  .tile.cur { animation: none; }
   .tile .gl { width: 32px; height: 32px; color: var(--mist); flex: none; } .tile .gl svg { display: block; width: 100%; height: 100%; }
   .tile .nm { font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.02em; text-transform: uppercase; color: var(--paper); white-space: nowrap; }
   .tile .w { margin-left: auto; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--haze); }
@@ -79,6 +82,10 @@
   .info .stt .lg { margin-left: 8px; display: flex; align-items: center; gap: 8px; color: var(--ok); font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.06em; }
   .info .desc { margin-top: 18px; color: var(--mist); }
   .info .m-facts { position: absolute; left: 32px; right: 32px; bottom: 30px; grid-template-columns: 1fr 1fr; }
+  /* 4:3 */
+  body.s-r43 .rail, body.s-r43 .rnote { width: 556px; } body.s-r43 .ruler .tk { background-image: repeating-linear-gradient(90deg, rgba(142,151,201,0.7) 0 1px, transparent 1px 37.06px); }
+  body.s-r43 .slip { left: 820px; width: 556px; padding: 30px 26px 0; } body.s-r43 .slip .l1 span:nth-child(2), body.s-r43 .slip .hero .bar, body.s-r43 .slip .hero .side { display: none; }
+  body.s-r43 .slip .m-facts { gap: 0 14px; } body.s-r43 .slip .m-facts .h1 { font-size: 24px; } body.s-r43 .slip .m-facts .mono { font-size: 11px; letter-spacing: 0.02em; }
 </style>
 </head>
 <body>

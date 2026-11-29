@@ -32,8 +32,14 @@
 .m-row .idx { width: 34px; color: var(--haze); position: relative; z-index: 2; flex: none; }
 .m-row .name { font: 700 var(--fs)/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); opacity: 0.78; white-space: nowrap;
   transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; letter-spacing: 0.005em; }
-.m-row.sel .idx { color: var(--signal-ink); font-weight: 700; }
-.m-row.sel .name { font-weight: 800; font-size: var(--fsel); color: var(--signal-ink); opacity: 1; }
+/* Motion, round 2 rule (4.7): while the plate wipes in, the selected row's text is paper outside the plate and
+   signal-ink inside it. One hard-stop gradient clipped to the glyphs, moved with the plate's own curve and time. */
+.m-row.sel .idx, .m-row.sel .name { color: transparent; -webkit-background-clip: text; background-clip: text; background-repeat: no-repeat; background-size: 1800px 100%;
+  background-image: linear-gradient(90deg, var(--signal-ink) 50%, var(--paper) 50%); animation: m-inkin var(--t-base) var(--e-snap) both; }
+.m-row.sel .idx { font-weight: 700; background-position: -144px 0; --from: -1044px; }
+.m-row.sel .name { background-position: -212px 0; --from: -1112px; }
+@keyframes m-inkin { from { background-position: var(--from) 0; } }
+.m-row.sel .name { font-weight: 800; font-size: var(--fsel); opacity: 1; }
 .m-row.dis .name { opacity: 0.28; } .m-row.dis.sel .name { opacity: 0.42; }
 .m-row .tail { margin-left: auto; margin-right: 130px; position: relative; z-index: 2; display: flex; align-items: center; gap: 12px; }
 .m-row .go { font: 700 18px/1 'Barlow'; letter-spacing: 0.14em; color: var(--signal-ink); display: inline-flex; align-items: center; gap: 12px; text-transform: uppercase; }
@@ -110,3 +116,13 @@
 .m-bt.dng { color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
 .m-bt.off { opacity: 0.35; }
 
+
+/* ---------- 4:3 (#r43, 1440 x 1080): 60u margins, the peek at x 820 in 556u, no preview, no stage mark (3.3, 6.3) ---------- */
+body.s-r43 .crumb, body.s-r43 .m-eyebrow, body.s-r43 .m-tabs { left: 60px; } body.s-r43 .status { right: 60px; } body.s-r43 .footer { left: 60px; right: 60px; }
+body.s-r43 .m-list, body.s-r43 .m-plate { width: 840px; } body.s-r43 .m-row { padding-left: 60px; } body.s-r43 .m-row .tail { margin-right: 150px; }
+body.s-r43 .m-list:not(.r100):not(.r84):not(.r68) { --fsel: 80px; --fs: 66px; }
+body.s-r43 .m-row.sel .idx { background-position: -200px 0; } body.s-r43 .m-row.sel .name { background-position: -272px 0; }
+body.s-r43 .m-peek { left: 820px; width: 556px; } body.s-r43 .m-peek .desc { width: 540px; } body.s-r43 .m-inside { width: 556px; gap: 0 24px; }
+body.s-r43 .m-pv, body.s-r43 .m-pvcap, body.s-r43 .m-mark { display: none; }
+body.s-r43 .m-ghost { font-size: 420px; right: 60px; top: 640px; }
+body.s-r43 .m-rail { left: 36px; }

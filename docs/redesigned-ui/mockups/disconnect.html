@@ -13,7 +13,10 @@
      default = the opponent disconnected; #waiting = the game is holding for the opponent; #desync = the two games
      no longer agree. One idea: the cap of the side that is gone turns to hatch (3.6: hatch means limited, empty). */
   body:not(.s-waiting):not(.s-desync) .o-wait, body:not(.s-waiting):not(.s-desync) .o-sync, body.s-waiting .o-gone, body.s-waiting .o-sync, body.s-desync .o-gone, body.s-desync .o-wait { display: none !important; }
-  .band { position: absolute; left: 0; right: 0; top: 440px; height: 200px; background: rgba(10,12,28,0.92); box-shadow: inset 0 2px 0 var(--paper), inset 0 -2px 0 var(--paper); overflow: hidden; }
+  .band { position: absolute; left: 0; right: 0; top: 440px; height: 200px; overflow: hidden; }
+  .band::before { content: ''; position: absolute; inset: 0; background: rgba(10,12,28,0.92); box-shadow: inset 0 2px 0 var(--paper), inset 0 -2px 0 var(--paper); transform-origin: 0 50%; animation: bandin var(--t-base) var(--e-snap) both; }
+  @keyframes bandin { from { transform: scaleX(0); } }
+  .cap.r { animation: capin var(--t-base) var(--e-snap) both; } @keyframes capin { from { opacity: 0; } }
   .band.slim { top: 484px; height: 112px; }
   .cap { position: absolute; top: 2px; bottom: 2px; width: 150px; transform: skewX(var(--slant)); background: var(--pc); }
   .cap.l { left: -40px; } .cap.r { right: -40px; }
@@ -30,6 +33,9 @@
   .band .info .cd .trk.scan i { left: 38%; width: 26%; background: var(--warn); }
   .band .info .cd b { font: 700 24px/1 'Barlow Condensed'; color: var(--paper); letter-spacing: 0.02em; }
   .nl { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font: 700 13px/16px 'JetBrains Mono', monospace; letter-spacing: 0.06em; color: var(--danger); -webkit-text-stroke: 5px var(--void); paint-order: stroke fill; text-transform: uppercase; }
+  /* 4:3 */
+  body.s-r43 .g-under, body.s-r43 .game { width: 1440px; } body.s-r43 .band .w { left: 150px; font-size: 120px; top: 50px; } body.s-r43 .band.slim .w { font-size: 68px; top: 28px; }
+  body.s-r43 .band .info { right: 150px; width: 440px; }
 </style>
 </head>
 <body>
@@ -65,10 +71,12 @@
     </div></div>
 </div>
 <div class="note">ONLINE MATCH, INTERRUPTED · DIRECTION 6.28 · mockup round 3 · style frame, not a game capture · #waiting, #desync · the HUD underneath is hud.html; its net line is replaced by this frame's own</div>
+<script src="_under.js"></script>
 <script>
   (function () {
     var u = document.getElementById('u');
-    u.src = 'hud.html?shot';
+    var r43 = /r43/.test(location.hash); u.src = 'hud.html?shot' + (r43 ? '#r43' : '');
+    if (r43) u.style.clipPath = 'polygon(evenodd, 0 0, 1440px 0, 1440px 1080px, 0 1080px, 0 0, 540px 99px, 900px 99px, 900px 126px, 540px 126px, 540px 99px)';
     /* the net line of 6.15 is this frame's own here (danger, with its word): the underlay's healthy one is clipped out */
     var h = location.hash;
     document.getElementById('nl').textContent = /desync/.test(h) ? 'DESYNC · FRAME 24 102' : /waiting/.test(h) ? 'NO SIGNAL · 2.4 S' : 'DISCONNECTED';

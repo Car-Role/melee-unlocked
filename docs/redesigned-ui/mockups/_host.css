@@ -4,7 +4,8 @@
  * is a signature. Classes are prefixed "h-" (windows and controls) and "g-" (over the game). */
 
 /* ---------- window ---------- */
-.h-scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); }
+.h-scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); animation: h-scrimin 120ms linear both; }
+@keyframes h-scrimin { from { opacity: 0; } }
 .h-win { position: absolute; background: var(--ink-900); box-shadow: inset 0 0 0 1px var(--ink-500), 10px 10px 0 rgba(5,6,15,0.55); }
 .h-hd { position: absolute; left: 40px; right: 40px; top: 28px; height: 84px; border-bottom: 1px solid rgba(244,246,255,0.14); }
 .h-hd .crumbs { color: var(--haze); display: flex; gap: 14px; align-items: center; } .h-hd .crumbs b { color: var(--paper); font-weight: 500; } .h-hd .crumbs i { width: 18px; height: 1px; background: var(--ink-500); }

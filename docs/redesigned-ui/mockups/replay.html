@@ -39,11 +39,14 @@
   .try i { position: absolute; left: 6px; right: 0; bottom: 0; height: 3px; background: var(--ink-600); } .try i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: var(--signal); }
   .o-clean .ph-tag { left: 50%; transform: translateX(-50%); bottom: 96px; color: rgba(244,246,255,0.6); }
   .o-clean .van { position: absolute; left: 700px; bottom: 60px; width: 520px; height: 110px; box-shadow: inset 0 0 0 1px rgba(244,246,255,0.35); }
+  /* 4:3: the legend keeps its glyphs and drops its words */
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .g-tag.mode, body.s-r43 .tip { left: 60px; } body.s-r43 .g-tag.lg { right: 60px; gap: 10px; } body.s-r43 .g-tag.lg .hint { font-size: 0; gap: 6px; }
+  body.s-r43 .bar { padding: 0 60px; } body.s-r43 .tip { width: 500px; } body.s-r43 .tip.line, body.s-r43 .try { left: 540px; }
 </style>
 </head>
 <body>
 <div class="stage">
-  <iframe class="g-under" src="hud.html?shot" tabindex="-1"></iframe>
+  <iframe class="g-under" id="u" tabindex="-1"></iframe>
 
   <!-- ================= default: playing ================= -->
   <div class="o-play">
@@ -83,6 +86,8 @@
   </div>
 </div>
 <div class="note">REPLAY · DIRECTION 6.31 · mockup round 3 · style frame, not a game capture · #live, #clean · the HUD underneath is hud.html; the tip's text is invented</div>
+<script src="_under.js"></script>
+<script>document.getElementById('u').src = 'hud.html?shot' + (/r43/.test(location.hash) ? '#r43' : '');</script>
 <script src="_stage.js"></script>
 </body>
 </html>

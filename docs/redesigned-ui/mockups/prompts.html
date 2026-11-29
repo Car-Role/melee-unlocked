@@ -22,6 +22,8 @@
   .steps { margin-top: 14px; display: flex; gap: 22px; color: var(--haze); } .steps b { color: var(--paper); font-weight: 500; } .steps .on { color: var(--signal); }
   .ge .list { margin-top: 18px; }
   .ver { display: flex; gap: 14px; align-items: center; margin-bottom: 18px; } .ver .mono { color: var(--haze); } .ver b { font: 700 28px/1 'Barlow Condensed'; } .ver i { width: 28px; height: 2px; background: var(--paper); }
+  /* 4:3: 820u wide, centred */
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .h-win { left: 310px; width: 820px; }
 </style>
 </head>
 <body>
@@ -81,8 +83,9 @@
   </div></div>
 </div>
 <div class="note">HOST PROMPTS · DIRECTION 6.34 · mockup round 3 · style frame, not a game capture · #gecko, #reach, #soon · versions, sizes and code names are invented</div>
+<script src="_under.js"></script>
 <script>
-  (function () { var h = location.hash; document.getElementById('u').src = /gecko/.test(h) ? 'online-character-select.html?shot#unranked' : /reach/.test(h) ? 'online-states.html?shot' : 'online.html?shot'; })();
+  (function () { var h = location.hash; document.getElementById('u').src = /gecko/.test(h) ? 'online-character-select.html?shot#unranked' : /r43/.test(h) ? 'online-states.html?shot#r43' : /reach/.test(h) ? 'online-states.html?shot' : 'online.html?shot'; })();
 </script>
 <script src="_stage.js"></script>
 </body>

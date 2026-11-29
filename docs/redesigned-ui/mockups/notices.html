@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Notices and interstitials</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.35). The game's own full-screen notices, on the READY band's geometry (6.9).
+     default = Challenger approaching; #unlock = a new fighter joins the roster; #stage = a 1-P interstitial.
+     One band says what is happening; the door of 6.5 says who. Nothing here takes input but A. */
+  body:not(.s-unlock):not(.s-stage) .o-un, body:not(.s-unlock):not(.s-stage) .o-st, body.s-unlock .o-ch, body.s-unlock .o-st, body.s-stage .o-ch, body.s-stage .o-un { display: none !important; }
+  .bgd { position: absolute; inset: 0; background: var(--void); }
+  .band { position: absolute; left: 0; right: 0; top: 440px; height: 200px; background: rgba(10,12,28,0.92); box-shadow: inset 0 2px 0 var(--paper), inset 0 -2px 0 var(--paper); overflow: hidden; }
+  .band i { position: absolute; top: 2px; bottom: 2px; width: 150px; transform: skewX(var(--slant)); background: var(--pc, var(--signal)); } .band i.l { left: -40px; } .band i.r { right: -40px; }
+  .band i.hz { background-color: var(--ink-900); background-image: repeating-linear-gradient(90deg, var(--pc, var(--signal)) 0 7px, transparent 7px 13px); }
+  .band .w { position: absolute; left: 196px; top: 34px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); white-space: nowrap; letter-spacing: 0.01em; }
+  .band .w.sm { font-size: 124px; top: 46px; }
+  .band .k { position: absolute; right: 196px; top: 60px; text-align: right; color: var(--mist); line-height: 22px; } .band .k b { color: var(--paper); font-weight: 500; }
+  .band .k .hint { margin-top: 14px; font-size: 14px; letter-spacing: 0.1em; color: var(--paper); justify-content: flex-end; }
+  /* the doors: the field of 6.5 at full height above and below the band */
+  .door { position: absolute; top: 0; height: 1080px; width: 620px; overflow: hidden; }
+  .door .fld { position: absolute; inset: 0; }
+  .door .num { left: 40px; top: 60px; font-size: 420px; }
+  .door.hid .fld { background: var(--ink-800); background-image: repeating-linear-gradient(100deg, transparent 0 22px, rgba(57,64,122,0.35) 22px 23px); }
+  .door .q { position: absolute; left: 0; right: 0; top: 96px; text-align: center; font: 900 300px/1 'Barlow Condensed'; color: var(--haze); opacity: 0.5; }
+  .door .fig { left: 110px; top: 60px; width: 400px; height: 627px; } .door .fig.low { top: 690px; }
+  .door .ph-tag { left: 24px; top: 20px; }
+  .door .nm { position: absolute; left: 40px; bottom: 150px; font: 800 120px/0.84 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant)); transform-origin: 0 100%; text-shadow: 10px 10px 0 rgba(5,6,15,0.45); white-space: nowrap; }
+  .door .sr { position: absolute; left: 40px; bottom: 110px; display: flex; gap: 10px; align-items: center; color: var(--void); font: 600 16px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; }
+  .mt { position: absolute; left: 110px; top: 60px; color: var(--haze); display: flex; gap: 14px; align-items: center; } .mt b { color: var(--paper); font-weight: 500; } .mt i { width: 18px; height: 1px; background: var(--ink-500); }
+  .ladder { position: absolute; left: 776px; width: 368px; top: 668px; display: flex; gap: 8px; } .ladder i { flex: 1; height: 14px; background: var(--ink-600); transform: skewX(var(--slant)); } .ladder i.c { background: var(--paper); } .ladder i.n { background: var(--signal); height: 22px; margin-top: -4px; }
+  .lcap { position: absolute; left: 110px; right: 110px; bottom: 60px; display: flex; justify-content: space-between; color: var(--haze); } .lcap b { color: var(--paper); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bgd"></div><div class="m-bg calm" style="opacity:.9"></div><div class="bp-grid" style="opacity:.4"></div><div class="vignette"></div>
+
+  <!-- ================= default: challenger approaching ================= -->
+  <div class="o-ch">
+    <div class="door hid" style="left:1190px"><div class="fld"></div><span class="q">?</span><span class="ph-tag">THE CHALLENGER'S SILHOUETTE · STAND-IN</span></div>
+    <div class="mt mono"><b>VS. MODE</b><i></i>AFTER 100 MATCHES</div>
+    <div class="band"><i class="l"></i><i class="r hz"></i><span class="w sm">Challenger approaching</span></div>
+    <div class="lcap mono" style="bottom:120px"><span><b>ONE STOCK</b> · BEAT THEM AND THEY JOIN THE ROSTER</span><span class="hint" style="font-size:14px"><b class="gc a">A</b>Fight</span></div>
+  </div>
+
+  <!-- ================= #unlock: a new fighter ================= -->
+  <div class="o-un">
+    <div class="door p4" style="left:1190px"><div class="fld pfield"><div class="ht halftone"></div><span class="num">26</span></div>
+      <div class="fig"><svg viewBox="0 0 300 470"><use href="#man-full"/></svg></div><span class="ph-tag">LIVE 3D · STAND-IN</span>
+      <span class="nm">Mewtwo</span><span class="sr"><svg class="em"><use href="#em3"/></svg>Joins the roster</span></div>
+    <div class="mt mono"><b>NEW FIGHTER</b><i></i>26 OF 26</div>
+    <div class="band"><i class="l hz" style="--pc:var(--p4)"></i><i class="r" style="--pc:var(--p4)"></i><span class="w">New fighter</span>
+      <div class="k mono"><b>MEWTWO</b> IS ON THE CHARACTER SELECT<div class="hint"><b class="gc a">A</b>Continue</div></div></div>
+  </div>
+
+  <!-- ================= #stage: a 1-P interstitial ================= -->
+  <div class="o-st">
+    <div class="door p1" style="left:110px"><div class="fld pfield"><div class="ht halftone"></div><span class="num">1</span></div>
+      <div class="fig"><svg viewBox="0 0 300 470"><use href="#man-full"/></svg></div><span class="nm">Fox</span><span class="sr"><svg class="em"><use href="#em2"/></svg>Vesper · 3 stocks</span></div>
+    <div class="door pcpu" style="left:1190px"><div class="fld pfield"><div class="ht halftone"></div><span class="num">×3</span></div>
+      <div class="fig flip"><svg viewBox="0 0 300 470"><use href="#man-full"/></svg></div><span class="nm">Team Kirby</span><span class="sr"><svg class="em"><use href="#em1"/></svg>3 fighters · level 4</span></div>
+    <div class="band"><i class="l" style="--pc:var(--p1)"></i><i class="r" style="--pc:var(--cpu)"></i><span class="w sm" style="left:776px">Stage 4</span></div>
+    <div class="mt mono" style="left:776px;top:392px"><b>CLASSIC</b><i></i>NORMAL<i></i>GREEN GREENS</div>
+    <div class="ladder"><i class="c"></i><i class="c"></i><i class="c"></i><i class="n"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="lcap mono" style="left:776px;right:auto;width:368px;bottom:auto;top:700px"><span><b>4 OF 11</b></span><span>21 480 POINTS</span></div>
+  </div>
+</div>
+<div class="note">NOTICES AND INTERSTITIALS · DIRECTION 6.35 · mockup round 3 · style frame, not a game capture · #unlock, #stage · figures and emblems are stand-ins; names are the game's own words; numbers are invented</div>
+<script src="_man.js"></script>
+<script src="_emblems.js"></script>
+<script src="_stage.js"></script>
+</body>
+</html>

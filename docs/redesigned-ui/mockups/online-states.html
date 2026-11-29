@@ -87,6 +87,11 @@
   .sin .qr .box b { position: absolute; width: 77px; height: 77px; background: var(--paper); box-shadow: inset 0 0 0 11px var(--void), inset 0 0 0 22px var(--paper), inset 0 0 0 39px var(--void); }
   .sin .qr .box span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--paper); color: var(--void); padding: 6px 10px; font: 700 12px/14px 'JetBrains Mono'; letter-spacing: 0.08em; white-space: nowrap; }
   .sin .qr p { margin-top: 14px; font: 500 16px/24px 'Barlow'; color: var(--haze); }
+  /* 4:3: the list keeps its place; the card and the console move to x 800 in 580u */
+  body.s-r43 .m-list, body.s-r43 .m-plate { width: 720px; } body.s-r43 .m-row .tail { margin-right: 170px; } body.s-r43 .desc { left: 60px; width: 620px; }
+  body.s-r43 .card, body.s-r43 .mm { left: 800px; width: 580px; } body.s-r43 .card { padding: 30px 26px 0; }
+  body.s-r43 .out .card .big { font-size: 64px; } body.s-r43 .av { flex-basis: 110px; height: 110px; } body.s-r43 .out .card p { width: 520px; } body.s-r43 .out .card .act { padding: 0 26px; gap: 20px; } body.s-r43 .out .card .act .mono { display: none; }
+  body.s-r43 .mm { padding: 20px 24px 0 30px; } body.s-r43 .mm .steps { gap: 12px; letter-spacing: 0.02em; }
 </style>
 </head>
 <body>

@@ -13,6 +13,8 @@
      A tool: tokens only. Row names follow pc_settings.cpp. The screen underneath is main-menu.html itself. */
   .pg { display: none; }
   body:not(.s-audio):not(.s-game):not(.s-controls):not(.s-overlays):not(.s-gecko):not(.s-mods) .pg.video { display: block; }
+  body.s-search .pg.video { display: none !important; } body.s-search .pg.search { display: block; } body:not(.s-search) .o-srch { display: none !important; } body.s-search .o-nosrch { display: none !important; }
+  .res .h-ck { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 18px; } .res .h-ck .pgn { color: var(--haze); } .res mark { background: none; color: var(--signal); }
   body.s-audio .pg.audio, body.s-game .pg.game, body.s-controls .pg.controls, body.s-overlays .pg.overlays, body.s-gecko .pg.gecko, body.s-mods .pg.mods { display: block; }
   .h-win { left: 220px; top: 100px; width: 1480px; height: 880px; }
   .h-hd .find { position: absolute; right: 250px; top: 12px; width: 300px; }
@@ -49,18 +51,21 @@
   .wait { height: 56px; margin-top: 12px; display: flex; align-items: center; gap: 12px; background: var(--ink-800); box-shadow: inset 6px 0 0 var(--warn), inset 0 1px 0 rgba(244,246,255,0.10); padding: 0 12px 0 22px; font: 500 16px/1 'Barlow'; color: var(--mist); }
   .wait .h-bt { margin-left: auto; }
   .kv { margin-top: 16px; display: grid; grid-template-columns: 110px 1fr; gap: 10px 0; font: 500 14px/18px 'JetBrains Mono'; letter-spacing: 0.04em; } .kv span:nth-child(odd) { color: var(--haze); text-transform: uppercase; } .kv span:nth-child(even) { color: var(--paper); }
+  /* 4:3: the window is 1320u at x 60, the rail 240u */
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .h-win { left: 60px; width: 1320px; } body.s-r43 .h-rail { width: 240px; } body.s-r43 .h-rail div { padding-left: 32px; }
+  body.s-r43 .h-col.main { left: 280px; width: 600px; } body.s-r43 .h-col.side { left: 920px; width: 360px; } body.s-r43 .h-scroll { left: 896px; } body.s-r43 .h-hd .find { width: 240px; }
 </style>
 </head>
 <body>
 <div class="stage">
-  <iframe class="g-under" src="main-menu.html?shot" tabindex="-1"></iframe>
+  <iframe class="g-under" id="u" tabindex="-1"></iframe>
   <div class="h-scrim"></div>
 
   <div class="h-win">
     <div class="h-hd">
       <div class="crumbs mono"><b>MELEE UNLOCKED</b><i></i>PC SETTINGS<i></i><span id="cr">VIDEO · 01 / 08</span></div>
       <h1>PC Settings</h1>
-      <div class="h-tf find"><span class="mag"></span><span class="plh">Search every page</span><b class="key" style="margin-left:auto">/</b></div>
+      <div class="h-tf find o-nosrch"><span class="mag"></span><span class="plh">Search every page</span><b class="key" style="margin-left:auto">/</b></div><div class="h-tf find foc o-srch"><span class="mag"></span>delay<span class="car"></span><b class="key" style="margin-left:auto">ESC</b></div>
       <div class="rr"><span class="mono c-haze" style="letter-spacing:0.06em">V1.0.30</span><b class="key">F1</b>Close</div>
     </div>
     <div class="h-rail" id="rail">
@@ -98,6 +103,26 @@
           <h3>How sharp the game is drawn</h3>
           <p>The game draws at this multiple of its own 528 lines, then the picture is fitted to the window. <b>3x</b> fills a 1080p window; more costs GPU time and nothing else.</p>
           <div class="h-inf"><span class="dia" style="--dc:var(--frost)"></span>Display only. Safe online.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= #search: results from every page ================= -->
+    <div class="pg search">
+      <div class="h-col main res">
+        <div class="h-sec"><b>4 rows match</b><span class="mono">“DELAY” · EVERY PAGE</span></div>
+        <div class="h-ck foc"><div><div class="nm">Online input <mark>delay</mark></div><div class="ds">Frames held before a press counts online.</div></div><span class="pgn mono">GAME · INPUT DELAY</span><span class="h-dd" style="width:150px">2 frames</span></div>
+        <div class="h-ck"><div><div class="nm">Offline input <mark>delay</mark></div><div class="ds">The same, for matches on this machine.</div></div><span class="pgn mono">GAME · INPUT DELAY</span><span class="h-dd" style="width:150px">0 frames</span></div>
+        <div class="h-ck"><div><div class="nm">Variable online <mark>delay</mark></div><div class="ds">Lets the delay follow the connection.</div></div><span class="pgn mono">GAME · INPUT DELAY</span><span class="h-tg">OFF<i></i></span></div>
+        <div class="h-ck"><div><div class="nm">Audio buffer</div><div class="ds">Less is a shorter <mark>delay</mark> between a hit and its sound.</div></div><span class="pgn mono">AUDIO · SOUND</span><span class="h-sl s"><span class="trk"><i style="width:33%"></i><b style="left:33%"></b></span><span class="v">40 ms</span></span></div>
+      </div>
+      <div class="h-col side">
+        <div class="h-sec"><b>Search</b><span class="mono">214 ROWS ON 8 PAGES</span></div>
+        <div class="h-help" style="margin-top:18px">
+          <span class="mono">ONLINE INPUT DELAY</span>
+          <h3>Change it here, or go to it</h3>
+          <p>A result is the row itself: left and right change it without leaving the search. <b>A</b> opens its page with the row in the focus ring.</p>
+          <div class="h-inf"><span class="dia" style="--dc:var(--frost)"></span>Esc clears the search.</div>
         </div>
       </div>
     </div>
@@ -315,16 +340,18 @@
     </div>
   </div>
 </div>
-<div class="note">F1 PC SETTINGS, PAGES · DIRECTION 6.29 · mockup round 3 · style frame, not a game capture · #audio, #game, #controls, #overlays, #gecko, #mods · row names follow pc_settings.cpp; mod names, files and code text are invented</div>
+<div class="note">F1 PC SETTINGS, PAGES · DIRECTION 6.29 · mockup round 3 · style frame, not a game capture · #audio, #game, #controls, #overlays, #gecko, #mods, #search · row names follow pc_settings.cpp; mod names, files and code text are invented</div>
+<script src="_under.js"></script>
 <script>
   (function () {
     var pages = ['video', 'audio', 'game', 'controls', 'overlays', 'customize', 'gecko', 'mods'], names = ['VIDEO', 'AUDIO', 'GAME', 'CONTROLS', 'OVERLAYS', 'CUSTOMIZE', 'GECKO CODES', 'MODS'];
     function set() {
-      var h = location.hash.slice(1), i = Math.max(0, pages.indexOf(h));
-      Array.prototype.forEach.call(document.getElementById('rail').children, function (d, k) { d.className = k === i ? 'on' : ''; });
-      document.getElementById('cr').textContent = names[i] + ' · 0' + (i + 1) + ' / 08';
+      var h = location.hash.slice(1).replace(' r43', ''), i = Math.max(0, pages.indexOf(h)), srch = /search/.test(h);
+      Array.prototype.forEach.call(document.getElementById('rail').children, function (d, k) { d.className = k === i && !srch ? 'on' : ''; });
+      document.getElementById('cr').textContent = srch ? 'SEARCH' : names[i] + ' · 0' + (i + 1) + ' / 08';
     }
     addEventListener('hashchange', set); set();
+    document.getElementById('u').src = 'main-menu.html?shot' + (/r43/.test(location.hash) ? '#r43' : '');
   })();
 </script>
 <script src="_stage.js"></script>
