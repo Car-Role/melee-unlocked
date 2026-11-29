@@ -241,28 +241,40 @@ inline void draw_stock_half(ImDrawList* dl, assets::DiscAssetBank& bank, const M
     pts[n + 1] = ImVec2(c.x + off.x, c.y + off.y);
   };
   ImVec2 pts[n + 2];
-  half_disc(art_r + ring, pts);
-  dl->AddConvexPolyFilled(pts, n + 2, tok::void_(alpha));
+  // A textured fan over the half: UVs from each point's place in the (un-offset) square of `span`.
+  auto fan = [&](ImTextureRef t, float span, ImU32 col) {
+    dl->PushTexture(t);
+    dl->PrimReserve(n * 3, n + 2);
+    const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
+    for (int i = 0; i < n + 2; ++i) {
+      const ImVec2 q(pts[i].x - off.x, pts[i].y - off.y);
+      dl->PrimWriteVtx(pts[i], ImVec2(0.5f + (q.x - c.x) / span, 0.5f + (q.y - c.y) / span), col);
+    }
+    for (int i = 0; i < n; ++i) {
+      dl->PrimWriteIdx((ImDrawIdx)(first + n + 1));
+      dl->PrimWriteIdx((ImDrawIdx)(first + i));
+      dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
+    }
+    dl->PopTexture();
+  };
+  // The void half is cut from the same disc mask the whole icon was drawn with (round 5, H30): on the
+  // split's first frame the halves are the icon, rim for rim, and the two cut edges meet without a seam.
+  c = theme::snap_px(c);
+  const float fb = theme::ink_detail::ui_fb_scale();
+  int side = 0;
+  if (ImTextureData* m = theme::ink_detail::ring_tiles().get(0.0f, (art_r + ring) * fb, 0, 0, &side)) {
+    half_disc(art_r + ring + 1.5f / fb, pts);   // past the mask's antialiased rim
+    fan(m->GetTexRef(), (float)side / fb, tok::void_(alpha));
+  } else {
+    half_disc(art_r + ring, pts);
+    dl->AddConvexPolyFilled(pts, n + 2, tok::void_(alpha));
+  }
   half_disc(art_r, pts);
   if (!tex || tex->Width <= 0) {
     dl->AddConvexPolyFilled(pts, n + 2, tok::paper(alpha));
     return;
   }
-  // A textured fan: UVs from each point's place in the (un-offset) icon square.
-  const ImU32 col = IM_COL32(255, 255, 255, (int)(255.0f * alpha));
-  dl->PushTexture(tex->GetTexRef());
-  dl->PrimReserve(n * 3, n + 2);
-  const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
-  for (int i = 0; i < n + 2; ++i) {
-    const ImVec2 q(pts[i].x - off.x, pts[i].y - off.y);
-    dl->PrimWriteVtx(pts[i], ImVec2(0.5f + (q.x - c.x) / size, 0.5f + (q.y - c.y) / size), col);
-  }
-  for (int i = 0; i < n; ++i) {
-    dl->PrimWriteIdx((ImDrawIdx)(first + n + 1));
-    dl->PrimWriteIdx((ImDrawIdx)(first + i));
-    dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
-  }
-  dl->PopTexture();
+  fan(tex->GetTexRef(), size, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
 }
 
 // The digits of a plate, laid out from the anchor: `dir` -1 grows left (right-aligned), +1 right.
