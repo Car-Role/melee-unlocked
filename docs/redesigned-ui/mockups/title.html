@@ -53,6 +53,10 @@
   body.s-r43 .band { padding: 0 60px; } body.s-r43 .band .r span:nth-child(2) { display: none; }
   body.s-r43 .plate { left: 460px; width: 520px; } body.s-r43 .plate span { font-size: 60px; margin-right: 26px; }
   body.s-r43 .slot.logo { left: 240px; } body.s-r43 .slot.copy, body.s-r43 .slot.gp { left: 420px; }
+  /* idle: every 3 s a 40u paper 35% bar crosses the plate along the slant over 600 ms (swift), clipped to the plate */
+  .plate { overflow: hidden; } .plate .sw { position: absolute; top: 0; bottom: 0; left: -60px; width: 40px; background: rgba(244,246,255,0.35); animation: sw 3s infinite; }
+  @keyframes sw { 0%, 80% { left: -60px; animation-timing-function: cubic-bezier(0.2, 0, 0, 1); } 100% { left: 100%; } }
+  html.shot .plate .sw, body.s-pressed .plate .sw { display: none; }
 </style>
 </head>
 <body>
@@ -69,7 +73,7 @@
     <span class="l"><b>MELEE UNLOCKED</b><i></i>V1.0.30</span>
     <span class="r"><span class="only-on"><span class="dot"></span><b>ONLINE</b></span><span class="only-on">VSPR#417</span><span class="only-off"><span class="dot hollow"></span><b>OFFLINE</b></span><span class="only-off">SIGN IN UNDER ONLINE PLAY</span></span>
   </div>
-  <div class="plate"><span>Press Start</span></div>
+  <div class="plate"><span>Press Start</span><i class="sw"></i></div>
 </div>
 <div class="dev"><a href="#">Idle</a><a href="#bright">Over the brightest frame</a><a href="#pressed">Pressed</a><a href="#offline">Offline</a></div>
 <div class="note">TITLE · DIRECTION 6.2 · mockup round 3 · style frame, not a game capture · the field and the outlined slots stand in for the game's own title scene, which keeps rendering from the player's disc</div>

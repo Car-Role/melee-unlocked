@@ -64,6 +64,9 @@
   .seq { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; } .seq .mini { display: grid; gap: 6px; align-content: start; }
   .seq .toast { width: 250px; } .seq .toast.line .ti { font-size: 17px; } .seq .lbl { color: var(--blueprint); margin-bottom: 4px; }
   .seq .gone { opacity: 0.3; transform: translateX(30px); }
+  /* 4:3 (#r43): menu-class screens have no room for the stack beside the peek (it starts at x 820), so every screen uses the docked line, at x 460 to 980 */
+  body.s-r43 .under { width: 1440px; } body.s-r43 .v-menu .stack, body.s-r43 .band { display: none; } .v-menu .dock { display: none; } body.s-r43 .v-menu .dock { display: block; }
+  body.s-r43 .dock { left: 460px; } body.s-r43 .toast.game[style] { left: 540px !important; }
 </style>
 </head>
 <body>
@@ -73,6 +76,7 @@
   <div class="v v-menu">
     <iframe class="under" data-src="main-menu.html?shot" title="main menu"></iframe>
     <div class="band" style="left:1336px;top:72px;width:520px;height:212px"><span class="mono">STACK BAND · Y 72 TO 284 · THE PEEK'S TEXT STARTS UNDER IT</span></div>
+    <div class="dock"><div class="toast line o-p2" style="--l:92%"><div class="hd"><span class="chip p2">Kite</span><span class="ti">Invites you to a room</span></div><div class="pr"><b class="gc st" style="height:20px;font-size:11px">START</b><b class="gc y" style="width:22px;height:22px;font-size:12px">Y</b>Join</div><div class="life"><i></i></div></div></div>
     <!-- newest on top and full; the two before it are lines -->
     <div class="stack">
       <div class="toast o-p2" style="--l:92%">
@@ -218,7 +222,8 @@
     all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
     [].forEach.call(document.querySelectorAll('.v'), function (e) {
       var on = e.classList.contains('v-' + st); e.style.display = on ? 'block' : 'none';
-      var f = e.querySelector('iframe'); if (on && f && !f.getAttribute('src')) f.setAttribute('src', f.getAttribute('data-src'));
+      var f = e.querySelector('iframe'), r43 = document.body.classList.contains('s-r43'), at = /[?&]at=/.test(location.search);
+      if (on && f && !f.getAttribute('src')) f.setAttribute('src', f.getAttribute('data-src') + (r43 ? '#r43' : ''));
     });
   }
   addEventListener('hashchange', function () { setTimeout(apply, 0); });

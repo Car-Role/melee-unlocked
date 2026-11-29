@@ -414,17 +414,20 @@ Signature: the plate. It is one object for the life of the screen; it wipes in o
 
 ### 6.4 Online menus, sign-in, search status, chat
 
-Frame: `mockups/online.html`.
+Frames: `mockups/online.html` (opponent found), and (mockup round 3) `#searching`, `#error`, `#signedout`, `#chat`, `#r43`.
 
 - Same skeleton as 6.3, without the ghost word, the preview and the floor: the player card and the console take the right half, and line art behind them only made noise (mockup round 1). Above the list, a two-segment blade tab for the service page (`menu_online_page`), with "L R Switch service". The tab sits at y 186 (52u high), so the list starts at y 272 with 100u rows and an 82u selected name. The active segment is `paper` with `void` text; switching slides the list out and in along x by 28u, `fast`.
 - Rows come from `menu_row_labels`; descriptions from `menu_row_descs` under the list in `body`.
 - Player card: a plate at (1010, 150), 846 x 550u, `ink-800` 92% with the 1u inner top line and a (10, 10) shadow, 32u padding (mockup round 1: it was loose type on the backdrop from y 196). Inside: avatar stand-in (110u, slanted mask), tag in BC 800 84u (mockup round 3: it was 120u and louder than the opponent's tag in the console, which is the screen's signature), connect code in `mono-l` with the online diamond. Below a rule: the rank mark and the rank's name, and the rating, in `display` 84u; last delta in an `ok` or `danger` blade; the ladder of the rank reveal (6.8) at 14u with its `signal` marker and, above it, what is left to the next rank; then four facts (ping, input delay, sets today, region) in `mono` over `heading`.
-- Signed out: the card is replaced by one plate, "SIGN IN TO PLAY ONLINE", the notice text and the prompt that opens sign-in. Rows needing sign-in are disabled.
+- Signed out (frame `#signedout`): the card is replaced by one plate of the same rect with a 6u `signal` left edge: `mono` "NOT SIGNED IN" behind a `signal` diamond, "SIGN IN TO PLAY ONLINE" in BC 800 96u on two lines, the notice in `body`, a `paper` blade "A SIGN IN" (64u, BC 800 34u, (8, 8) shadow), and three facts at its foot. Rows needing sign-in are at 28% and stay selectable; the status line reads "SIGNED OUT" behind a hollow diamond; the console is not drawn.
 - Matchmaking console at (1010, 790), 846 x 150u, `ink-800` 94% with a 6u `signal` left edge. Line 1: state word in `display` 54u ("SEARCHING", "OPPONENT FOUND", "CONNECTING", "CONNECTION LOST") and elapsed time in `signal`; "B Cancel" right. Line 2: an 8u scan bar. Line 3: four steps in `mono`, the current one in `signal`.
   - Found (the frame shows this state): edge and bar turn `ok` and the bar fills. The console grows upward to 846 x 216u (top at y 724; `spring-heavy`; the bottom edge does not move) so the opponent gets a line of their own. Line 1, `mono`: `ok` diamond and "OPPONENT FOUND", then "IN 0:14" in `haze`; "B Cancel" right. Line 2: "VS" in BC 900 40u `haze`, the opponent's tag in BC 800 100u sliding in from the right (`base`), then their rank in an inverted `paper` blade with the rating in `title` 30u and their connect code in `mono-l` under it; at the right end "PING TO OPPONENT" in `mono` over the value in `heading` 38u, coloured by threshold with the unit printed. Line 3: the full `ok` bar. Line 4: the four steps, finished ones in `paper`, the current one in `signal`. This is the online signature. (Mockup round 1: at 150u the tag had to share a 54u line with the timer and the cancel prompt.)
-  - Error: edge turns `danger`; the bar empties; the status text from `css_online_status` is shown in full, never truncated.
-- Chat (`css_online_chat`): each line is a toast (6.14) with the sender's port chip. The last three stack upward from the console.
+  - Error: edge turns `danger`; the bar empties; the status text from `css_online_status` is shown in full, never truncated. The console grows to 216u as in the found state, so the text has its own line (`body-s`, up to three lines); line 1 carries "A Search again" and "B Close"; the first step reads where the queue stopped, in `danger`.
+  - Between states nothing tweens (mockup round 3): on "found" the scan segment is replaced by the full `ok` bar on frame 0, a cut; only the console's height moves (`spring-heavy`). "Connecting" is the found state with its third step current.
+- Chat (`css_online_chat`): each line is the 36u toast line (6.14) with the sender's port chip. Mockup round 3: the last three stand **under the description in the list's column** (x 64, 700u wide, from y 876, 8u apart, newest at the bottom), so a row's description is two lines at most. They used to stack upward from the console, where the grown console leaves 24u and three lines covered the card's facts.
 - The same console is used on the online character select (6.6).
+
+4:3 (mockup round 3; there was no note; frame `#r43`): the list's plate ends at x 620, unselected rows are 56u and the selected name 74u; the description and the chat are 620u wide; the card, the sign-in plate and the console are 680u wide at x 700; the rank and the rating are 68u, the facts 30u, the opponent's tag 76u without the connect code.
 
 ### 6.5 Character select
 
@@ -603,7 +606,7 @@ Frames (mockup round 3): `ranked-set.html`; `#waiting` (the other player acts: t
 
 4:3: fighters 600u centred on x 400 and x 1040; names 160u at the 60u margins; "VS" 240u; the centre blade 320u wide; the connect codes are dropped.
 
-Frames (mockup round 3): `vs-splash.html`; `#offline` (VS. Mode against a CPU: its field in its port's colour, "LEVEL 9" in the second row, the blade reads the mode's name, no pips); `#teams` (two fighters a side at 560u, names stacked at 120u, two tags a side).
+Frames (mockup round 3): `vs-splash.html`; `#offline` (VS. Mode against a CPU: its field in its port's colour, "LEVEL 9" in the second row, the blade reads the mode's name, no pips); `#teams` (two fighters a side at 560u, names stacked at 120u, two tags a side). At 4:3 (`#teams r43`): 450u and 96u.
 
 #### Rank reveal
 
@@ -773,7 +776,7 @@ Content: the Redesigned UI section (Customize) holds Enable Redesigned UI and un
 
 ### 6.14 Toasts and notifications
 
-Frames: `mockups/toasts.html` (the stack over the real main menu), `#select` (docked over the real character select), `#settings`, `#match`, `#training`, `#sheet` (every owner, both forms, the anatomy, the fourth toast). Tightened in mockup round 2. A tool: tokens only, no signature.
+Frames: `mockups/toasts.html` (the stack over the real main menu), `#select` (docked over the real character select), `#settings`, `#match`, `#training`, `#sheet` (every owner, both forms, the anatomy, the fourth toast), and the 4:3 frames `#r43` and `#match r43`. Tightened in mockup round 2. A tool: tokens only, no signature.
 
 - Stack at the top right of menu-class screens, 520u wide, 64u from the right edge, in the band y 72 to 284 (mockup round 3: under the status line and above the peek's text, which starts at y 236 at its left and is clear of x 1336 until y 330). Newest on top and full; **the two before it collapse to the line** (36u: the edge, the diamond or chip, the title at 20u, an optional `mono` tail, the life bar), 8u apart. When a fourth arrives, the oldest that is not an error leaves on that frame.
 - **Select screens and tool windows** (mockup round 3): no stack. One line, docked at the top edge (x 700 to 1220, y 2 to 38), above the header's hit zones; a prompt on it is a chord with START so it cannot collide with the screen's own buttons.
@@ -1114,7 +1117,7 @@ Each phase ends with a capture set and a score against section 9.
 
 ## 9. Scoring rubric
 
-Scores are given per surface and then combined. A reviewer needs, for each surface: a 1920x1080 capture and a 1440x1080 capture of every state named in section 6; for anything that moves, a frame strip at 60 Hz from the trigger frame to rest; (the reference strips are `mockups/motion.html`: `#banners`, `#lockin`, `#hover`, `#pause`, `#results`, `#splash`, `#rank`; each is eight frames of the real frame file, frozen at the printed time; mockup round 3) for the HUD, the six-stage, four-percent matrix of 6.10. Captures come from `redesigned_ui_test --render-previews` and from the running game. A surface with missing evidence scores 0 on the affected category.
+Scores are given per surface and then combined. A reviewer needs, for each surface: a 1920x1080 capture and a 1440x1080 capture of every state named in section 6; for anything that moves, a frame strip at 60 Hz from the trigger frame to rest; (the reference strips are `mockups/motion.html`: `#banners`, `#lockin`, `#hover`, `#pause`, `#results`, `#splash`, `#rank`, `#title`, `#loading`, `#toasts`; each is eight frames of the real frame file, frozen at the printed time; mockup round 3) for the HUD, the six-stage, four-percent matrix of 6.10. Captures come from `redesigned_ui_test --render-previews` and from the running game. A surface with missing evidence scores 0 on the affected category.
 
 **Budget evidence** (round 4). Every frame of every run in a capture set counts, not only the frames of a shot; `tools/rui_measure.py budget <set>` reads them all. A frame over budget is scored when the same event and frame offset (the n-th frame after a banner starts, a pause opens, a screen is entered) is over in two or more runs of a set. A single frame over budget whose state and vertex count equal the frame before it, in one run only, is read as preemption by the capture machine: it is listed and not scored. Captures are taken on every backend the capture tool offers; a state that differs between backends is scored on the worst one.
 

@@ -10,7 +10,7 @@
      (the file is loaded with ?at=<ms>, which pauses every one of its CSS animations at that time; _stage.js). So a strip
      cannot drift from its frame: change the frame's motion and the strip changes. Times are from the trigger frame, at
      60 Hz (one frame = 16.7 ms). One strip per hash:
-       #banners (default)  #lockin  #hover  #pause  #results  #splash  #rank */
+       #banners (default)  #lockin  #hover  #pause  #results  #splash  #rank  #title  #loading  #toasts */
   .stage { background: var(--void); }
   .hd { position: absolute; left: 24px; right: 24px; top: 18px; }
   .hd .mono { color: var(--signal); }
@@ -58,6 +58,18 @@
       p: 'The fighters hold the first frame of their idle pose while the fields slide and play once they stop. The screen takes no input, so nothing here can delay one.',
       src: 'vs-splash.html', hash: '', f: [[0, 'frame 0: fields off screen'], [50, '50 ms'], [100, '100 ms'], [160, '160 ms: fields nearly closed; names fading in'],
         [208, '208 ms: overshoot, 6u past'], [260, '260 ms: fields at rest (slow)'], [300, '300 ms: VS and the blade at 1.25'], [400, '400 ms: rest; the fighters start to move']] },
+    title: { k: 'TITLE · 6.2 · ENTRANCE, IDLE, PRESS', h: 'The band wipes in over 180 ms, the plate 60 ms behind it; START is accepted from frame 0',
+      p: 'When the intro movie ends or the title is reached. Idle: every 3 s a 40u bar crosses the plate over 600 ms. Pressed: the plate is paper for 80 ms, then the sweep to the menu.',
+      src: 'title.html', hash: '', f: [[0, 'frame 0: the band starts at the left edge'], [60, '60 ms: the plate starts from its leading edge'], [120, '120 ms'], [240, '240 ms: band and plate at rest'],
+        [2600, 'idle, 2.6 s: the bar a third across (swift)'], [2800, 'idle, 2.8 s: two thirds'], [REST, 'pressed: the plate is paper for micro (80 ms)', 'pressed'], [REST, 'rest']] },
+    loading: { k: 'LOADING · 6.1 · CONFIRM TO READY', h: 'The picture, the band and the plates stay put; only the band\'s words change',
+      p: 'A stage is confirmed. Its card is paper for 80 ms, the select\'s content leaves in 80 ms and the band wipes in from the left over 180 ms with the stage\'s name 48 ms behind. When the game reports the stage ready the name and the loader become READY on one frame.',
+      src: 'loading.html', hash: '', f: [[REST, 'before: the card is paper (micro)', 'confirmed', 'stage-select.html'], [0, 'frame 0: the select has left; the plates are in place; the band starts'], [60, '60 ms: the band a third across'], [120, '120 ms: the name arriving'],
+        [180, '180 ms: band at rest (base)'], [230, '230 ms: name at rest'], [REST, 'loading: the scan bar runs (1.4 s, swift)'], [REST, 'stage ready: READY, on one frame', 'ready']] },
+    toasts: { k: 'TOASTS · 6.14 · IN', h: 'A toast slides 60u from the right over 180 ms; it never takes focus',
+      p: 'The stack arrives over the main menu: the selection plate beneath keeps its row and keeps accepting input on every frame. The docked line and the in-match line use the same 180 ms from their own edge.',
+      src: 'toasts.html', hash: '', f: [[0, 'frame 0: 60u to the right, transparent'], [40, '40 ms'], [80, '80 ms'], [120, '120 ms'],
+        [180, '180 ms: at rest (base, snap)'], [REST, 'rest: the life bars drain linearly'], [REST, 'docked line on a select screen', 'select'], [REST, 'the line in a match, slot 2', 'match']] },
     rank: { k: 'RANK REVEAL · 6.8 · PROMOTION', h: 'The new rating is there on frame 0; the ladder grows for 300 ms, then the plate wipes under the name',
       p: 'No digit ever shows an intermediate value. The name is redrawn as the new rank inside the plate\'s current rect while the plate wipes (the split-colour rule of 4.7), so no frame shows the new rank without its plate.',
       src: 'rank-reveal.html', hash: '', f: [[0, 'frame 0: new rating and delta; old rank, no plate'], [100, '100 ms: the span grows (swift)'], [200, '200 ms'], [300, '300 ms: span complete; the plate starts'],

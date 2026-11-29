@@ -5,6 +5,7 @@
 <title>Main Stage / Online Play</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
 <style>
   .bg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 74% 42%, #14285e 0%, #0e1436 42%, var(--ink-900) 76%); }
 
@@ -90,6 +91,45 @@
   .scan { margin-top: 18px; height: 8px; background: var(--ok); transform: skewX(var(--slant)); }
   .mm .steps { margin-top: 14px; display: flex; gap: 22px; color: var(--haze); }
   .mm .steps b { color: var(--paper); font-weight: 500; } .mm .steps .on { color: var(--signal); }
+  /* ---------- mockup round 3: the states (the script at the foot shows an element only in the states its data-in names) ----------
+     (none) opponent found   #searching   #error (connection lost, the status text in full)   #signedout   #chat   and #r43 on any of them */
+  [hidden] { display: none !important; }
+  .mm.s { top: 790px; height: 150px; box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 6px 0 0 var(--signal), 10px 10px 0 rgba(5,6,15,0.55); }
+  .mm.e { box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 6px 0 0 var(--danger), 10px 10px 0 rgba(5,6,15,0.55); }
+  .mm .big { display: flex; align-items: baseline; gap: 18px; height: 50px; }
+  .mm .big .w { font: 800 54px/0.9 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .mm .big .el { font: 800 54px/0.9 'Barlow Condensed'; color: var(--signal); transform: skewX(var(--slant)); } .mm .big .el b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .mm .big .sub { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--haze); }
+  .mm.s .scan, .mm.e .scan { margin-top: 14px; background: var(--ink-600); position: relative; overflow: hidden; }
+  .mm.s .scan i { position: absolute; left: 38%; top: 0; bottom: 0; width: 26%; background: var(--signal); }
+  .mm.e .say { margin-top: 12px; color: var(--mist); max-width: 760px; } .mm.e .steps .x { color: var(--danger); }
+  /* signed out: one plate in the card's place */
+  .signin { position: absolute; left: 1010px; top: 150px; width: 846px; height: 550px; padding: 40px 36px 0; background: rgba(16,19,43,0.92); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 6px 0 0 var(--signal), 10px 10px 0 rgba(5,6,15,0.55); }
+  .signin .k { color: var(--haze); display: flex; align-items: center; gap: 10px; }
+  .signin h2 { margin-top: 18px; font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .signin p { margin-top: 22px; color: var(--mist); max-width: 640px; }
+  .signin .go { margin-top: 34px; display: inline-flex; align-items: center; gap: 14px; height: 64px; padding: 0 26px; background: var(--paper); color: var(--void); transform: skewX(var(--slant)); box-shadow: 8px 8px 0 rgba(5,6,15,0.55);
+    font: 800 34px/1 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase; }
+  .signin .go .gc { transform: skewX(var(--unslant)); }
+  .signin .facts { position: absolute; left: 36px; right: 36px; bottom: 36px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 24px; }
+  .signin .facts div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; color: var(--mist); font: 500 16px/22px 'Barlow'; } .signin .facts .mono { display: block; color: var(--haze); margin-bottom: 6px; }
+  body.s-signedout .row:not(.dis) .name { opacity: 0.28; } body.s-signedout .row.sel .name { opacity: 0.55; } body.s-signedout .row.sel .tail { opacity: 0.4; }
+  .dot.off { background: transparent; box-shadow: inset 0 0 0 2px var(--haze); }
+  /* chat: the last three lines, under the description (which is two lines at most), newest at the bottom, above the footer */
+  .chatcol { position: absolute; left: 64px; top: 876px; width: 700px; display: grid; gap: 8px; }
+  .chatcol div { height: 36px; display: flex; align-items: center; gap: 12px; background: rgba(10,12,28,0.96); box-shadow: inset 6px 0 0 var(--pc); padding: 0 14px 0 18px; }
+  .chatcol .chip { height: 22px; font-size: 16px; padding: 0 8px; } .chatcol .msg { font: 500 16px/22px 'Barlow'; } .chatcol .mono { margin-left: auto; color: var(--haze); }
+  .chatcol .p1 { --pc: var(--p1); } .chatcol .p2 { --pc: var(--p2); }
+
+  /* ---------- 4:3 (#r43; 6.4 had no note): the list's plate ends at x 620; the card and the console are 680u wide at x 700 ---------- */
+  body.s-r43 .eyebrow, body.s-r43 .svc, body.s-r43 .desc, body.s-r43 .chatcol { left: 60px; } body.s-r43 .desc, body.s-r43 .chatcol { width: 620px; }
+  body.s-r43 .row .name { white-space: nowrap; } body.s-r43 .row:not(.sel) .name { font-size: 56px; } body.s-r43 .row.dis .tail { margin-right: 96px; }
+  body.s-r43 .list { width: 700px; } body.s-r43 .row { padding-left: 60px; gap: 26px; } body.s-r43 .plate { width: 700px; } body.s-r43 .row .tail { margin-right: 126px; } body.s-r43 .row.sel .name { font-size: 74px; }
+  body.s-r43 .card, body.s-r43 .signin, body.s-r43 .mm { left: 700px; width: 680px; } body.s-r43 .card { padding: 30px 26px 0; } body.s-r43 .mm { padding: 20px 24px 0 30px; }
+  body.s-r43 .rank { grid-template-columns: 250px 1fr; gap: 0 20px; } body.s-r43 .rank .tier, body.s-r43 .rank .rt .n { font-size: 68px; } body.s-r43 .rank .rt .mono { display: none; }
+  body.s-r43 .net { gap: 0 16px; } body.s-r43 .net .h1 { font-size: 30px; } body.s-r43 .mm .tg { font-size: 76px; } body.s-r43 .mm .who .mono-l { display: none; } body.s-r43 .mm .opp { gap: 14px; }
+  body.s-r43 .mm .steps { gap: 14px; } body.s-r43 .mm:not(.s):not(.e) .steps span:first-child { font-size: 0; } body.s-r43 .mm:not(.s):not(.e) .steps span:first-child b { font-size: 13px; }
+  body.s-r43 .signin h2 { font-size: 76px; } body.s-r43 .signin .facts { grid-template-columns: repeat(2, 1fr); } body.s-r43 .signin .facts div:nth-child(3) { display: none; }
 </style>
 </head>
 <body>
@@ -99,7 +139,7 @@
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
 
   <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>ONLINE PLAY</div>
-  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+  <div class="status mono"><span data-in="found searching error chat"><span class="dot"></span>ONLINE</span><span data-in="found searching error chat">VSPR#417</span><span data-in="signedout"><span class="dot off"></span>SIGNED OUT</span><span>V1.0.30</span></div>
 
   <div class="eyebrow label-l"><i></i>Online Play</div>
   <div class="svc">
@@ -117,7 +157,7 @@
   </div>
   <p class="desc body">Competitive ranked sets with matchmaking rating. Best of three, stage strikes before game one. Left / Right switches Singles and Doubles.</p>
 
-  <div class="card">
+  <div class="card" data-in="found searching error chat">
     <div class="id">
       <div class="av ph"><span class="ph-tag">AVATAR</span></div>
       <div><div class="tg">Vesper</div><div class="code mono-l"><span class="dot"></span>VSPR#417<span class="c-haze">· SIGNED IN</span></div></div>
@@ -136,7 +176,34 @@
     </div>
   </div>
 
-  <div class="mm">
+  <!-- signed out: one plate; the rows that need an account are at 28% and stay selectable -->
+  <div class="signin" data-in="signedout">
+    <div class="k mono"><span class="dia" style="--dc:var(--signal)"></span>NOT SIGNED IN</div>
+    <h2>Sign in to<br>play online</h2>
+    <p class="body">Ranked, Unranked, Teams and Direct need a Slippi account. Signing in opens your browser once; this window keeps the session afterwards.</p>
+    <div class="go"><b class="gc a">A</b>Sign in</div>
+    <div class="facts">
+      <div><span class="mono">YOU KEEP</span>Your tag and connect code</div>
+      <div><span class="mono">YOU GET</span>A rank after five placement sets</div>
+      <div><span class="mono">OFFLINE</span>Every local mode works without it</div>
+    </div>
+  </div>
+
+  <!-- searching: the console at 150u -->
+  <div class="mm s" data-in="searching">
+    <div class="big"><span class="w">Searching</span><span class="el"><b>0</b>:<b>1</b><b>4</b></span><span class="sub label"><b class="gc b">B</b>Cancel</span></div>
+    <div class="scan"><i></i></div>
+    <div class="steps mono"><span class="on">QUEUE · RANKED SINGLES</span><span>OPPONENT FOUND</span><span>CONNECTING</span><span>CHARACTER SELECT</span></div>
+  </div>
+  <!-- connection lost: the edge turns danger, the bar empties, the status text is shown in full; it grows like the found state -->
+  <div class="mm e" data-in="error">
+    <div class="big"><span class="w">Connection lost</span><span class="sub label"><b class="gc a">A</b>Search again<b class="gc b" style="margin-left:14px">B</b>Close</span></div>
+    <p class="say body-s">The matchmaking service closed the connection (code 1006) after 0:41 in the queue. Your rating has not changed and no set was started. Check your network, or try again in a moment.</p>
+    <div class="scan"></div>
+    <div class="steps mono"><span class="x">QUEUE · STOPPED AT 0:41</span><span>OPPONENT FOUND</span><span>CONNECTING</span><span>CHARACTER SELECT</span></div>
+  </div>
+
+  <div class="mm" data-in="found chat">
     <div class="l1 mono"><span class="st"><span class="dot"></span>OPPONENT FOUND</span><span>IN 0:14</span><span class="sub label"><b class="gc b">B</b>Cancel</span></div>
     <div class="opp">
       <span class="vs">VS</span>
@@ -148,14 +215,34 @@
     <div class="steps mono"><span><b>QUEUE</b> RANKED SINGLES</span><span><b>OPPONENT FOUND</b></span><span class="on">CONNECTING</span><span>CHARACTER SELECT</span></div>
   </div>
 
+  <!-- chat (mockup round 3: it stacked upward from the console and covered the card's facts) -->
+  <div class="chatcol" data-in="chat">
+    <div class="p2"><span class="chip p2">P2</span><span class="msg">Good luck, have fun</span><span class="mono">0:09</span></div>
+    <div class="p1"><span class="chip p1">P1</span><span class="msg">You too</span><span class="mono">0:06</span></div>
+    <div class="p2"><span class="chip p2">P2</span><span class="msg">One moment</span><span class="mono">0:02</span></div>
+  </div>
+
   <div class="footer">
-    <span class="hint"><b class="gc b">B</b>Cancel search</span>
+    <span class="hint" data-in="found searching chat"><b class="gc b">B</b>Cancel search</span><span class="hint" data-in="error signedout"><b class="gc a">A</b>Select</span><span class="hint" data-in="error signedout"><b class="gc b">B</b>Back</span><span class="hint" data-in="chat"><b class="gc dp"></b>Chat</span>
     <span class="hint" style="opacity:.4"><b class="gc lr">L</b><b class="gc lr">R</b>Service</span>
     <span class="sp"></span>
     <span class="mono c-haze">ROLLBACK NETPLAY · CLEAN REPLAYS OFF</span>
   </div>
 </div>
+<div class="dev"><a href="#">Opponent found</a><a href="#searching">Searching</a><a href="#error">Connection lost</a><a href="#signedout">Signed out</a><a href="#chat">Chat</a><a href="#r43">4:3</a></div>
 <div class="note">ONLINE PLAY, OPPONENT FOUND · DIRECTION 6.4 · style frame, not a game capture · tags, ranks and numbers are invented; the avatar is a neutral stand-in</div>
 <script src="_stage.js"></script>
+<script>
+(function () {
+  var all = ['searching', 'error', 'signedout', 'chat'];
+  function apply() {
+    var st = 'found';
+    all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
 </body>
 </html>

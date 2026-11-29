@@ -196,6 +196,18 @@ $frames = [ordered]@{
   'pause-four-43'                    = F 'pause' 'p3 four r43' 1440 'pause-four-43'
   'pause-training-43'                = F 'pause' 'training r43' 1440 'pause-training-43'
   'settings-43'                      = F 'settings' 'r43' 1440 'settings-43'
+  'online-searching'                 = F 'online' 'searching' 1920 'online-searching'
+  'online-error'                     = F 'online' 'error' 1920 'online-error'
+  'online-signedout'                 = F 'online' 'signedout' 1920 'online-signedout'
+  'online-chat'                      = F 'online' 'chat' 1920 'online-chat'
+  'online-43'                        = F 'online' 'r43' 1440 'online-43'
+  'online-searching-43'              = F 'online' 'searching r43' 1440 'online-searching-43'
+  'toasts-43'                        = F 'toasts' 'r43' 1440 'toasts-43'
+  'toasts-match-43'                  = F 'toasts' 'match r43' 1440 'toasts-match-43'
+  'vs-splash-teams-43'               = F 'vs-splash' 'teams r43' 1440 'vs-splash-teams-43'
+  'motion-title'                     = F 'motion' 'title' 1920 'motion-title'
+  'motion-loading'                   = F 'motion' 'loading' 1920 'motion-loading'
+  'motion-toasts'                    = F 'motion' 'toasts' 1920 'motion-toasts'
   # end of designer A's round-3 block
 }
 if ($Jpg) {

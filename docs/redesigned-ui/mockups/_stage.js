@@ -19,7 +19,7 @@
     document.body.className = (base + ' ' + t.filter(Boolean).map(function (x) { return 's-' + x; }).join(' ')).trim();
   }
   addEventListener('resize', fit);
-  addEventListener('hashchange', state);
+  addEventListener('hashchange', function () { state(); fit(); });
   if (shot) {
     document.documentElement.classList.add('shot');
     var d = document.querySelector('.dev'); if (d) d.style.display = 'none';
@@ -35,6 +35,6 @@
     addEventListener('load', function () { freeze(); setTimeout(freeze, 0); setTimeout(freeze, 60); });
     addEventListener('hashchange', function () { setTimeout(freeze, 0); });
   }
-  fit();
   state();
+  fit();
 })();
