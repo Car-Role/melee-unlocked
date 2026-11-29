@@ -688,6 +688,7 @@ class VulkanBackend final : public Backend {
     cache_saver_.hold(frame_in_match(frame));   // timed cache saves wait for the next menu
     exact_frame_ = !frame_in_match(frame) &&
                    std::any_of(frame.copies.begin(), frame.copies.end(), [](const EfbCopy& c) { return !c.to_xfb; });
+    fresh_copies_.clear();
     const size_t original = frame.vertices.size();
     vertex_offsets_.assign(frame.draws.size(), kNoOverride);
     size_t extra = 0;
@@ -748,6 +749,8 @@ class VulkanBackend final : public Backend {
           if ((int64_t)(&command - frame.commands.data()) == frame.under_hand_command && screen) draw_under_hand(*screen);
           draw_video_slot_ = -1;
           draw(frame, dc, overrides ? overrides + command.index : nullptr, vertex_offsets_[command.index]);
+          last_draw_ortho_textured_ = dc.xf_regs[0x26] != 0 &&
+                                      std::any_of(std::begin(dc.textures), std::end(dc.textures), [](const TextureRef& t) { return t.used; });
           if (fullscreen && screen && fullscreen_slot == 1 && draw_video_slot_ == 1 && !background_drawn) {
             draw_video_background(fullscreen, fullscreen_slot, *screen);
             background_drawn = true;
@@ -2103,7 +2106,13 @@ class VulkanBackend final : public Backend {
     // every new scene, effect and stage piece in a first session. A frame that copies the picture
     // into a texture outside a match (a portrait, a stage screen) and a depth-texture draw still wait
     // for theirs, since what they draw lasts in that texture for the whole scene.
-    if (async_pipelines_ && !exact_frame_ && !(dc.bp.ztex2() & 12) && !worker_failed_.count(key)) {
+    // A draw of this frame's copy of a textured orthographic picture waits too (review round 4, H27):
+    // the magnifier's lens is the fighter drawn by its own orthographic camera into the EFB, copied,
+    // and drawn back by the HUD in the same frame; skipped, the lens was a hole over the stage for as
+    // long as the worker took (an empty lens on a cold shader cache). One pipeline, once; the recipes
+    // keep it after. Copies of untextured silhouettes (shadow maps) and of the perspective scene
+    // (reflections) are not marked, so the draws that read them still go to the worker.
+    if (async_pipelines_ && !exact_frame_ && !(dc.bp.ztex2() & 12) && !worker_failed_.count(key) && !samples_fresh_copy(dc)) {
       if (pending_pipelines_.insert(key).second) {
         std::lock_guard<std::mutex> lock(jobs_mutex_);
         jobs_.push_back({key, vs_hlsl, ps_hlsl});
@@ -2111,7 +2120,12 @@ class VulkanBackend final : public Backend {
       }
       return VK_NULL_HANDLE;
     }
+    const bool copy_wait = async_pipelines_ && !exact_frame_ && samples_fresh_copy(dc);
+    const auto t0 = std::chrono::steady_clock::now();
     VkPipeline p = game_pipeline(key, cached_module(key.vs, vs_hlsl, true), cached_module(key.ps, ps_hlsl, false));
+    if (copy_wait && ++copy_waits_ <= 8)
+      host::log("vulkan: built a pipeline for a draw of this frame's EFB copy in %.1f ms (%d this session)",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), copy_waits_);
     if (recipes_.size() < kMaxRecipes) remember_recipe({key.vs, key.ps, spirv_hash(vs_hlsl, true), spirv_hash(ps_hlsl, false), key.state, 0});
     return p;
   }
@@ -2190,6 +2204,15 @@ class VulkanBackend final : public Backend {
   std::thread worker_;
   std::unordered_set<PipelineKey, PipelineKeyHash> pending_pipelines_, worker_failed_;   // render thread only
   bool async_pipelines_ = false, exact_frame_ = false;
+  std::unordered_set<uint32_t> fresh_copies_;   // this frame's copies of a textured orthographic draw (guest address)
+  bool last_draw_ortho_textured_ = false;
+  int copy_waits_ = 0;
+  bool samples_fresh_copy(const DrawCall& dc) const {
+    if (fresh_copies_.empty()) return false;
+    for (const TextureRef& t : dc.textures)
+      if (t.used && fresh_copies_.count(t.addr & 0x3FFFFFFFu)) return true;
+    return false;
+  }
 
   void start_pipeline_worker() {
     const char* sync = std::getenv("MELEE_VULKAN_SYNC_PIPELINES");
@@ -2575,6 +2598,7 @@ class VulkanBackend final : public Backend {
       e = make_image(w, h, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
     }
     e.used = sequence_;
+    if (last_draw_ortho_textured_) fresh_copies_.insert(c.dest_addr & 0x3FFFFFFFu);
     Frame_& f = frames_[slot_];
     end_efb();
     Image& source = c.is_depth ? efb_depth_ : efb_color_;
