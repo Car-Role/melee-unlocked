@@ -12,7 +12,7 @@ struct LiveDoorDebug {
   bool shown = false;              // the model, not the portrait, was drawn
   int kind = -1;                   // the door's fighter in the snapshot
   int state = 0;                   // snapshot live_state
-  uint32_t age = ~0u;              // the view's age in presented frames
+  uint32_t age = ~0u;              // the view's age in game frames
   int view_kind = -1;              // the fighter the view's tag says it shows
   int view_seq = -1;               // the sequence byte of the view's tag
   int anim = -1;                   // snapshot live_anim: 1 playing, 0 a still model
@@ -47,7 +47,7 @@ inline void live_rect(ImVec2 a, ImVec2 b, float fb, ImVec2* out_a, ImVec2* out_b
 
 // When the door shows the live view rather than the portrait (live-3d.md 3.1 C and 7.4): the game says
 // the model is ready and the view's tag is the door's fighter, costume and sequence (the low byte the
-// token carries). A playing model's picture is at most two presented frames old; a still model (Motion
+// token carries). A playing model's picture is at most two game frames old; a still model (Motion
 // Reduced or Off) is drawn once, so for it the tag alone says the picture is current.
 inline bool live_view_current(bool locked, const MuRuiCssLive& lv, int char_kind, int costume,
                               const gx::live_view::View& view, bool have) {
@@ -1022,7 +1022,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
 
     // The live fighter (live-3d.md 3.4, phase L-A: door 1, locked): the engine's own picture of the
     // door's fighter replaces the portrait when the game says it is ready, the view's tag is this
-    // door's fighter and costume, and it is no older than two presented frames. Anything else is the
+    // door's fighter and costume, and it is no older than two game frames. Anything else is the
     // portrait, at once and silently (section 7). It never glides or scales: it is there or not.
     bool live_shown = false;
     if (i == 0 && (snap.active_flags & MU_RUI_FLAG_LIVE3D) && snap.snapshot_version >= 5) {

@@ -179,6 +179,8 @@ typedef struct L3Slot {
     FtPartsVis vis;
     u32 load_us;   /* the last load's time on the simulation thread */
     u8 drawn;      /* this seq's model has been drawn and copied out at least once */
+    u8 pose_new;   /* the pose changed since the last draw (a playing model is drawn only then) */
+    u8 phase;      /* a playing model's pose moves on every second select frame (L-B0, decision 18) */
 } L3Slot;
 
 static struct {
@@ -716,6 +718,8 @@ static void l3_css_frame(int running, const int locked[4], const int kinds[4], c
             s->state = MU_RUI_LIVE_NONE;
             s->anim = 0;
             s->drawn = 0;
+            s->pose_new = 1;
+            s->phase = 0;
             if (want != NULL) {
                 const unsigned long long l0 = mu_live3d_abi_ticks_us();
                 if (l3_make_scene() && l3_build(s, want, want_costume)) {
@@ -735,16 +739,29 @@ static void l3_css_frame(int running, const int locked[4], const int kinds[4], c
             }
         }
     }
-    /* The idle animation: ambient (DIRECTION 4.5), so Reduced and Off hold the first frame. */
+    /* The idle animation: ambient (DIRECTION 4.5), so Reduced and Off hold the first frame. A playing
+     * model's pose moves two animation frames on every second select frame, at the animation's own
+     * speed, and the model is drawn only on those frames (decision 18: half the draws, and the idle pose
+     * moves slowly). A loop always starts again on frame 0, so every loop shows the same poses: an
+     * animation of L frames repeats every L + (L & 1) select frames. */
     motion_still = (mu_rui_flags() & MU_RUI_FLAG_LIVE3D_STILL) != 0;
     if (s->state == MU_RUI_LIVE_READY && s->root != NULL) {
         if (!motion_still) {
-            s->frame += 1.0f;
-            if (s->end_frame > 0.0f && s->frame >= s->end_frame) {
-                s->frame = 0.0f;
-                HSD_JObjReqAnimAll(s->root, 0.0f);
+            s->phase ^= 1;
+            if (s->phase == 0) {
+                int step;
+                for (step = 0; step < 2; step++) {
+                    s->frame += 1.0f;
+                    if (s->end_frame > 0.0f && s->frame >= s->end_frame) {
+                        s->frame = 0.0f;
+                        HSD_JObjReqAnimAll(s->root, 0.0f);
+                        HSD_JObjAnimAll(s->root);
+                        break;   /* the loop starts on frame 0 */
+                    }
+                    HSD_JObjAnimAll(s->root);
+                }
+                s->pose_new = 1;
             }
-            HSD_JObjAnimAll(s->root);
             s->anim = 1;
         } else {
             s->anim = 0;
@@ -770,10 +787,10 @@ static void l3_copy(int slot, int clear_only, int kind, int costume, u32 seq)
     GXCopyTex(l3.copy_key[clear_only ? 1 : 0], GX_TRUE);
 }
 
-/* The camera callback, after the select's camera erased the screen. A playing model is drawn every
- * frame; a still one (Motion Reduced or Off) once, when it becomes ready, and again only when the host
- * asks (its texture was recreated or lost: MU_RUI_FLAG_LIVE3D_REDRAW0 << slot) (live-3d.md 3.1 C,
- * review ruling 4.4). The time is taken with the FIFO drained on both sides, so it includes the host's
+/* The camera callback, after the select's camera erased the screen. A playing model is drawn when its
+ * pose has moved (every second frame); a still one (Motion Reduced or Off) once, when it becomes ready;
+ * either again when the host asks (its texture was recreated or lost: MU_RUI_FLAG_LIVE3D_REDRAW0 <<
+ * slot) (live-3d.md 3.1 C, review ruling 4.4, decision 18). The time is taken with the FIFO drained on both sides, so it includes the host's
  * decode of the model's commands (the budget line's l3draw). */
 void mu_live3d_css_render(void)
 {
@@ -787,8 +804,8 @@ void mu_live3d_css_render(void)
         l3.fail == L3_FAIL_LATE) {
         return;
     }
-    if (!s->anim && s->drawn && !(mu_rui_flags() & (MU_RUI_FLAG_LIVE3D_REDRAW0 << 0))) {
-        return;   /* a still model whose picture the host holds */
+    if (s->drawn && !s->pose_new && !(mu_rui_flags() & (MU_RUI_FLAG_LIVE3D_REDRAW0 << 0))) {
+        return;   /* the host holds this pose's picture */
     }
     mu_wg_flush();
     t0 = mu_live3d_abi_ticks_us();
@@ -805,6 +822,7 @@ void mu_live3d_css_render(void)
         }
         HSD_CObjEndCurrent();
         s->drawn = 1;   /* only a model actually drawn counts as drawn (review P9) */
+        s->pose_new = 0;
         l3.draws = (u32) l3.draw_repeat;
     }
     l3_copy(0, 0, l3.fail == L3_FAIL_MISMATCH ? (s->kind ^ 1) : s->kind, s->costume, s->seq);

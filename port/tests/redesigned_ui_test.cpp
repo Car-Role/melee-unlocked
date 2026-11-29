@@ -583,10 +583,10 @@ void run_abi_and_options_tests() {
     gx::live_view::note_resolve(1, 2, 0, 7);
     gx::live_view::View v;
     expect(gx::live_view::get(1, &v) && v.kind == 2 && v.age == 0 && v.width == 240, "live view: fresh after a resolve");
-    gx::live_view::begin_frame();
-    gx::live_view::begin_frame();
-    gx::live_view::begin_frame();
-    expect(gx::live_view::get(1, &v) && v.age == 3, "live view: ages one per frame without a resolve");
+    gx::live_view::begin_frame();   // a repeated present of the same game frame: no older
+    expect(gx::live_view::get(1, &v) && v.age == 0, "live view: a repeated present does not age the view");
+    for (uint64_t k = 1; k <= 3; ++k) gx::live_view::note_game_frame(5000 + k);
+    expect(gx::live_view::get(1, &v) && v.age == 3, "live view: ages one per game frame without a resolve");
     gx::live_view::set_texture(1, 0, 0, 0);
     expect(!gx::live_view::get(1, &v), "live view: none once the texture is dropped");
 
@@ -614,8 +614,8 @@ void run_abi_and_options_tests() {
     lv.live_seq = 0x107;
     expect(!gx::redesigned_ui::live_door_current(false, lv, 2, 0, 1), "live door: an unlocked door is the portrait");
     expect(!gx::redesigned_ui::live_door_current(true, lv, 20, 0, 1), "live door: another fighter is the portrait");
-    for (int k = 0; k < 3; ++k) gx::live_view::begin_frame();
-    expect(!gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door: a playing model three frames old is the portrait");
+    for (uint64_t k = 1; k <= 3; ++k) gx::live_view::note_game_frame(6000 + k);
+    expect(!gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door: a playing model three game frames old is the portrait");
     lv.live_anim = 0;
     expect(gx::redesigned_ui::live_door_current(true, lv, 2, 0, 1), "live door (ruling 4.4): a still model's picture stays current");
 
@@ -693,6 +693,18 @@ void run_abi_and_options_tests() {
       for (int k = 0; k < 8; ++k) gx::live_view::note_game_frame(++seq);
       expect(gx::live_view::given_up(1) && !(gx::redesigned_ui::game_flags() & MU_RUI_FLAG_LIVE3D),
              "M4: eight unanswered redraw frames give the slot up");
+      gx::live_view::request(1, 0, 0);
+      // Decision 18: while the backend makes the model's textures off the frame, no redraw is asked for
+      // and nothing counts as unanswered; once they are ready the redraw bit is back.
+      gx::live_view::request(1, 240, 300);
+      gx::live_view::expect(1, true, 2, 0, 6);
+      gx::live_view::set_pending(1, true);
+      for (int k = 0; k < 12; ++k) gx::live_view::note_game_frame(++seq);
+      expect(!gx::live_view::given_up(1) && !(gx::redesigned_ui::game_flags() & MU_RUI_FLAG_LIVE3D_REDRAW_ALL),
+             "D18: a slot waiting for its textures asks for nothing and is not given up");
+      gx::live_view::set_pending(1, false);
+      expect((gx::redesigned_ui::game_flags() & (MU_RUI_FLAG_LIVE3D_REDRAW0 << 1)) != 0,
+             "D18: the redraw is asked for once the textures are ready");
       gx::live_view::request(1, 0, 0);
       gx::live_view::set_texture(1, 0, 0, 0);
       gx::redesigned_ui::set_flags(0);

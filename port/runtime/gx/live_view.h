@@ -24,7 +24,7 @@ struct View {
   uint64_t texture = 0;   // ImTextureID (0: none)
   int width = 0, height = 0;
   uint8_t kind = 0xFF, costume = 0, seq = 0;
-  uint32_t age = ~0u;     // game frames presented since the last resolve (0: this frame)
+  uint32_t age = ~0u;     // game frames since the last resolve (0: this game frame); repeated presents count nothing
 };
 
 // A slot with no texture, or a redraw request unanswered, for this many game frames in a row is given
@@ -39,11 +39,13 @@ struct Registry {
   std::atomic<uint32_t> game_word{0};
   uint32_t host_flags = 0;   // the seat's flags as the overlay last set them (redesigned_ui::set_flags)
   uint64_t frame = 0;
-  uint64_t game_sequence = 0;   // the last game frame counted for the give-up (note_game_frame)
+  uint64_t game_sequence = 0;   // the last game frame seen (note_game_frame)
+  uint64_t game_frames = 0;     // game frames seen: a view's age counts these
   struct Slot {
     int want_w = 0, want_h = 0;   // the overlay's request, pixels
     View view;
     uint64_t resolved_frame = 0;
+    uint64_t resolved_game_frame = 0;
     bool resolved = false;          // the texture holds a picture (cleared whenever the texture changes)
     uint32_t resolve_us_x100 = 0;  // budget line: the last resolve's recording time
     // What the overlay last expected this slot to show (the snapshot's ready model and its tag).
@@ -54,6 +56,9 @@ struct Registry {
     // until the overlay stops asking for the slot (the select is left).
     uint32_t frames_without_texture = 0, frames_unanswered = 0;
     bool given_up = false;
+    // The backend is still making the textures the slot's model needs (decoded off the frame,
+    // decision 18): no redraw is asked for and none counts as unanswered until they are ready.
+    bool pending = false;
   } slots[kSlots];
   // Budget line (live-3d.md 6): render-thread time this frame between each slot's two tagged copies,
   // resolve included, and the GPU time of the same spans (timestamps, read back a few frames late).
@@ -82,7 +87,7 @@ inline uint32_t redraw_mask_locked() {
   uint32_t m = 0;
   for (int i = 0; i < kSlots; ++i) {
     const auto& s = registry().slots[i];
-    if (s.given_up || !s.expect_ready || s.want_w <= 0 || s.want_h <= 0) continue;
+    if (s.given_up || s.pending || !s.expect_ready || s.want_w <= 0 || s.want_h <= 0) continue;
     if (!s.resolved || !s.view.texture || s.view.kind != s.expect_kind || s.view.costume != s.expect_costume ||
         s.view.seq != s.expect_seq) {
       m |= 1u << i;
@@ -178,6 +183,7 @@ inline void note_resolve(int slot, uint8_t kind, uint8_t costume, uint8_t seq) {
   s.view.costume = costume;
   s.view.seq = seq;
   s.resolved_frame = registry().frame;
+  s.resolved_game_frame = registry().game_frames;
   s.resolved = true;
   detail::publish_locked();
 }
@@ -236,6 +242,7 @@ inline void request(int slot, int w, int h) {
   if (w <= 0 || h <= 0) {
     s.expect_ready = false;
     s.given_up = false;
+    s.pending = false;
     s.frames_without_texture = s.frames_unanswered = 0;
   }
   detail::publish_locked();
@@ -274,6 +281,7 @@ inline void note_game_frame(uint64_t sequence) {
   Registry& r = registry();
   if (sequence == r.game_sequence) return;
   r.game_sequence = sequence;
+  ++r.game_frames;
   const uint32_t mask = detail::redraw_mask_locked();
   const bool on = r.supported.load(std::memory_order_relaxed);
   bool changed = false;
@@ -291,6 +299,15 @@ inline void note_game_frame(uint64_t sequence) {
   if (changed) detail::publish_locked();
 }
 
+// The backend: the slot's model waits for textures being made off the frame (true), or no longer.
+inline void set_pending(int slot, bool pending) {
+  if (slot < 0 || slot >= kSlots) return;
+  std::lock_guard<std::mutex> lock(registry().mutex);
+  if (registry().slots[slot].pending == pending) return;
+  registry().slots[slot].pending = pending;
+  detail::publish_locked();
+}
+
 inline bool given_up(int slot) {
   if (slot < 0 || slot >= kSlots) return false;
   std::lock_guard<std::mutex> lock(registry().mutex);
@@ -302,7 +319,7 @@ inline bool get(int slot, View* out) {
   std::lock_guard<std::mutex> lock(registry().mutex);
   const auto& s = registry().slots[slot];
   *out = s.view;
-  out->age = s.resolved ? (uint32_t)std::min<uint64_t>(registry().frame - s.resolved_frame, 0xFFFFFFFFu) : ~0u;
+  out->age = s.resolved ? (uint32_t)std::min<uint64_t>(registry().game_frames - s.resolved_game_frame, 0xFFFFFFFFu) : ~0u;
   return s.view.texture != 0 && s.resolved;
 }
 

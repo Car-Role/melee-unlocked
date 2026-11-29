@@ -472,6 +472,11 @@ class D3D12Backend : public Backend {
 #endif
     if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: settings destroyed / workers stop");
     stop_pso_workers(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: workers stopped");
+    if (live_decode_thread_.joinable()) {
+      { std::lock_guard<std::mutex> lock(live_decode_mutex_); live_decode_stop_ = true; }
+      live_decode_cv_.notify_all();
+      live_decode_thread_.join();
+    }
     integrate_compiled_psos(); flush_captures(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: captures flushed");
     cache_saver_.stop(); log_pipeline_stats("session", cache_saver_.saved_bytes());
     if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: pipeline cache saved");
@@ -825,6 +830,28 @@ class D3D12Backend : public Backend {
   bool live_span_open_[gx::live_view::kSlots] = {};
   int live_spans_open_ = 0;          // how many of them are open now
   bool live_given_up_[gx::live_view::kSlots] = {};   // a slot's give-up, logged once (live-3d.md rule 5.14)
+  // A live fighter's first draw (decision 18): the textures its draws need that are not yet in the
+  // cache are decoded on a worker thread, not in the frame. Until they are, the slot's copy is not
+  // resolved and the door keeps the portrait (a playing model is drawn again with its next pose, a still
+  // one on the redraw request); the texture is then made from the worker's levels.
+  struct LiveDecode {
+    std::shared_ptr<const TextureSnapshot> data;
+    uint32_t width = 0, height = 0, format = 0, levels = 0, tlut = 0;
+    std::vector<std::vector<uint8_t>> rgba;   // each level, RGBA8 (written by the worker before `done`)
+    ComPtr<ID3D12Resource> resource;           // made by the worker too, in COPY_DEST (null: make it in the frame)
+    std::atomic<bool> done{false};
+  };
+  std::unordered_map<uint64_t, std::shared_ptr<LiveDecode>> live_decodes_;   // render thread: texture key -> job
+  std::mutex live_decode_mutex_;
+  std::condition_variable live_decode_cv_;
+  std::deque<std::shared_ptr<LiveDecode>> live_decode_queue_;
+  std::thread live_decode_thread_;
+  bool live_decode_stop_ = false;
+  bool live_incomplete_[gx::live_view::kSlots] = {};   // this frame: the slot's textures are still decoding
+  uint32_t live_complete_tag_[gx::live_view::kSlots] = {};   // the tag (kind, costume, seq) last drawn complete; 0 none
+  std::vector<uint64_t> live_pending_keys_[gx::live_view::kSlots];   // the textures a slot waits for
+  bool live_texture_ready(const TextureRef& t, Surface surface, uint64_t* pending_key = nullptr);
+  void live_decode_worker();
   uint32_t live_span_draws_ = 0;     // draws recorded inside open spans this frame (budget line)
   void live_span(const EfbCopy& c, bool begin);
   void read_live_timers();
@@ -1149,7 +1176,7 @@ class D3D12Backend : public Backend {
   ID3D12PipelineState* efb_blit_pso();
   uint32_t msaa_samples_ = 1;
   int msaa_applied_ = 1;
-  void resolve_efb();
+  void resolve_efb(const D3D12_RECT* region = nullptr);
   uint32_t msaa_wanted() const;
   // MSAA draws only while nothing else reads the EFB itself: DLSS/XeSS and path tracing can be turned
   // on while the game runs, and their pipelines expect the single-sample targets.
@@ -1209,6 +1236,7 @@ class D3D12Backend : public Backend {
   void read_gpu_timers();
   int slot_ = 0;
   ComPtr<ID3D12GraphicsCommandList> list_;
+  ComPtr<ID3D12GraphicsCommandList1> list1_;   // ResolveSubresourceRegion (a live view's copy), when the runtime has it
   ComPtr<ID3D12Fence> fence_;
   HANDLE fence_event_ = nullptr;
   uint64_t fence_value_ = 0;
@@ -1416,6 +1444,7 @@ void D3D12Backend::init() {
 
   for (auto& a : allocators_) check(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "allocator");
   check(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocators_[0].Get(), nullptr, IID_PPV_ARGS(&list_)), "list");
+  if (FAILED(list_.As(&list1_))) list1_.Reset();
   if (dxr_device_ && FAILED(list_.As(&dxr_list_))) {
     dxr_device_.Reset();
     dxr_tier_ = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
@@ -1946,7 +1975,10 @@ ID3D12PipelineState* D3D12Backend::efb_blit_pso() {
   return blit_msaa_pso_.Get();
 }
 
-void D3D12Backend::resolve_efb() {
+// `region` (a live view's copy, decision 18): only that rectangle of the frame buffer is resolved, colour
+// and depth, instead of the whole frame; nothing else reads the single-sample copy before the next full
+// resolve, which every other copy and the present still make.
+void D3D12Backend::resolve_efb(const D3D12_RECT* region) {
   if (!msaa_on()) return;
   D3D12_RESOURCE_BARRIER b[3]{};
   for (auto& x : b) x.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1954,7 +1986,19 @@ void D3D12Backend::resolve_efb() {
   b[1].Transition = {efb_color_.Get(), 0, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST};
   b[2].Transition = {msaa_depth_.Get(), 0, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
   list_->ResourceBarrier(3, b);
-  list_->ResolveSubresource(efb_color_.Get(), 0, msaa_color_.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+  D3D12_RECT rect{0, 0, (LONG)efb_w_, (LONG)efb_h_};
+  if (region) {
+    rect.left = std::clamp<LONG>(region->left, 0, (LONG)efb_w_); rect.right = std::clamp<LONG>(region->right, rect.left, (LONG)efb_w_);
+    rect.top = std::clamp<LONG>(region->top, 0, (LONG)efb_h_); rect.bottom = std::clamp<LONG>(region->bottom, rect.top, (LONG)efb_h_);
+  }
+  if (region && list1_ && rect.right > rect.left && rect.bottom > rect.top) {
+    D3D12_RECT src = rect;
+    list1_->ResolveSubresourceRegion(efb_color_.Get(), 0, (UINT)rect.left, (UINT)rect.top, msaa_color_.Get(), 0, &src,
+                                     DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
+  } else {
+    list_->ResolveSubresource(efb_color_.Get(), 0, msaa_color_.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    rect = D3D12_RECT{0, 0, (LONG)efb_w_, (LONG)efb_h_};
+  }
   if (depth_resolve_pso_) {
     const uint32_t slot = reserve_srvs(4);
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = srv_heap_->GetCPUDescriptorHandleForHeapStart(); cpu.ptr += slot * srv_size_;
@@ -1964,8 +2008,8 @@ void D3D12Backend::resolve_efb() {
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = srv_heap_->GetGPUDescriptorHandleForHeapStart(); gpu.ptr += slot * srv_size_;
     D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_heap_->GetCPUDescriptorHandleForHeapStart();
     list_->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-    D3D12_VIEWPORT vp{0, 0, (float)efb_w_, (float)efb_h_, 0, 1}; D3D12_RECT sc{0, 0, (LONG)efb_w_, (LONG)efb_h_};
-    list_->RSSetViewports(1, &vp); list_->RSSetScissorRects(1, &sc);
+    D3D12_VIEWPORT vp{0, 0, (float)efb_w_, (float)efb_h_, 0, 1};
+    list_->RSSetViewports(1, &vp); list_->RSSetScissorRects(1, &rect);
     list_->SetPipelineState(depth_resolve_pso_.Get());
     list_->SetGraphicsRootSignature(blit_root_.Get());
     list_->SetGraphicsRootDescriptorTable(0, gpu);
@@ -3270,6 +3314,17 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
 
   // "Retro (64 style)": a texture larger than 64 x 64 is uploaded as its small copy (gx_retro.h).
   if (!replacement) replacement = look_replacement(t, look_surface_);
+  // A live fighter's texture being decoded on the worker (live_texture_ready): missing until it is done,
+  // then made from the worker's levels below. The slot is not resolved meanwhile.
+  std::shared_ptr<LiveDecode> live_decoded;
+  if (!replacement && !live_decodes_.empty()) {
+    auto job = live_decodes_.find(key);
+    if (job != live_decodes_.end()) {
+      if (!job->second->done.load(std::memory_order_acquire)) return nullptr;
+      live_decoded = job->second;
+      live_decodes_.erase(job);
+    }
+  }
   TextureEntry e;
   const uint32_t res_w = replacement ? replacement->width : t.width;
   const uint32_t res_h = replacement ? replacement->height : t.height;
@@ -3281,7 +3336,9 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
   rd.MipLevels = (UINT16)res_levels; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
   Stopwatch texture_sw;
   ++slow_.textures; slow_.texture_bytes += texture_bytes(res_w, res_h, res_levels);
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&e.resource));
+  HRESULT hr = S_OK;
+  if (live_decoded && live_decoded->resource) e.resource = std::move(live_decoded->resource);   // made off the frame
+  else hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&e.resource));
   if (out_of_video_memory(hr)) {
     // No room: free cached textures this frame has not drawn and try once more. If it still does
     // not fit, the draw goes ahead with this texture missing (the same empty descriptor an unused
@@ -3302,6 +3359,8 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
     if (replacement) {
       rgba = replacement->pixels.data() + replacement->level_offset[l];
       lw = replacement->level_width[l]; lh = replacement->level_height[l];
+    } else if (live_decoded && l < live_decoded->rgba.size()) {
+      rgba = live_decoded->rgba[l].data();   // decoded off the frame (decision 18)
     } else {
       texture_sw.lap();
       decode_texture(level_src, lw, lh, t.format, t.data->palette.data(), t.tlut_format, decode_scratch_);
@@ -4772,6 +4831,75 @@ void D3D12Backend::read_live_timers() {
   gx::live_view::note_gpu_time(us, true);
 }
 
+// Is this texture of a live fighter's draw ready to draw without decoding in the frame? Textures that
+// take another path (EFB copies, video, texture packs, a look's replacement) are drawn as always. A
+// cache miss is queued on the worker and reported not ready (decision 18).
+bool D3D12Backend::live_texture_ready(const TextureRef& t, Surface surface, uint64_t* pending_key) {
+  if (!t.used || !t.data || efb_copies_.count(t.addr)) return true;
+  const uint32_t meta[] = {t.width, t.height, t.format, t.mip_levels, t.tlut_format};
+  const uint64_t key = look_key(t.data->hash ^ hash_bytes(meta, sizeof meta), surface);
+  if (textures_.count(key)) return true;
+  if (pending_key) *pending_key = key;
+  {   // decoded: get_texture makes it from the worker's levels when the draw runs, before the copy
+    auto job = live_decodes_.find(key);
+    if (job != live_decodes_.end()) return job->second->done.load(std::memory_order_acquire);
+  }
+  // A video background or a texture pack's picture takes get_texture's own path, in the frame.
+  std::string name;
+  if (video_bg::wants_texture_names()) {
+    name = texpack::base_name(t, *t.data);
+    int video_slot = -1;
+    if (video_bg::lookup(name, t.width, t.height, &video_slot)) return true;
+  }
+  if (texpack::enabled() || texpack::dumping() || texpack::cosmetics_enabled()) {
+    if (name.empty()) name = texpack::base_name(t, *t.data);
+    if (texpack::dumping() || texpack::has(name)) return true;
+  }
+  if (look_replacement(t, surface)) return true;
+  auto job = std::make_shared<LiveDecode>();
+  job->data = t.data; job->width = t.width; job->height = t.height; job->format = t.format;
+  job->levels = t.mip_levels; job->tlut = t.tlut_format;
+  live_decodes_[key] = job;
+  {
+    std::lock_guard<std::mutex> lock(live_decode_mutex_);
+    live_decode_queue_.push_back(job);
+    if (!live_decode_thread_.joinable()) live_decode_thread_ = std::thread([this] { live_decode_worker(); });
+  }
+  live_decode_cv_.notify_one();
+  return false;
+}
+
+void D3D12Backend::live_decode_worker() {
+  for (;;) {
+    std::shared_ptr<LiveDecode> job;
+    {
+      std::unique_lock<std::mutex> lock(live_decode_mutex_);
+      live_decode_cv_.wait(lock, [&] { return live_decode_stop_ || !live_decode_queue_.empty(); });
+      if (live_decode_stop_) return;
+      job = std::move(live_decode_queue_.front());
+      live_decode_queue_.pop_front();
+    }
+    const uint8_t* src = job->data->image.data();
+    uint32_t lw = job->width, lh = job->height;
+    job->rgba.resize(job->levels);
+    for (uint32_t l = 0; l < job->levels && lw && lh; ++l) {
+      decode_texture(src, lw, lh, job->format, job->data->palette.data(), job->tlut, job->rgba[l]);
+      src += texture_level_bytes(lw, lh, job->format);
+      lw = std::max(1u, lw / 2); lh = std::max(1u, lh / 2);
+    }
+    // The resource as get_texture would make it (the device is free-threaded). Out of video memory
+    // leaves it to get_texture, which frees cached textures and tries again in the frame.
+    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = job->width; rd.Height = job->height; rd.DepthOrArraySize = 1;
+    rd.MipLevels = (UINT16)job->levels; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
+    if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                IID_PPV_ARGS(&job->resource))))
+      job->resource.Reset();
+    job->done.store(true, std::memory_order_release);
+  }
+}
+
 void D3D12Backend::live_views_begin(const Frame& frame) {
   const bool on = live_supported();
   gx::live_view::set_supported(on);
@@ -4839,11 +4967,56 @@ void D3D12Backend::live_views_begin(const Frame& frame) {
     for (const EfbCopy& c : frame.copies) tokens += c.live_slot >= 0 ? 1 : 0;
     gx::live_view::note_tokens(tokens);
   }
+  // A slot whose draws need a texture still decoding on the worker is not resolved this frame
+  // (live_texture_ready; decision 18): the door keeps what it shows, never a half-textured fighter.
+  // A slot whose model has drawn complete under the same tag is not scanned again: its textures are in
+  // the cache (and should one have been dropped since, get_texture makes it in the frame as before).
+  for (bool& b : live_incomplete_) b = false;
+  // A slot waiting for textures stops waiting once every one of them is decoded (or already made):
+  // the host then asks for a draw again (live_view::set_pending).
+  for (int i = 0; i < gx::live_view::kSlots; ++i) {
+    auto& keys = live_pending_keys_[i];
+    if (keys.empty()) continue;
+    bool ready = true;
+    for (uint64_t k : keys) {
+      auto job = live_decodes_.find(k);
+      if (job != live_decodes_.end() && !job->second->done.load(std::memory_order_acquire)) ready = false;
+    }
+    if (ready) { keys.clear(); gx::live_view::set_pending(i, false); }
+  }
+  if (on) {
+    int open = -1;
+    for (const FrameCommand& cmd : frame.commands) {
+      if (cmd.kind != FrameCommand::Draw) {
+        const EfbCopy& c = frame.copies[cmd.index];
+        if (c.live_slot >= 0 && c.live_slot < gx::live_view::kSlots) {
+          const uint32_t tag = 0x1000000u | (uint32_t)c.live_kind << 16 | (uint32_t)c.live_costume << 8 | c.live_seq;
+          open = (c.live_flags & 1) && live_complete_tag_[c.live_slot] != tag ? c.live_slot : -1;
+        }
+        continue;
+      }
+      if (open < 0) continue;
+      const DrawCall& dc = frame.draws[cmd.index];
+      if (lightweight_flat(lightweight_filter_, dc)) continue;
+      const Surface surface = look_surface(lightweight_filter_, dc);
+      for (const TextureRef& tex : dc.textures) {
+        uint64_t key = 0;
+        if (live_texture_ready(tex, surface, &key)) continue;
+        live_incomplete_[open] = true;
+        if (std::find(live_pending_keys_[open].begin(), live_pending_keys_[open].end(), key) == live_pending_keys_[open].end())
+          live_pending_keys_[open].push_back(key);
+      }
+    }
+  }
+  for (int i = 0; i < gx::live_view::kSlots; ++i)
+    if (live_incomplete_[i]) gx::live_view::set_pending(i, true);
   // This frame's tagged copies resolve before the overlay draws (later on this command list), so the
   // overlay may show them now. A slot with no copy this frame ages.
   if (on) {
     for (const EfbCopy& c : frame.copies) {
       if (c.live_slot < 0 || c.live_slot >= gx::live_view::kSlots || (c.live_flags & 1) || !live_[c.live_slot].tex) continue;
+      if (live_incomplete_[c.live_slot]) continue;
+      live_complete_tag_[c.live_slot] = 0x1000000u | (uint32_t)c.live_kind << 16 | (uint32_t)c.live_costume << 8 | c.live_seq;
       gx::live_view::note_resolve(c.live_slot, c.live_kind, c.live_costume, c.live_seq);
     }
   }
@@ -4909,7 +5082,14 @@ void D3D12Backend::execute_copy(const EfbCopy& c) {
   // every copy's does; a clear-only one has nothing else to do, so it resolves no multisampled
   // frame buffer either (review P2).
   if (c.live_slot >= 0) {
-    if (!(c.live_flags & 1)) { resolve_efb(); live_view_resolve(c); }
+    if (!(c.live_flags & 1) && !(c.live_slot < gx::live_view::kSlots && live_incomplete_[c.live_slot])) {
+      // Only the copied rectangle, with a texel's margin for the box filter (decision 18).
+      const LONG s = (LONG)scale_;
+      const D3D12_RECT region{(LONG)c.src_x * s - 1, (LONG)c.src_y * s - 1, ((LONG)c.src_x + (LONG)c.src_w) * s + 1,
+                              ((LONG)c.src_y + (LONG)c.src_h) * s + 1};
+      resolve_efb(&region);
+      live_view_resolve(c);
+    }
     return;
   }
   resolve_efb();
@@ -5856,7 +6036,10 @@ static void dump_frame(const Frame& frame, const std::string& path) {
 
 void D3D12Backend::log_slow_frame(const Frame& frame, double seconds) {
   const double ms = seconds * 1e3;
-  if (ms < 10.0 || !in_match_ || slow_logged_ >= 200) return;
+  // MELEE_TEST_SLOW_FRAME_MS=<ms> (tests): any screen, from that length (the live fighter's first draw).
+  static const double test_ms = [] { const char* v = host::test_env::getenv("MELEE_TEST_SLOW_FRAME_MS"); return v ? std::atof(v) : 0.0; }();
+  if (test_ms > 0.0 ? ms < test_ms : (ms < 10.0 || !in_match_)) return;
+  if (slow_logged_ >= 200) return;
   ++slow_logged_;
   const SlowFrameCost& c = slow_;
   host::log("d3d12: slow frame %llu: submit %.1f ms; %u new textures (%.2f MB: create %.1f, decode %.1f, copy %.1f ms); "
