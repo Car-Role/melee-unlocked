@@ -13,7 +13,7 @@
   .side { position: absolute; top: -80px; bottom: -80px; transform: skewX(var(--slant)); }
   .side.l { left: -300px; width: 1248px; transform-origin: 100% 50%; z-index: 2; box-shadow: 3px 0 0 var(--void), 21px 0 0 var(--paper), 24px 0 0 var(--void);
     animation: inl var(--t-slow) var(--e-snap) both; }
-  .side.r { left: 960px; right: -300px; transform-origin: 0 50%; background: linear-gradient(192deg, var(--pc) 0%, var(--pcd) 82%); animation: inr var(--t-slow) var(--e-snap) both; }
+  .side.r { left: 960px; right: -300px; transform-origin: 0 50%; background: linear-gradient(192deg, var(--pc) 0%, var(--pcd) 82%) !important; animation: inr var(--t-slow) var(--e-snap) both; }
   @keyframes inl { from { transform: skewX(var(--slant)) translateX(-1100px); } 80% { transform: skewX(var(--slant)) translateX(6px); } }
   @keyframes inr { from { transform: skewX(var(--slant)) translateX(1100px); } 80% { transform: skewX(var(--slant)) translateX(-6px); } }
   .side .ht { -webkit-mask-image: linear-gradient(90deg, transparent 10%, #000 100%); mask-image: linear-gradient(90deg, transparent 10%, #000 100%); }
@@ -22,33 +22,36 @@
   .side.l .num { right: 250px; } .side.r .num { left: 330px; }
 
   /* the fighters: 750u high, standing on the bar, facing each other */
-  .fig { top: 180px; width: 682px; height: 750px; z-index: 3; animation: figin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  [hidden] { display: none !important; }
+  .fig { top: 200px; width: 682px; height: 750px; z-index: 3; animation: figin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
   .fig.a { left: 214px; } .fig.b { left: 1024px; }
   @keyframes figin { from { opacity: 0; } }
-  .ph-tag.fa { left: 300px; top: 150px; z-index: 3; color: rgba(5,6,15,0.7); } .ph-tag.fb { right: 300px; top: 150px; z-index: 3; color: rgba(5,6,15,0.7); }
+  .ph-tag.fa { left: 300px; top: 170px; z-index: 3; color: rgba(5,6,15,0.7); } .ph-tag.fb { right: 300px; top: 170px; z-index: 3; color: rgba(5,6,15,0.7); }
 
-  .meta { position: absolute; top: 44px; z-index: 4; display: flex; gap: 14px; align-items: center; color: rgba(5,6,15,0.82); }
-  .meta b { font-weight: 700; color: var(--void); } .meta i { width: 18px; height: 1px; background: rgba(5,6,15,0.5); }
+  .meta { position: absolute; top: 44px; z-index: 4; display: flex; gap: 14px; align-items: center; color: rgba(5,6,15,0.82); font: 600 18px/1 'Barlow'; letter-spacing: 0.10em; text-transform: uppercase; }
+  .meta b { font-weight: 700; color: var(--void); } .meta i { width: 18px; height: 2px; background: rgba(5,6,15,0.6); }
   .meta.l { left: 110px; } .meta.r { right: 110px; }
 
   /* names: always in front of the fighter */
-  .nm { position: absolute; bottom: 170px; z-index: 5; font: 800 200px/0.82 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); letter-spacing: -0.01em; white-space: nowrap;
+  .nm { position: absolute; bottom: 150px; z-index: 5; font: 800 200px/0.82 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); letter-spacing: -0.01em; white-space: nowrap;
     transform: skewX(var(--slant)); text-shadow: 12px 12px 0 rgba(5,6,15,0.55); animation: nmin var(--t-base) var(--e-snap) both; animation-delay: 120ms; }
-  .nm small { display: block; font: 600 18px/1 'Barlow'; letter-spacing: 0.10em; color: rgba(5,6,15,0.82); text-shadow: none; margin-bottom: 12px; transform: skewX(var(--unslant)); }
+  .nm small { display: flex; align-items: center; gap: 10px; font: 600 18px/1 'Barlow'; letter-spacing: 0.10em; color: var(--paper); text-shadow: 2px 2px 0 rgba(5,6,15,0.55); margin-bottom: 12px; transform: skewX(var(--unslant)); }
+  .nm small .em { width: 30px; height: 30px; filter: drop-shadow(2px 2px 0 rgba(5,6,15,0.55)); } .nm.r small { flex-direction: row-reverse; }
   .nm.l { left: 110px; transform-origin: 0 100%; } .nm.l small { transform-origin: 0 100%; }
-  .nm.r { right: 110px; text-align: right; transform-origin: 100% 100%; } .nm.r small { transform-origin: 100% 100%; }
+  .nm.r { right: 146px; text-align: right; transform-origin: 100% 100%; }    /* 36u in from the margin: the shear and the shadow of a 200u name end at x 1810 */ .nm.r small { transform-origin: 100% 100%; }
   @keyframes nmin { from { opacity: 0; } }
 
   /* VS: paper, void outline equal to its shadow offset (the rule of GO! and the damage digits) */
-  .vs { position: absolute; left: 0; right: 0; top: 372px; z-index: 6; text-align: center; font: 900 300px/0.84 'Barlow Condensed'; color: var(--paper); letter-spacing: -0.02em;
+  .vs { position: absolute; left: 0; right: 0; top: 382px; z-index: 6; text-align: center; font: 900 300px/0.84 'Barlow Condensed'; color: var(--paper); letter-spacing: -0.02em;
     -webkit-text-stroke: 28px var(--void); paint-order: stroke fill; text-shadow: 14px 14px 0 rgba(5,6,15,0.6); transform: skewX(var(--slant));
     animation: vsin var(--t-fast) var(--e-snap) both; animation-delay: 220ms; }
   @keyframes vsin { from { opacity: 0; transform: skewX(var(--slant)) scale(1.5); } }
 
   /* the lower third: one bar under both fighters, each side's edge in its own colour */
-  .bar { position: absolute; left: 0; right: 0; top: 930px; height: 110px; z-index: 4; background: var(--ink-900); }
-  .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p1) 0 50%, var(--p2) 50% 100%); }
-  .who { position: absolute; top: 18px; display: grid; gap: 10px; }
+  .bar { position: absolute; left: 0; right: 0; top: 950px; height: 130px; z-index: 4; background: var(--ink-900); }
+  .bar::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--p1) 0 50%, var(--rc, var(--p2)) 50% 100%); }
+  body.s-offline .bar { --rc: var(--p4); }
+  .who { position: absolute; top: 22px; display: grid; gap: 12px; }
   .who.l { left: 110px; } .who.r { right: 110px; justify-items: end; }
   .who .r1 { display: flex; align-items: center; gap: 14px; }
   .who .chip { height: 44px; font-size: 30px; padding: 0 14px; }
@@ -56,49 +59,95 @@
   .who .r2 { display: flex; align-items: center; gap: 12px; color: var(--mist); }
   .who .r2 .rt { font: 700 26px/1 'Barlow Condensed'; color: var(--paper); }
   .who .r2 .mono-l { color: var(--haze); }
-  .mid { position: absolute; left: 770px; top: 918px; width: 380px; height: 134px; z-index: 5; background: var(--paper); color: var(--void); transform: skewX(var(--slant));
+  .mid { position: absolute; left: 770px; top: 938px; width: 380px; height: 130px; z-index: 5; background: var(--paper); color: var(--void); transform: skewX(var(--slant));
     box-shadow: 10px 10px 0 rgba(5,6,15,0.55); display: grid; place-content: center; justify-items: center; gap: 8px; animation: vsin var(--t-fast) var(--e-snap) both; animation-delay: 220ms; }
   .mid .g { font: 900 64px/0.84 'Barlow Condensed'; letter-spacing: 0.02em; text-transform: uppercase; }
   .mid .mono { font-weight: 700; transform: skewX(var(--unslant)); }
-  .pips { position: absolute; top: 973px; z-index: 5; display: flex; gap: 14px; } .pips.l { left: 700px; } .pips.r { left: 1180px; }
-  .pips i { width: 14px; height: 14px; transform: rotate(45deg); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); }
+  .pips { position: absolute; top: 1003px; z-index: 5; display: flex; gap: 18px; } .pips.l { left: 672px; } .pips.r { left: 1178px; }
+  .pips i { width: 20px; height: 20px; transform: rotate(45deg); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); }
+  .who .r2 .lv { font: 700 26px/1 'Barlow Condensed'; color: var(--paper); letter-spacing: 0.04em; }
+  /* teams: two fighters a side at 560u, the nearer one in front; the two names stack at 120u */
+  .fig.t2 { top: 390px; width: 509px; height: 560px; } .nm.two { font-size: 120px; line-height: 0.86; }
   .foot { position: absolute; left: 110px; right: 110px; top: 1050px; z-index: 4; display: flex; justify-content: space-between; color: rgba(5,6,15,0.82); }
 </style>
 </head>
 <body>
 <div class="stage">
-  <div class="side r p2 pfield"><div class="ht halftone"></div><div class="num">2</div></div>
-  <div class="side l p1 pfield"><div class="ht halftone"></div><div class="num">1</div></div>
+  <div class="side r pfield" id="sr"><div class="ht halftone"></div><div class="num" data-in="std">2</div><div class="num" data-in="offline">4</div></div>
+  <div class="side l pfield" id="sl"><div class="ht halftone"></div><div class="num" data-in="std offline">1</div></div>
 
-  <div class="meta l mono"><b>RANKED SINGLES</b><i></i>SLIPPI<i></i>GAME 1 OF 3</div>
-  <div class="meta r mono"><b>BATTLEFIELD</b><i></i>4 STOCK<i></i>8:00</div>
+  <div class="meta l" data-in="std"><b>Ranked singles</b><i></i>Slippi<i></i>Game 1 of 3</div>
+  <div class="meta l" data-in="offline"><b>VS. Mode</b><i></i>Melee</div>
+  <div class="meta l" data-in="teams"><b>VS. Mode</b><i></i>Team Melee</div>
+  <div class="meta r"><b>Battlefield</b><i></i>4 stock<i></i>8:00</div>
 
-  <!-- the live 3D fighters (stand-ins): P1 faces right, P2 faces left; each rim light is its own blade's colour -->
-  <div class="fig a p1 flip"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
-  <div class="fig b p2"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <!-- the live 3D fighters (stand-ins): the left side faces right, the right side faces left; each rim light is its own field's colour -->
+  <div class="fig a flip" data-in="std offline" id="fa"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig b" data-in="std offline" id="fb"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig t2 flip p1" data-in="teams" style="left:150px"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig t2 flip p1" data-in="teams" style="left:420px;z-index:3"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig t2 p2" data-in="teams" style="left:1260px"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
+  <div class="fig t2 p2" data-in="teams" style="left:990px;z-index:3"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMax meet"><use href="#man"/></svg></div>
   <span class="ph-tag fa">LIVE 3D · STAND-IN</span><span class="ph-tag fb">LIVE 3D · STAND-IN</span>
 
-  <div class="nm l"><small>STAR FOX</small>Fox</div>
-  <div class="nm r"><small>FIRE EMBLEM</small>Marth</div>
+  <div class="nm l" data-in="std offline"><small><svg class="em"><use href="#em1"/></svg>STAR FOX</small>Fox</div>
+  <div class="nm r" data-in="std"><small><svg class="em"><use href="#em2"/></svg>FIRE EMBLEM</small>Marth</div>
+  <div class="nm r" data-in="offline"><small><svg class="em"><use href="#em3"/></svg>POKEMON</small>Pikachu</div>
+  <div class="nm l two" data-in="teams"><small>RED TEAM</small>Fox<br>Peach</div>
+  <div class="nm r two" data-in="teams"><small>BLUE TEAM</small>Marth<br>Sheik</div>
 
   <div class="vs">VS</div>
 
   <div class="bar">
-    <div class="who l">
+    <div class="who l" data-in="std">
       <div class="r1"><span class="chip p1">P1</span><span class="tg">Vesper</span></div>
       <div class="r2"><span class="rkb">Gold II</span><span class="rt tnum">1642.8</span><span class="mono-l">VSPR#417</span></div>
     </div>
-    <div class="who r">
+    <div class="who r" data-in="std">
       <div class="r1"><span class="tg">Nova</span><span class="chip p2">P2</span></div>
       <div class="r2"><span class="mono-l">NOVA#404</span><span class="rt tnum">1712.3</span><span class="rkb">Platinum I</span></div>
     </div>
+    <!-- offline: the second row carries what the door's bottom bar carries, or is left out -->
+    <div class="who l" data-in="offline" style="top:40px"><div class="r1"><span class="chip p1">P1</span><span class="tg">Vesper</span></div></div>
+    <div class="who r" data-in="offline">
+      <div class="r1"><span class="tg">CPU</span><span class="chip p4">P4</span></div>
+      <div class="r2"><span class="label c-haze">Level</span><span class="lv">9</span></div>
+    </div>
+    <div class="who l" data-in="teams">
+      <div class="r1"><span class="chip p1">P1</span><span class="tg" style="font-size:44px">Vesper</span></div>
+      <div class="r1"><span class="chip p1">P3</span><span class="tg" style="font-size:44px">Kite</span></div>
+    </div>
+    <div class="who r" data-in="teams">
+      <div class="r1"><span class="tg" style="font-size:44px">Nova</span><span class="chip p2">P2</span></div>
+      <div class="r1"><span class="tg" style="font-size:44px">Orrin</span><span class="chip p2">P4</span></div>
+    </div>
   </div>
-  <div class="pips l"><i></i><i></i></div>
-  <div class="pips r"><i></i><i></i></div>
-  <div class="mid"><span class="g">Game 1</span><span class="mono">BEST OF 3 · FIRST TO 2</span></div>
+  <div class="pips l" data-in="std"><i></i><i></i></div>
+  <div class="pips r" data-in="std"><i></i><i></i></div>
+  <div class="mid" data-in="std"><span class="g">Game 1</span><span class="mono">BEST OF 3 · FIRST TO 2</span></div>
+  <!-- outside a set the blade carries the mode's name and no pips are drawn -->
+  <div class="mid" data-in="offline"><span class="g">Melee</span><span class="mono">VS. MODE · 4 STOCK · 8:00</span></div>
+  <div class="mid" data-in="teams"><span class="g">Team Melee</span><span class="mono">2 VS 2 · 4 STOCK · 8:00</span></div>
 </div>
 <div class="note">VS SPLASH · DIRECTION 6.8 · mockup round 2 · style frame, not a game capture · the figures stand in for the live 3D fighters the game's own engine renders (an original mannequin, no game art); tags, ranks and numbers are invented</div>
 <script src="_man.js"></script>
+<script src="_emblems.js"></script>
 <script src="_stage.js"></script>
+<script>
+/* states: (none) ranked 1v1; #offline (VS. Mode against a CPU on port 4); #teams */
+(function () {
+  var all = ['offline', 'teams'];
+  function apply() {
+    var st = 'std';
+    all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+    var r = st === 'offline' ? 'p4' : 'p2';
+    document.getElementById('sl').className = 'side l pfield p1'; document.getElementById('sr').className = 'side r pfield ' + r;
+    document.getElementById('fa').className = 'fig a flip p1'; document.getElementById('fb').className = 'fig b ' + r;
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
 </body>
 </html>

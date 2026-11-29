@@ -7,9 +7,22 @@
 <link rel="stylesheet" href="_system.css">
 <style>
   /* ---- stand-in for the game's own title scene (logo, 3D background, copyright line). Not part of the design. ---- */
-  .scene { position: absolute; inset: 0; background:
-      repeating-linear-gradient(100deg, transparent 0 21px, rgba(142,151,201,0.07) 21px 22px),
-      radial-gradient(ellipse 60% 55% at 50% 38%, #2a2f55 0%, #171a36 48%, #0b0d1c 100%); }
+  /* mockup round 3: no hatch (it read as design). Two stand-ins: a dark frame of the scene and, with #bright, the
+     brightest and busiest one, which is the case the solid band and plate exist for. */
+  .scene { position: absolute; inset: 0; background: radial-gradient(ellipse 60% 55% at 50% 38%, #2a2f55 0%, #171a36 48%, #0b0d1c 100%); }
+  body.s-bright .scene { background:
+      linear-gradient(115deg, transparent 0 38%, rgba(255,255,255,0.75) 38% 46%, transparent 46% 58%, rgba(255,255,255,0.5) 58% 61%, transparent 61%),
+      radial-gradient(ellipse 70% 60% at 50% 40%, #ffffff 0%, #fff3c4 28%, #ffc27a 58%, #f08a6a 100%); }
+  body.s-bright .slot { box-shadow: inset 0 0 0 1px rgba(5,6,15,0.55); } body.s-bright .slot .ph-tag { background: rgba(10,12,28,0.9); color: var(--paper); }
+  body.s-bright .slot svg { stroke: rgba(5,6,15,0.3); }
+  .slot.gp { left: 660px; top: 690px; width: 600px; height: 40px; box-shadow: none; outline: 1px dashed rgba(142,151,201,0.6); }
+  body.s-bright .slot.gp { box-shadow: none; outline-color: rgba(5,6,15,0.6); }
+  .slot.gp .ph-tag { padding: 0 10px; font-size: 11px; background: transparent; }
+  /* states */
+  .only-off { display: none; } body.s-offline .only-off { display: inline; } body.s-offline .only-on { display: none; }
+  .dot.hollow { background: transparent; box-shadow: inset 0 0 0 2px var(--haze); }
+  body.s-pressed .plate { background: var(--paper); box-shadow: 10px 10px 0 rgba(5,6,15,0.55); }       /* pressed: the plate is paper for micro (80 ms), then the sweep */
+  body.s-pressed .plate span { color: var(--void); } body.s-pressed .plate::after, body.s-pressed .plate::before { background: var(--void); }
   .slot { position: absolute; box-shadow: inset 0 0 0 1px rgba(142,151,201,0.45); display: grid; place-items: center; text-align: center; }
   .slot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   .slot .ph-tag { position: relative; background: #171a36; padding: 8px 14px; font-size: 13px; line-height: 20px; color: rgba(197,203,234,0.8); white-space: normal; }
@@ -43,15 +56,17 @@
     <svg viewBox="0 0 960 470" preserveAspectRatio="none" fill="none" stroke="rgba(142,151,201,0.22)" stroke-width="1"><path d="M0 0L960 470M960 0L0 470"/></svg>
     <span class="ph-tag">STAND-IN · THE GAME'S OWN TITLE SCENE<br>LOGO AND 3D BACKGROUND ARE RENDERED BY THE GAME FROM THE PLAYER'S DISC</span>
   </div>
+  <div class="slot gp"><span class="ph-tag">THE GAME'S OWN PROMPT STOOD HERE · HIDDEN WHILE THE PLATE SHOWS</span></div>
   <div class="slot copy"><span class="ph-tag">STAND-IN · THE GAME'S COPYRIGHT LINE, LEFT UNCOVERED</span></div>
 
   <div class="band mono">
     <span class="l"><b>MELEE UNLOCKED</b><i></i>V1.0.30</span>
-    <span class="r"><span><span class="dot"></span><b>ONLINE</b></span><span>VSPR#417</span></span>
+    <span class="r"><span class="only-on"><span class="dot"></span><b>ONLINE</b></span><span class="only-on">VSPR#417</span><span class="only-off"><span class="dot hollow"></span><b>OFFLINE</b></span><span class="only-off">SIGN IN UNDER ONLINE PLAY</span></span>
   </div>
   <div class="plate"><span>Press Start</span></div>
 </div>
-<div class="note">TITLE · DIRECTION 6.2 · style frame, not a game capture · the hatched field and the two outlined slots stand in for the game's own title scene, which keeps rendering from the player's disc</div>
+<div class="dev"><a href="#">Idle</a><a href="#bright">Over the brightest frame</a><a href="#pressed">Pressed</a><a href="#offline">Offline</a></div>
+<div class="note">TITLE · DIRECTION 6.2 · mockup round 3 · style frame, not a game capture · the field and the outlined slots stand in for the game's own title scene, which keeps rendering from the player's disc</div>
 <script src="_stage.js"></script>
 </body>
 </html>

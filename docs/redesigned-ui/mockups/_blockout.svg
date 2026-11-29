@@ -30,6 +30,14 @@
   <!-- ground plane below the horizon -->
   <path d="M0 660H1920V1080H0Z" fill="#17134d"/>
   <g stroke="#3a2f8e" stroke-width="2" opacity="0.7"><path d="M0 700H1920M0 760H1920M0 850H1920M0 990H1920"/></g>
+  <!-- mockup round 3: the ground carries on to the bottom edge, as a real stage picture does (the loading band shows
+       this part): lines running to the vanishing point under the stage, and three near blocks -->
+  <g stroke="#3a2f8e" stroke-width="2" opacity="0.7"><path d="M1330 660L-900 1080M1330 660L-160 1080M1330 660L560 1080M1330 660L1330 1080M1330 660L2100 1080M1330 660L2820 1080"/></g>
+  <g>
+    <path d="M96 792H452L500 836H40Z" fill="#6a5cc6"/><path d="M40 836H500V1080H40Z" fill="#2c2676"/><path d="M452 792L500 836V1080L452 1036Z" fill="#1f1a5c"/>
+    <path d="M1282 906H1452L1480 932H1250Z" fill="#5a4db8"/><path d="M1250 932H1480V1080H1250Z" fill="#262068"/>
+    <path d="M1560 740H1790L1826 772H1524Z" fill="#7466cf"/><path d="M1524 772H1826V1080H1524Z" fill="#302a80"/><path d="M1790 740L1826 772V1080L1790 1048Z" fill="#221d62"/>
+  </g>
 
   <!-- drifting cubes (scenery plane) -->
   <g>

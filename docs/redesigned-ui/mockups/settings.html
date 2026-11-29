@@ -36,7 +36,7 @@
   .r .note2 { font: 500 16px/1 'Barlow'; color: var(--haze); }
   .r .ctl { margin-left: auto; display: flex; align-items: center; gap: 12px; }
   .r.child { padding-left: 36px; } .r.child::before { content: ''; position: absolute; left: 14px; top: 0; bottom: 50%; width: 10px; border-left: 1px solid var(--ink-500); border-bottom: 1px solid var(--ink-500); }
-  .r.dis > * { opacity: 0.35; }
+  .r.dis > * { opacity: 0.35; } .r .dd { width: 180px; }
   /* focus: the row lifts to ink-700 inside a 2u signal ring drawn 2u outside it */
   .r.foc { background: var(--ink-700); border-bottom-color: transparent; outline: 2px solid var(--signal); outline-offset: 2px; z-index: 2; }
 
@@ -55,7 +55,7 @@
   .sl .trk i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--paper); } .sl .trk b { position: absolute; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
   .sl .v { width: 64px; text-align: right; font: 700 24px/1 'Barlow Condensed'; } .sl .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
   /* dropdown: a plate with a caret; its list is a plate too */
-  .dd { position: relative; width: 220px; height: 36px; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; padding: 0 14px; font: 500 16px/1 'Barlow'; }
+  .r .dd.open, .dd { position: relative; width: 220px; height: 36px; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; padding: 0 14px; font: 500 16px/1 'Barlow'; }
   .dd::after { content: ''; margin-left: auto; border: 6px solid transparent; border-top: 7px solid var(--mist); margin-top: 7px; }
   .dd.open::after { border-top: 0; border-bottom: 7px solid var(--mist); margin-top: -1px; }
   .ddl { position: absolute; right: 12px; top: 50px; width: 220px; background: rgba(16,19,43,0.98); box-shadow: inset 0 0 0 1px var(--ink-500), 6px 6px 0 rgba(5,6,15,0.55); padding: 4px 0; z-index: 3; }
@@ -68,7 +68,7 @@
   .bt.sec { color: var(--paper); box-shadow: inset 0 0 0 2px var(--mist); }
   .bt.dng { color: var(--danger); box-shadow: inset 0 0 0 2px var(--danger); }
 
-  .help { margin-top: 232px; }
+  .help { margin-top: 208px; }
   .help .mono { color: var(--signal); } .help h3 { margin-top: 10px; font: 700 28px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
   .help p { margin-top: 12px; font: 500 16px/24px 'Barlow'; color: var(--mist); } .help p b { color: var(--paper); font-weight: 600; }
   .help .inf { margin-top: 16px; display: flex; gap: 10px; align-items: center; font: 500 16px/24px 'Barlow'; color: var(--frost); }
@@ -87,7 +87,7 @@
   <div class="win">
     <!-- right column, 400u: the dropdown, then the focused control's help; the page's buttons sit under both columns -->
     <div class="hd">
-      <div class="crumbs mono"><b>MELEE UNLOCKED</b><i></i>PC SETTINGS<i></i>CUSTOMIZE</div>
+      <div class="crumbs mono"><b>MELEE UNLOCKED</b><i></i>PC SETTINGS<i></i>CUSTOMIZE<span style="margin-left:14px;color:var(--signal)">06 / 08</span></div>
       <h1>PC Settings</h1>
       <div class="r"><span class="mono c-haze" style="letter-spacing:0.06em">V1.0.30</span><b class="key">F1</b>Close</div>
     </div>
@@ -115,7 +115,10 @@
 
     <div class="col" style="left:1040px;width:400px">
       <div class="sec"><b>Appearance</b></div>
-      <div class="r foc" style="height:56px;margin-top:8px">Settings theme<span class="ctl"><span class="dd open">Main Stage</span></span>
+      <div class="r">Menu sounds<span class="ctl"><span class="tg on">ON<i></i></span></span></div>
+      <div class="r">Legacy menu on F11<span class="ctl"><span class="tg">OFF<i></i></span></span></div>
+      <div class="r dis"><span>Legacy menu style</span><span class="ctl"><span class="dd">Legacy New</span></span></div>
+      <div class="r foc" style="height:56px">Settings theme<span class="ctl"><span class="dd open">Main Stage</span></span>
         <div class="ddl">
           <div class="cur">Main Stage<span class="mono">NOW</span></div>
           <div>Clean side</div><div>Icon tiles</div><div>Wide tabs</div><div>Simple</div>
@@ -125,9 +128,7 @@
         <span class="mono">SETTINGS THEME</span>
         <h3>How this window looks</h3>
         <p><b>Main Stage</b> matches the Redesigned UI: the same ink, type and controls as the game's own screens. The other themes keep their own look.</p>
-        <p>Every theme edits the same settings. Nothing here changes the game.</p>
-        <div class="inf"><span class="dia" style="--dc:var(--frost)"></span>Display only. Safe online, hidden in Clean Replays.</div>
-      </div>
+              </div>
     </div>
 
     <div class="btns"><span class="bt dng">Reset all settings</span><span class="bt sec">Reset this page</span><span class="bt pri">Done</span></div>

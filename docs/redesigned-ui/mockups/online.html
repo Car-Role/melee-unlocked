@@ -44,23 +44,28 @@
     box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), 10px 10px 0 rgba(5,6,15,0.55); animation: cardin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
   @keyframes cardin { from { opacity: 0; transform: translateX(36px); } }
   .card .id { display: flex; align-items: flex-end; gap: 30px; }
-  .card .av { flex: 0 0 150px; height: 150px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); }
+  .card .av { flex: 0 0 110px; height: 110px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); }
   .card .av .ph-tag { left: 26px; top: 8px; }
-  .card .tg { font: 800 120px/0.82 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .card .tg { font: 800 84px/0.82 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
   .card .code { margin-top: 12px; color: var(--mist); display: flex; gap: 14px; align-items: center; }
   .card .code .dot { margin: 0; }
   .card .rule { margin-top: 32px; height: 2px; background: linear-gradient(to right, var(--paper) 0 120px, rgba(244,246,255,0.14) 120px); }
-  .rank { margin-top: 32px; display: grid; grid-template-columns: 300px 1fr; gap: 0 36px; align-items: end; }
+  .rank { margin-top: 40px; display: grid; grid-template-columns: 300px 1fr; gap: 0 36px; align-items: end; }
   .rank .tier { font: 800 84px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
   .rank .tier small { display: block; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.08em; color: var(--haze); margin-bottom: 12px; transform: skewX(var(--unslant)); }
   .rank .rt { display: flex; align-items: baseline; gap: 14px; justify-content: flex-end; }
   .rank .rt .n { font: 800 84px/0.84 'Barlow Condensed'; } .rank .rt .d { background: var(--ok); color: var(--void); font: 800 24px/32px 'Barlow Condensed'; padding: 0 10px; transform: skewX(var(--slant)); }
-  .prog { grid-column: 1 / 3; margin-top: 22px; }
+  .prog { grid-column: 1 / 3; margin-top: 44px; }
   .prog .trk { height: 10px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; }
   .prog .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 64%; background: var(--paper); }
   .prog .trk b { position: absolute; left: 64%; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
-  .prog .cap { margin-top: 10px; display: flex; justify-content: space-between; color: var(--haze); }
-  .net { margin-top: 36px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 24px; }
+  .prog .cap { margin-top: 10px; display: flex; justify-content: space-between; color: var(--haze); } .prog .cap b { color: var(--paper); font-weight: 500; }
+  /* mockup round 3: the card takes the system's own parts: the rank mark and the ladder of the rank reveal (6.8) */
+  .prog { position: relative; } .prog .to { position: absolute; left: 64%; top: -24px; margin-left: 14px; color: var(--mist); white-space: nowrap; }
+  .prog .trk { height: 14px; } .prog .trk b { top: -8px; bottom: -8px; }
+  .rank .tier .mk { display: inline-grid; gap: 6px; margin-right: 18px; vertical-align: -8px; } .rank .tier .mk i { display: block; width: 22px; height: 22px; background: currentColor; transform: rotate(45deg) scale(0.74); }
+  .card .gap { height: 24px; }
+  .net { margin-top: 40px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 24px; }
   .net div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
   .net .mono { color: var(--haze); display: block; } .net .h1 { display: block; margin-top: 6px; font-size: 38px; }
 
@@ -93,7 +98,7 @@
   <div class="vignette"></div>
   <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
 
-  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>ONLINE PLAY</div>
+  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>ONLINE PLAY</div>
   <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
 
   <div class="eyebrow label-l"><i></i>Online Play</div>
@@ -119,9 +124,9 @@
     </div>
     <div class="rule"></div>
     <div class="rank">
-      <div class="tier"><small>RANK</small>Gold II</div>
+      <div class="tier"><small>RANK</small><span class="mk"><i></i><i></i></span>Gold II</div>
       <div class="rt"><span class="n tnum">1642.8</span><span class="d">+18.4</span><span class="mono c-haze">LAST SET</span></div>
-      <div class="prog"><div class="trk"><i></i><b></b></div><div class="cap mono"><span>GOLD II · 1598</span><span>GOLD III · 1668</span></div></div>
+      <div class="prog"><span class="to mono">25.2 TO GOLD III</span><div class="trk"><i></i><b></b></div><div class="cap mono"><span><b>GOLD II</b> · 1598</span><span><b>GOLD III</b> · 1668</span></div></div>
     </div>
     <div class="net">
       <div><span class="mono">PING</span><span class="h1 tnum c-ok">28 MS</span></div>

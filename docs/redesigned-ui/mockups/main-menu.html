@@ -21,7 +21,7 @@
 
   /* ghost word: the selected item's short name, outlined, between the list and the preview, tucked behind the preview */
   .ghost { position: absolute; right: 440px; top: 548px; font: 900 580px/0.8 'Barlow Condensed'; letter-spacing: -0.02em;
-    color: transparent; -webkit-text-stroke: 2px rgba(91,108,255,0.24); transform: skewX(var(--slant)); transform-origin: 100% 100%; white-space: nowrap; }
+    color: transparent; -webkit-text-stroke: 2px rgba(91,108,255,0.16); clip-path: inset(0 236px 0 0);   /* mockup round 3: 16%, and it ends where the stage mark begins */ transform: skewX(var(--slant)); transform-origin: 100% 100%; white-space: nowrap; }
 
   /* ---- list ---- */
   .eyebrow { position: absolute; left: 64px; top: 196px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
@@ -36,6 +36,7 @@
   .row .idx { width: 34px; color: var(--haze); position: relative; z-index: 2; }
   .row .name { font: 700 72px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); opacity: 0.78;
     transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; letter-spacing: 0.005em; }
+  .row.sel { animation: none; }        /* principle 1: the selected row is at full strength on frame 0; only the plate wipes */
   .row.sel .idx { color: var(--signal-ink); font-weight: 700; }
   .row.sel .name { font-weight: 800; font-size: 92px; color: var(--signal-ink); opacity: 1; }
   .row .go { margin-left: auto; margin-right: 150px; position: relative; z-index: 2; display: none; align-items: center; gap: 12px;

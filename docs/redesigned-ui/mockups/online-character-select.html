@@ -259,7 +259,7 @@
   function apply() {
     var st = 'found';
     all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
-    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.hidden = e.getAttribute('data-in').split(' ').indexOf(st) < 0; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
   }
   addEventListener('hashchange', function () { setTimeout(apply, 0); });
   apply();
