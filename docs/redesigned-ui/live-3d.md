@@ -22,6 +22,32 @@ Option 1 (disc art enlarged at load, commit a4136a47, `port/runtime/gx/ui_source
 - M5: the probe runs `seats`, `wall`, `texture`, `digest_still`, `flip` (now with a second burst of the game's own picture: on every frame the overlay's layer and the game's agree, one switch), `sizes` (900p, 768p, 4:3, 21:9), `still` and `swapstill`; `summary.json` lists them; `rvz` is gone.
 - Polish: P9 (drawn only after a draw), P10 (one leading underscore), P11 (the session asked once), P13 (above).
 
+**Decision 18, the first optimisation pass** (2026-11-29, built; not reviewed). DIRECTION decision 18 replaces the L-B0 allowance with zero impact. Done:
+
+- **Half the draws.** A playing pose moves two animation frames on every second select frame, at the animation's speed, and the model is drawn only on those frames; a still one as before. A loop restarts on frame 0, so an animation of L frames repeats every L + (L & 1) select frames (Fox: 120). A view's age now counts game frames, not presents, so the pose held over two frames stays current at any refresh rate.
+- **The resolve of the copied rectangle only.** With MSAA a live copy resolves its rectangle of the frame buffer (`ResolveSubresourceRegion`, the depth pass scissored), not the whole frame.
+- **The first draw off the frame.** The textures a fighter's first draw needs are decoded and their resources made on a worker thread. Until they are ready the slot is not resolved, the door keeps the portrait and the host asks for no redraw (`live_view` pending, not counted towards the 8-frame give-up). Measured: the render thread's worst lock-in frame 9.3 ms before, 2.1 to 2.3 ms after for Fox, the same as feature-off's worst on those frames (2.1 ms); Falco 5.6 ms before, 1.0 to 1.1 ms after. The model now shows 3 frames after the lock-in at 60 Hz (criterion 3, run paced).
+- **One word for the game, no lock** (M3), and nothing allocated on a frame's path: the prescan of a slot's textures runs only until its model has drawn complete under its tag.
+
+Measured (`tools/live3d_probe.py wall`; hidden runs, the simulation thread draws each frame; the clock is the host's own retrace-to-retrace time, the median of consecutive pairs of frames, on minus off in each of five rounds, the median of rounds). The machine was shared with another session's capture runs (three `melee_source.exe` at once) while the "after" figures were taken; the rounds moved by up to 0.1 ms, so the figures are good to about 0.03 ms. "Before" is the close of step 0 (section 6), measured on a quiet machine with means; that binary could not be run again (Windows Defender blocked it, `Trojan:Win32/Bearfoos.A!ml`, a machine-learning heuristic on our own build).
+
+| Against feature-off, per select frame | Before: clock | Before: simulation / render | After: clock | After: simulation / render | GPU, live spans before / after |
+|---|---|---|---|---|---|
+| One playing fighter, 1080p | +0.46 to +0.51 ms | +0.253 / +0.188 ms | +0.23 ms | +0.118 / +0.090 ms | 0.018 / 0.018 ms |
+| Four draws of the model | +1.53 ms | +0.692 / +0.786 ms | +0.73 ms | +0.353 / +0.395 ms | 0.032 / 0.031 ms |
+| A still fighter | +0.001 ms | 0 / 0 | +0.007 ms (Motion Off +0.008, Reduced +0.0065) | within noise | 0 |
+| One playing fighter, 4K, MSAA 8 | +0.57 ms | +0.259 / +0.195 ms | +0.24 ms | (split within noise) | 0.190 / 0.125 ms; whole frame +0.18 / +0.04 ms |
+
+The lines explain the clock exactly now that both are read from the same frames (difference 0.5 µs or less). On a frame that draws, the draw costs what it did (`l3draw` 0.15 ms, `l3rt` 0.17 ms); half the frames draw. Frame timing in the real configuration (`pacing`: the render thread, 60 Hz, not --fast): no frame past the 60 Hz deadline with the feature off, on, or four draws (worst simulation work 8, 16 and 7 ms, the 16 ms one a single spike); the presentation's intervals were dominated by the other session's load (worst 87 ms with the feature off) and do not yet show whether there is a difference. Both need a run on a quiet machine.
+
+What is left, line by line, and why it is not lower yet:
+
+- **Simulation thread, about 0.12 ms a frame for one playing fighter** (0.24 ms on each drawing frame): on a drawing frame the camera callback takes 0.15 ms (the module walks the model, its joints' matrices and 102 draws in three passes, and the host parses the commands into draws, each draw's state copied into the frame and its textures compared with their last snapshot), and the frame's end 0.075 ms more (mostly the vertex decoder's wait at the hand-over). It is on the simulation thread because the game's GX stream is single and the model is the game's own object. To take it off: (a) draw the model in the simulation thread's idle time after a frame's hand-over, into the next frame's stream (the frame is then not later by it; it needs the module's GX state to be left as the game expects at a frame's start); or (b) keep each pose's picture once drawn (a loop of 60 poses: 32 MB a door at 1080p, 126 MB at 4K), after which a playing fighter costs nothing on any thread. (b) is a video-memory trade, for the director.
+- **Render thread, about 0.09 ms a frame** (0.18 ms on each drawing frame): executing the 102 draws (constants, pipeline, textures) and the resolve. The host's decoded display lists kept between frames (the review's third item) would save the vertex decode on the decoder thread and its wait, not this; it is not done: the vertex arrays the lists index are game memory the native game writes without the host seeing, so a kept decode must compare them every frame, which costs most of what it saves. Walking the model once for the three passes (the fourth item) saves nothing measurable: `HSD_JObjDispAll` stops at the root for a pass with no member.
+- **GPU, 0.018 ms a frame at 1080p, 0.125 ms at 4K with MSAA 8** on drawing frames, for the draws and the resolve.
+- **The first draw**: the simulation thread's lock-in frame is 0.6 to 1.3 ms longer than feature-off's (the load, 0.2 to 0.3 ms, and the first snapshot of 1.6 MB of textures); the render thread's is not.
+- **The overlay** is unchanged by the live fighter (within 0.01 ms); the Redesigned select's own overlay cost (about 0.05 ms a frame) is outside this pass.
+
 **L-B step 0** (2026-11-28, built; reviewed, see above). X1, L1 to L6 are in; L7 waits for the new doors (decision 15). What changed against this text, and the measurements:
 
 - X1 and L2: `mu_rui_css_active()` and `mu_rui_sss_active()` are 0 in a console session, with a join pending or locked (a join boot too) and during resimulation; the overlay draws nothing of its own on a select the game runs vanilla. The live module has one guard (`l3_may_run`) in both entry points, and the select's frame call sits above the join lock's return. Test switch `MELEE_TEST_LIVE3D_SESSION_AT=N`; `tools/live3d_probe.py session`.
@@ -320,7 +346,7 @@ Live-3d L-A review. Measured in L-A, one fighter: animation 0.005 ms a frame (in
 
 - The budget line gains `l3draw` (simulation thread, the camera callback), `l3rt` (render thread, the commands between a slot's two tagged copies) and `l3gpu` (a timestamp query over the same span and the resolve).
 - Provisional ceiling: 2.0 ms of CPU a frame across both threads for four fighters that are playing; 0.6 ms for one.
-- A still fighter (choosing, Motion Reduced or Off) is drawn once (3.1 C) and costs nothing in steady state.
+- A still fighter (choosing, Motion Reduced or Off) is drawn once (3.1 C) and costs nothing in steady state. (Decision 18: a fighter's first lock-in in a session may draw once more, when its textures, made off the frame, are ready.)
 - If four playing fighters cannot hold 2.0 ms on the reference machine, the idle animation is drawn on every second frame before anything else is cut.
 - The GPU targets of the table stand and are confirmed or revised by `l3gpu`, also with MSAA 8, where each tagged copy forces a full-frame resolve.
 
