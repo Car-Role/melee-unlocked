@@ -2791,6 +2791,16 @@ void input_script_peek(uint32_t retrace, PadState out[4]) {
   if (input_script_active()) script_pads(retrace, false, out);
 }
 
+bool input_script_seat_pad(PadState& out) {
+  if (!input_script_active()) return false;
+  PadState scripted[4];
+  for (auto& p : scripted) { std::memset(&p, 0, sizeof p); p.err = -1; }
+  script_pads(retrace_count(), true, scripted);
+  if (scripted[0].err != 0) return false;
+  out = scripted[0];
+  return true;
+}
+
 std::atomic<bool> g_rumble_enabled{true};
 bool g_background_input = true;
 
