@@ -87,6 +87,15 @@ void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono);
 // 1 classic columns), Motion (0 full, 1 reduced, 2 off), and the damage delta chip.
 void set_presentation(int hud_layout, int motion_mode, bool delta_chip);
 
+// The renderer will not draw the game's off-screen lens picture this frame (its pipeline is still
+// being built): the overlay fills the ring with its stand-in (DIRECTION.md 6.10). Set before the
+// overlay is built for the frame (review round 5, H29).
+void set_lens_picture_missing(bool missing);
+
+// Tests: asks the mask table (ink.inl RingTiles) for `count` masks of distinct radii; returns how many
+// it holds after, and through `evicted` how many it has let go so far (review round 5, H30).
+size_t mask_table_churn_for_test(int count, uint64_t* evicted);
+
 // Draws the active Redesigned UI layer into the background ImGui draw list inside
 // [picture_min, picture_max]. Safe to call every frame (no-op when disabled or inactive).
 void draw(ImVec2 picture_min, ImVec2 picture_max, float dt);
