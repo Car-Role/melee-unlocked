@@ -8,6 +8,8 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 
 **Mockup round 2** (`../DIRECTION.md`, same heading). Frames for every surface that had none (online character select, ranked set, VS splash, rank reveal, name entry and connect code, F1 settings, toasts, the Training live panel), and the HUD and pause frames redrawn to what review rounds 1 to 4 settled. The live fighter's stand-in now also lives in `_man.js` (the same mannequin, plus a standing cut), so the new frames do not each carry a copy.
 
+**Mockup round 3, designer A** (answering `../reviews/mockups-r2.md`). The match, the select screens and the screens after the match: every state the review listed as missing is a hash on its frame's file (the list at the top of each file's `<style>` names them; `render.ps1` has one name per state), and one new file, `character-select-states.html` (controls open, `#teams`, `#onep`). Stock icons are now original 24 px pixel glyphs (`.stock.k1` to `.k4` in `_system.css`) and series emblems original flat marks (`_emblems.js`); neither is game art. `toasts.html` loads the real frames underneath it in an `<iframe>`, so it shows toasts over the screens as they are.
+
 ## Frames
 
 | File | Section | What it shows |
@@ -31,6 +33,7 @@ Static HTML/CSS pictures of the Redesigned UI, one file per frame, drawn on a fi
 | `settings.html` | 6.13 | F1 PC settings, the Customize page: rail, rows, every control, an open dropdown under the focus ring. |
 | `toasts.html` | 6.14 | Toasts: the stack over a menu; `#match`, the one-line toast under the timer; `#sheet`, a component sheet (every owner, the anatomy). The sheet is not a screen. |
 | `training.html` | 6.18 | Training live panel: the mode tag, the three counters in the timer's place, the host's hint. `#bright` is the same on the white stage. |
+| `character-select-states.html` | 6.5 | Character select, the states: four ports with the name-tag picker, handicap, a CPU's slider, shared and locked tiles; `#teams`; `#onep`, a 1-P mode. |
 | `index.html` | | Contact sheet linking every frame, with the JPEGs in `renders/`. |
 
 The three character-select files hold the same markup and differ only in the class on `<body>` (`s-ready`, `r43`); the layout lives in `_select.css`. Change one, change all three.
