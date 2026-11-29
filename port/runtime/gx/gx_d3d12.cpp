@@ -824,6 +824,7 @@ class D3D12Backend : public Backend {
   std::chrono::steady_clock::time_point live_span_t0_[gx::live_view::kSlots];
   bool live_span_open_[gx::live_view::kSlots] = {};
   int live_spans_open_ = 0;          // how many of them are open now
+  bool live_given_up_[gx::live_view::kSlots] = {};   // a slot's give-up, logged once (live-3d.md rule 5.14)
   uint32_t live_span_draws_ = 0;     // draws recorded inside open spans this frame (budget line)
   void live_span(const EfbCopy& c, bool begin);
   void read_live_timers();
@@ -4775,12 +4776,30 @@ void D3D12Backend::live_views_begin(const Frame& frame) {
   const bool on = live_supported();
   gx::live_view::set_supported(on);
   gx::live_view::begin_frame();
+  // Rule 5.14: a slot with no texture, or a redraw unanswered, for 8 game frames is given up for the
+  // visit; its texture is no longer made and the game is told (the live flag goes).
+  gx::live_view::note_game_frame(frame.sequence);
+  {   // the simulation thread's last frame, for the budget line (l3simf, l3sub, l3dec)
+    double own = 0.0, handover = 0.0, decode = 0.0;
+    host::last_sim_frame_parts(&own, &handover, &decode);
+    gx::live_view::note_sim_frame(own, handover, decode);
+  }
 #ifdef GX_PC_SETTINGS
+  // MELEE_TEST_RUI_LIVE3D_FAIL=texture (tests): the slot texture can never be made (live-3d.md 7.5).
+  static const bool fail_texture = [] {
+    const char* v = host::test_env::getenv("MELEE_TEST_RUI_LIVE3D_FAIL");
+    return v && std::strcmp(v, "texture") == 0;
+  }();
   for (int i = 0; i < gx::live_view::kSlots; ++i) {
     LiveSlot& s = live_[i];
     int want_w = 0, want_h = 0;
     gx::live_view::requested_size(i, &want_w, &want_h);
-    if (!on || want_w <= 0 || want_h <= 0) {
+    const bool given_up = gx::live_view::given_up(i);
+    if (given_up != live_given_up_[i]) {
+      live_given_up_[i] = given_up;
+      if (given_up) host::log("d3d12: live view %d given up for this visit (no picture for %u game frames)", i, gx::live_view::kGiveUpFrames);
+    }
+    if (!on || want_w <= 0 || want_h <= 0 || given_up) {
       if (s.tex) { frame_garbage_[slot_].push_back(s.tex); s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0); }
       continue;
     }
@@ -4795,9 +4814,10 @@ void D3D12Backend::live_views_begin(const Frame& frame) {
       rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = (UINT64)want_w; rd.Height = (UINT)want_h;
       rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
       rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-      if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                                                  nullptr, IID_PPV_ARGS(&s.tex)))) {
-        // live-3d.md 7.5: no room in video memory is a quiet fallback to the portrait.
+      if (fail_texture || FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                                  nullptr, IID_PPV_ARGS(&s.tex)))) {
+        // live-3d.md 7.5: no room in video memory is a quiet fallback to the portrait; tried again
+        // next frame, and given up after 8 (note_game_frame above).
         s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0);
         continue;
       }
@@ -5950,7 +5970,14 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
     if (ms > 20.0) host::log("gpu-startup: sim %llu %s %.1f ms", (unsigned long long)frame.sequence, part, ms);
     diag_time = now;
   };
-  struct FrameTimer { Stopwatch& sw; ~FrameTimer() { g_prof[11] += sw.lap(); ++g_prof_frames; } } frame_timer{frame_sw};
+  struct FrameTimer {
+    Stopwatch& sw;
+    ~FrameTimer() {
+      const double s = sw.lap();
+      g_prof[11] += s; ++g_prof_frames;
+      gx::live_view::note_frame_time(s * 1.0e6);   // the Redesigned UI's budget line (l3rtf)
+    }
+  } frame_timer{frame_sw};
   slow_ = {};
   struct SlowFrameLog { D3D12Backend& backend; const Frame& frame; Stopwatch sw; ~SlowFrameLog() { backend.log_slow_frame(frame, sw.lap()); } } slow_log{*this, frame, {}};
   video_bg::set_enabled(opts_.video_backgrounds);

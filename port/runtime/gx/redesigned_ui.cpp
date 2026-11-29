@@ -310,6 +310,7 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
 
 void set_flags(uint32_t mask) {
   g_flags.store(mask, std::memory_order_relaxed);
+  gx::live_view::set_host_flags(mask);   // and the game's word (game_flags)
 }
 
 uint32_t flags() {
@@ -336,10 +337,11 @@ bool live_door_current(bool locked, const MuRuiCssLive& live, int char_kind, int
   return gx::redesigned::menus::live_view_current(locked, live, char_kind, costume, view, have);
 }
 
+// The game's read, on the simulation thread at every mu_rui_*_active() call, in matches too: one atomic
+// load (live-3d.md rule 5.13). The word is the seat's flags with the redraw bits and the give-up folded
+// in by the live views wherever they change (live_view.h).
 uint32_t game_flags() {
-  const uint32_t f = flags();
-  if (!(f & MU_RUI_FLAG_LIVE3D)) return f;
-  return f | ((gx::live_view::redraw_mask() * MU_RUI_FLAG_LIVE3D_REDRAW0) & MU_RUI_FLAG_LIVE3D_REDRAW_ALL);
+  return gx::live_view::game_flags();
 }
 
 uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active) {
@@ -595,16 +597,23 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     // commands), l3rt (render thread, the commands between the slot's two tagged copies and the
     // resolve, last recorded frame), l3gpu (timestamps over the same spans, a few frames late; -1 none),
     // l3tok (tagged copies in this frame), l3seq (the view's sequence byte) and l3anim (playing).
+    // The L-B0 review (M2) adds the frame's whole cost, so on minus off can be read from the line:
+    // l3simf (the simulation thread's own work, without the hand-over), l3sub (the hand-over: the
+    // frame queue's push, or the whole render when the renderer runs on the simulation thread), l3dec
+    // (its GX decode outside the hand-over; inside l3simf) and l3rtf (the backend's
+    // whole frame, overlay included), each the last completed frame's.
     int l3n = 0, l3tok = 0, l3rtd = 0;
     double l3res = 0.0, l3rt = 0.0, l3gpu = -1.0;
     gx::live_view::budget(&l3n, &l3res, &l3rt, &l3gpu, &l3tok, &l3rtd);
+    const gx::live_view::FrameCost l3cost = gx::live_view::frame_cost();
     const auto& l3 = gx::redesigned::menus::live_door_debug();
     const bool l3css = snap.screen == MU_RUI_SCREEN_CSS;
-    char line[512];
+    char line[640];
     std::snprintf(line, sizeof line,
                  "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d"
                  " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d"
-                 " l3draw=%u l3rt=%.1f l3gpu=%.1f l3tok=%d l3seq=%d l3anim=%d l3rtd=%d\n",
+                 " l3draw=%u l3rt=%.1f l3gpu=%.1f l3tok=%d l3seq=%d l3anim=%d l3rtd=%d"
+                 " l3simf=%.1f l3sub=%.1f l3dec=%.1f l3rtf=%.1f\n",
                  (unsigned long long)g_frame_sequence.load(std::memory_order_relaxed), (unsigned)snap.screen,
                  (unsigned)snap.match_banner, (unsigned)snap.match_banner_frame, (unsigned)snap.match_paused,
                  (unsigned)snap.match_is_training_pause, (int)snap.timer_seconds, off_mask,
@@ -617,7 +626,8 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  l3css && l3.shown ? 1 : 0, l3css ? l3.kind : -1, l3css ? l3.state : 0,
                  l3css && l3.age != ~0u ? (int)std::min<uint32_t>(l3.age, 9999u) : -1, l3.x0, l3.y0, l3.x1, l3.y1,
                  l3css ? l3.view_kind : -1, (unsigned)snap.live3d_draw_us, l3rt, l3gpu, l3tok,
-                 l3css ? l3.view_seq : -1, l3css ? l3.anim : -1, l3rtd);
+                 l3css ? l3.view_seq : -1, l3css ? l3.anim : -1, l3rtd, l3cost.sim_own_us, l3cost.sim_handover_us,
+                 l3cost.sim_decode_us, l3cost.render_us);
     std::fputs(line, stderr);
     std::fflush(stderr);
   }

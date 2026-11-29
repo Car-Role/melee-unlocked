@@ -16,13 +16,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <future>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_set>
 #include <vector>
 
@@ -628,6 +633,71 @@ void run_abi_and_options_tests() {
     expect(gx::live_view::redraw_mask() == 0u, "live view: nothing asked without a ready model");
     gx::live_view::request(1, 0, 0);
     gx::live_view::set_texture(1, 0, 0, 0);
+
+    // Review M3 (rule 5.13): the game's read is one atomic load. It returns, with the redraw bits, while
+    // another thread holds the live views' mutex (the render thread or the overlay, preempted).
+    {
+      const uint32_t seat = MU_RUI_FLAG_ALL | MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL;
+      gx::live_view::set_supported(true);
+      gx::redesigned_ui::set_flags(seat);
+      gx::live_view::request(1, 240, 300);
+      gx::live_view::expect(1, true, 2, 0, 9);   // a ready still model with no picture: redraw bit 1
+      std::atomic<int> held{0};
+      std::atomic<bool> release{false};
+      std::thread holder([&] {
+        std::lock_guard<std::mutex> lock(gx::live_view::registry().mutex);
+        held.store(1);
+        while (!release.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      });
+      while (!held.load()) std::this_thread::yield();
+      auto read = std::async(std::launch::async, [] { return gx::redesigned_ui::game_flags(); });
+      const bool returned = read.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+      expect(returned, "M3: game_flags() returns while another thread holds the live views' mutex");
+      release.store(true);
+      holder.join();
+      const uint32_t got = read.get();
+      expect(got == (seat | (MU_RUI_FLAG_LIVE3D_REDRAW0 << 1)), "M3: the word carries the seat's flags and the redraw bit");
+      gx::live_view::expect(1, false, 2, 0, 9);
+      expect(gx::redesigned_ui::game_flags() == seat, "M3: the redraw bit goes when the model is not ready");
+      gx::live_view::request(1, 0, 0);
+
+      // Review M4 (rule 5.14): a wanted slot with no texture for 8 game frames is given up for the visit,
+      // and the game loses the live flag (its module stops through its own guard); a repeated present
+      // of the same game frame counts nothing; leaving the select lifts it.
+      gx::live_view::request(1, 240, 300);
+      uint64_t seq = 1000;
+      for (int k = 0; k < 7; ++k) gx::live_view::note_game_frame(++seq);
+      gx::live_view::note_game_frame(seq);
+      gx::live_view::note_game_frame(seq);
+      expect(!gx::live_view::given_up(1) && (gx::redesigned_ui::game_flags() & MU_RUI_FLAG_LIVE3D),
+             "M4: seven game frames without a texture are not yet a give-up");
+      gx::live_view::note_game_frame(++seq);
+      expect(gx::live_view::given_up(1), "M4: the eighth game frame without a texture gives the slot up");
+      expect((gx::redesigned_ui::game_flags() & (MU_RUI_FLAG_LIVE3D | MU_RUI_FLAG_LIVE3D_STILL | MU_RUI_FLAG_LIVE3D_REDRAW_ALL)) == 0u &&
+                 (gx::redesigned_ui::game_flags() & MU_RUI_FLAG_CSS),
+             "M4: given up, the game loses the live flag and keeps the select");
+      gx::live_view::request(1, 0, 0);
+      expect(!gx::live_view::given_up(1) && (gx::redesigned_ui::game_flags() & MU_RUI_FLAG_LIVE3D),
+             "M4: leaving the select ends the visit and lifts the give-up");
+      // A redraw request unanswered (a texture, but the copy never lands with the model's tag).
+      gx::live_view::request(1, 240, 300);
+      gx::live_view::set_texture(1, 0x1234, 240, 300);
+      gx::live_view::note_resolve(1, 2, 0, 3);
+      gx::live_view::expect(1, true, 2, 0, 4);
+      for (int k = 0; k < 7; ++k) gx::live_view::note_game_frame(++seq);
+      expect(!gx::live_view::given_up(1), "M4: seven unanswered redraw frames are not yet a give-up");
+      gx::live_view::note_resolve(1, 2, 0, 4);
+      gx::live_view::note_game_frame(++seq);
+      expect(!gx::live_view::given_up(1), "M4: an answer resets the count");
+      gx::live_view::expect(1, true, 2, 0, 5);
+      for (int k = 0; k < 8; ++k) gx::live_view::note_game_frame(++seq);
+      expect(gx::live_view::given_up(1) && !(gx::redesigned_ui::game_flags() & MU_RUI_FLAG_LIVE3D),
+             "M4: eight unanswered redraw frames give the slot up");
+      gx::live_view::request(1, 0, 0);
+      gx::live_view::set_texture(1, 0, 0, 0);
+      gx::redesigned_ui::set_flags(0);
+      gx::live_view::set_supported(false);
+    }
 
     // Review X1, whole screens: a select the game runs vanilla (a console session, MEX, the lobby) gets
     // nothing of the overlay's, whatever the seat's own setting.
