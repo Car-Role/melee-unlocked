@@ -31,7 +31,7 @@ body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
 .pl.l .stocks { justify-content: flex-end; padding-right: 10px; } .pl.r .stocks { padding-left: 10px; }
 .pl .stocks .stock { transform: skewX(var(--unslant)); }
 .pl .stocks .more { font: 700 28px/1 'Barlow Condensed'; color: var(--paper); margin-left: 4px; }
-.pl .dmg { display: inline-flex; align-items: baseline; font: 800 140px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); margin-top: 2px; position: relative; }
+.pl .dmg { display: inline-flex; align-items: baseline; height: 118px; font: 800 140px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); margin-top: 2px; position: relative; vertical-align: top; }
 .pl .dmg b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
 .pl .dmg .pct { font-size: 66px; margin-left: 6px; position: relative; }
 /* the tag: port segment at the plate's anchor edge, name beside it, the whole tag inside one 3u void outline */
@@ -55,7 +55,7 @@ body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
 .setpips { position: absolute; left: 960px; bottom: 50px; transform: translateX(-50%); display: flex; gap: 22px; }
 .setpips .col { display: flex; flex-direction: column-reverse; gap: 12px; }
 .setpips i { display: block; width: 14px; height: 14px; transform: rotate(45deg); background: var(--pc); box-shadow: 0 0 0 3px var(--void); }
-.setpips i.e { background: var(--void); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4), 0 0 0 3px var(--void); }
+.setpips i.e { background: transparent; box-shadow: inset 0 0 0 2px var(--paper), 0 0 0 3px var(--void); }   /* hollow reads hollow on any stage: a 2u paper diamond inside the void outline, no fill */
 
 /* over-fighter tag */
 .ftag { position: absolute; transform: skewX(var(--slant)); font: 800 22px/28px 'Barlow Condensed'; color: var(--void); background: var(--pc); padding: 0 10px; box-shadow: 0 0 0 3px var(--void); }
@@ -64,3 +64,24 @@ body.s-bright .fighter { background: linear-gradient(#5f6694, #2b3059); }
 .lens { position: absolute; width: 124px; height: 124px; border-radius: 50%; background: var(--ink-900); border: 6px solid var(--pc); box-shadow: 0 0 0 3px var(--void), inset 0 0 0 3px var(--void); overflow: visible; }
 .lens .fighter { left: 36px; top: 20px; width: 40px; height: 70px; border-radius: 20px; }
 .lens .ftag { top: -6px; } .lens .ftag::after { display: none; }
+
+/* ---------- mockup round 3 ---------- */
+/* the strip under the timer: slot 1 (y 104 to 120) is the net line of 6.15, slot 2 (from y 128) the one-line toast of 6.14 */
+.netline { position: absolute; left: 0; right: 0; top: 104px; text-align: center; font: 700 13px/16px 'JetBrains Mono', monospace; letter-spacing: 0.06em; color: var(--paper);
+  -webkit-text-stroke: 5px var(--void); paint-order: stroke fill; }
+.netline.warn { color: var(--warn); } .netline.danger { color: var(--danger); }
+/* score in place of the stock row (time and coin modes): the fighter's icon, then the number in the timer's construction */
+.pl .stocks .sc { font: 800 34px/1 'Barlow Condensed'; color: var(--paper); margin-left: 6px; -webkit-text-stroke: 7px var(--void); paint-order: stroke fill; }
+.pl .stocks .sc b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+.pl .stocks .sc small { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; margin-left: 6px; -webkit-text-stroke: 4px var(--void); }
+.pl .stocks .more { -webkit-text-stroke: 7px var(--void); paint-order: stroke fill; font-weight: 800; }
+.coin-i { width: 28px; height: 28px; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 3px var(--void), inset 0 0 0 4px var(--paper), inset 0 0 0 7px var(--void); transform: skewX(var(--unslant)); }
+/* stamina: the value is HP, the unit is printed in the percent sign's place, the ramp runs on what is left */
+.pl .dmg .unit { font-size: 44px; margin-left: 8px; letter-spacing: 0.02em; }
+/* Nana (preference): a second value beside the tag on the outer side */
+.pl .trow { display: flex; align-items: flex-end; gap: 20px; margin-top: 10px; } .pl .trow .tag { margin-top: 0; }
+.pl .nana { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; font: 800 56px/0.84 'Barlow Condensed'; color: var(--dc, var(--paper)); margin-bottom: -4px; }
+.pl .nana b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; } .pl .nana .pct { font-size: 28px; margin-left: -6px; }
+.pl .nana small { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); -webkit-text-stroke: 4px var(--void); paint-order: stroke fill; text-shadow: none; }
+/* series emblem (preference, off by default): behind the digits, paper 16%, no outline */
+.pl .dmg .emb { position: absolute; left: 50%; top: 50%; width: 132px; height: 132px; margin: -70px 0 0 -84px; fill: rgba(244,246,255,0.16); z-index: -1; transform: skewX(var(--unslant)); }

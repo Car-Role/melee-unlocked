@@ -52,6 +52,7 @@ body { --CW: calc(var(--W) - 2 * var(--M)); --pitch: calc(var(--tw) + var(--tg))
 /* the coin (Melee DNA): a physical token that sits on the chosen tile, or rides under the hand while held */
 .coin { position: absolute; width: 52px; height: 52px; border-radius: 50%; background: var(--pc); z-index: 6; display: grid; place-items: center;
   font: 800 24px/1 'Barlow Condensed'; color: var(--void); box-shadow: 0 0 0 4px var(--void), inset 0 0 0 3px rgba(244,246,255,0.55), 6px 6px 0 4px rgba(5,6,15,0.45); }
+.coin.pcpu { font-size: 21px; letter-spacing: -0.01em; }      /* a CPU's coin prints its port (CP3), as its over-fighter chip does */
 /* the cursor: original vector pointer, replaces the glove; the port chip rides at its tail */
 .cur { position: absolute; z-index: 7; width: 0; height: 0; }
 .cur::before { content: ''; position: absolute; left: -5px; top: -6px; width: 56px; height: 68px; background: var(--void);
@@ -81,7 +82,9 @@ body { --CW: calc(var(--W) - 2 * var(--M)); --pitch: calc(var(--tw) + var(--tg))
 .door .live .ph-tag { right: 4px; top: 10px; color: rgba(5,6,15,0.7); z-index: 2; }
 .door .cname { position: absolute; left: 22px; bottom: 16px; font: 800 78px/0.84 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant)); transform-origin: 0 100%;
   text-shadow: 5px 5px 0 rgba(5,6,15,0.55); letter-spacing: 0.005em; white-space: nowrap; }
-.door .cname small { display: block; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: rgba(5,6,15,0.78); text-shadow: none; margin-bottom: 8px; transform: skewX(var(--unslant)); }
+/* mockup round 3: the series is its emblem and its name, in paper on the name's own shadow (void 82% on the gradient under the halftone measured about 4:1) */
+.door .cname small { display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); text-shadow: 2px 2px 0 rgba(5,6,15,0.55); margin-bottom: 8px; transform: skewX(var(--unslant)); transform-origin: 0 100%; }
+.door .cname small .em { width: 24px; height: 24px; filter: drop-shadow(2px 2px 0 rgba(5,6,15,0.55)); }
 .door .top { position: absolute; left: 0; right: 0; top: 0; height: 46px; background: var(--ink-900); display: flex; align-items: center; gap: 10px; padding: 0 14px; }
 .door .top .kind { font: 700 20px/1 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); display: flex; align-items: center; gap: 8px; }
 .door .top .kind::after { content: ''; border: 5px solid transparent; border-top: 6px solid var(--haze); margin-top: 6px; }
@@ -135,3 +138,26 @@ body.r43 .door .cname.fit { font-size: 62px; }
 body.r43 .lv i { width: 10px; }
 body.r43 .door .bot .st.short { font-size: 0; gap: 0; }
 body.r43 .door.open .join .mono span { display: block; }
+
+/* ---------- mockup round 3: the states of 6.5 that round 1 left in the text ---------- */
+/* locked character (css_unlocked_mask clear): hatch, no art, no name */
+.t.lock { background: var(--ink-800); }
+.t.lock::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 7px, rgba(5,6,15,0.55) 7px 13px); }
+/* two ports on one tile: the border splits into halves in port order (--pa left, --pb right) */
+.t.shared::after { box-shadow: none; border: 3px solid; border-color: var(--pa) var(--pb) var(--pb) var(--pa); }
+.t.shared b { color: var(--paper); }
+/* teams: a 46u team blade in the top bar; it is a control (caret) and cycles the colour */
+.door .top .team { align-self: stretch; margin: 0 -2px 0 2px; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: var(--pc); color: var(--void); transform: skewX(var(--slant));
+  font: 800 20px/1 'Barlow Condensed'; letter-spacing: 0.06em; }
+.door .top .team::after { content: ''; border: 5px solid transparent; border-top: 6px solid var(--void); margin-top: 6px; }
+/* CPU level and handicap: nine blades and the number. Open (the hand is on it): the bar grows to 72u, the blades to 20 x 28u */
+.door .bot.open { height: 72px; } .door .bot.open .lv i { width: 20px; height: 28px; } .door .bot.open .h2 { font-size: 40px; }
+.door.slider .field { bottom: 72px; }
+.door .bot .lv i.now { background: var(--pc); box-shadow: 0 0 0 2px var(--paper); }
+/* name-tag picker: a plate grows upward from the bottom bar; up to eight rows; the selected row inverts to the port colour */
+.door .picker { position: absolute; left: 0; right: 0; bottom: 54px; background: rgba(16,19,43,0.97); box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 0 0 0 1px var(--ink-500); z-index: 3; padding: 4px 0; }
+.door .picker div { height: 38px; display: flex; align-items: center; padding: 0 18px; font: 700 26px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mist); }
+.door .picker div.sel { background: var(--pc); color: var(--void); font-weight: 800; }
+.door .picker div .mono { margin-left: auto; color: var(--haze); } .door .picker div.sel .mono { color: var(--void); }
+.door .picker .rail { position: absolute; right: 4px; top: 6px; bottom: 6px; width: 3px; height: auto; padding: 0; background: var(--ink-600); }
+.door .picker .rail::after { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 46%; background: var(--paper); }

@@ -38,3 +38,9 @@
 .gc.dp::before, .gc.dp::after { content: ''; position: absolute; background: var(--mist); }
 .gc.dp::before { left: 9px; top: 1px; width: 10px; height: 26px; } .gc.dp::after { left: 1px; top: 9px; width: 26px; height: 10px; }
 .gc.c { background: var(--signal); }
+
+/* mockup round 3: the stick glyph says which axis it means (.v up and down, .h left and right) */
+.gc.stk.v, .gc.stk.h { margin: 0 4px; }
+.gc.stk.v::before, .gc.stk.h::before { content: ''; position: absolute; left: 50%; top: -11px; bottom: -11px; width: 10px; margin-left: -5px; background: var(--mist);
+  clip-path: polygon(50% 0, 100% 6px, 0 6px, 50% 0, 50% 100%, 0 calc(100% - 6px), 100% calc(100% - 6px), 50% 100%); }
+.gc.stk.h::before { transform: rotate(90deg); }
