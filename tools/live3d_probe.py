@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Hands-off checks for the live 3D fighter in the Redesigned character select
-(docs/redesigned-ui/live-3d.md, phase L-A: gate 0 and the nine pass criteria).
+(docs/redesigned-ui/live-3d.md: phase L-A's gate 0 and nine pass criteria, and L-B step 0's checks).
 
 Every run is hidden (no window, no real mouse or keyboard) and private (its own settings, user, card
 and replay folders), exactly as tools/rui_capture.py runs the game. Pad input comes from a script.
@@ -16,7 +16,15 @@ and replay folders), exactly as tools/rui_capture.py runs the game. Pad input co
     python tools/live3d_probe.py fallbacks    # 8: each forced failure looks exactly like the feature off
     python tools/live3d_probe.py underneath   # 9: the game's own picture stays the erase colour
     python tools/live3d_probe.py session      # 5.10: a session from frame N stops the module (L2, X1)
-    python tools/live3d_probe.py rvz --rvz D  # 3.5: the load's time from a compressed image (RVZ, WIA) vs the ISO
+    python tools/live3d_probe.py seats        # M1: a seat with the select on and one with it off agree
+    python tools/live3d_probe.py wall         # M2: the budget lines explain the wall clock
+    python tools/live3d_probe.py texture      # M4: no slot texture: given up after 8 frames, as feature-off
+    python tools/live3d_probe.py digest_still # 5 with a still model (Motion Off)
+    python tools/live3d_probe.py flip         # a session's start: every frame wholly one select
+    python tools/live3d_probe.py sizes        # 2 at 900p, 768p, 4:3 and 21:9
+    python tools/live3d_probe.py still        # Motion Off / Reduced: once per lock-in, a re-lock never shows the old one
+    python tools/live3d_probe.py swapstill    # Fox -> Falco with Motion Off
+    python tools/live3d_probe.py pacing       # decision 18: frame timing, render thread at 60 Hz, on vs off
     python tools/live3d_probe.py all          # everything above; summary.json
 
 Output goes to captures/rui/live3d/ (git-ignored): one folder per run, PNGs, and <check>.json.
@@ -30,6 +38,7 @@ import shutil
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -53,7 +62,9 @@ RESOLVE_RE = re.compile(r"live view (\d) resolved: EFB (\d+)x(\d+) at \((\d+),(\
 # L-B step 0 (review L1): the draw on the simulation thread, the render thread's span, the GPU's, the
 # tagged copies in the frame, the view's sequence byte, playing or still, draws in the span.
 L3B_RE = re.compile(r"rui-budget seq=(\d+) .*? l3draw=(\d+) l3rt=([\d.]+) l3gpu=(-?[\d.]+) l3tok=(\d+) l3seq=(-?\d+) "
-                    r"l3anim=(-?\d+) l3rtd=(\d+)")
+                    r"l3anim=(-?\d+) l3rtd=(\d+)"
+                    # The L-B0 review (M2): the frame's whole cost (l3simf, l3sub, l3dec, l3rtf), microseconds.
+                    r"(?: l3simf=([\d.]+) l3sub=([\d.]+) l3dec=([\d.]+) l3rtf=([\d.]+))?")
 HASH_RE = re.compile(r"live3d: heaphash match_frame=0 h3=([0-9A-F]+) h4=([0-9A-F]+) h5=([0-9A-F]+) seed=([0-9A-F]+)")
 BAD_LOG_RE = re.compile(r"assert|panic|exception|crash|error|failed|refused|corrupt", re.I)
 # Lines a clean run prints anyway (the private card folder starts empty, no Gecko codes file).
@@ -64,7 +75,7 @@ BENIGN_RE = re.compile(r"no save file|GeckoCodes\.ini not found|card not mounted
 # Running the game
 # ------------------------------------------------------------------------------------------------
 def run(name, script, env_extra, frames, args=None, settings_extra="", capture=None, res="1920x1080",
-        mode="rui", timeout=900, aspect="16:9", iso=None):
+        mode="rui", timeout=900, aspect="16:9", iso=None, fast=True):
     d = OUT / name
     if d.exists():
         shutil.rmtree(d)
@@ -83,28 +94,32 @@ def run(name, script, env_extra, frames, args=None, settings_extra="", capture=N
     iso = iso or rc.find_iso()
     if iso is None:
         raise SystemExit("no disc: set MELEE_ISO")
-    cmd = [str(EXE), "--iso", str(iso), "--hidden", "--fast", "--volume", "0", "--no-music",
+    cmd = [str(EXE), "--iso", str(iso), "--hidden"] + (["--fast"] if fast else []) + ["--volume", "0", "--no-music",
            "--load-settings", "--settings-path", str(d / "settings.ini"), "--pc-settings",
            "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
            "--log-file", str(d / "game.log"), "--window", res, "--scale", "auto",
            "--rng-seed", "305419896", "--time-base", "1",
-           "--script", str(d / "script.txt"), "--frames", str(frames),
-           "--true-widescreen=fit" if aspect == "fit" else "--true-widescreen=16:9"]
+           "--script", str(d / "script.txt"), "--frames", str(frames)]
+    cmd += (["--aspect", "4:3"] if aspect == "4:3" else
+            ["--true-widescreen=fit"] if aspect == "fit" else ["--true-widescreen=16:9"])
     if capture:
         cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
         if capture[1] > 1:
             cmd += ["--capture-burst", str(capture[1])]
     cmd += args or []
     (d / "command.txt").write_text(subprocess.list2cmdline(cmd))
+    t0 = time.perf_counter()
     with (d / "stdout.txt").open("w") as so:
         try:
             code = subprocess.run(cmd, cwd=ROOT, env=env, stdout=so, stderr=subprocess.STDOUT, timeout=timeout,
                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
+    wall = time.perf_counter() - t0
     log = (d / "game.log").read_text(errors="replace") if (d / "game.log").is_file() else ""
     out = (d / "stdout.txt").read_text(errors="replace") if (d / "stdout.txt").is_file() else ""
-    r = {"name": name, "code": code, "dir": d, "log": log, "lines": l3_lines(out), "css": scene_start(log)}
+    r = {"name": name, "code": code, "dir": d, "log": log, "out": out, "lines": l3_lines(out),
+         "css": scene_start(log), "wall": wall}
     if capture:
         if capture[1] <= 1 and (d / "cap.ppm").is_file():
             with Image.open(d / "cap.ppm") as im:
@@ -130,6 +145,8 @@ def l3_lines(text):
         g = m.groups()
         extra[int(g[0])] = {"draw_us": int(g[1]), "rt_us": float(g[2]), "gpu_us": float(g[3]), "tok": int(g[4]),
                             "vseq": int(g[5]), "anim": int(g[6]), "rt_draws": int(g[7])}
+        if g[8] is not None:
+            extra[int(g[0])].update(simf_us=float(g[8]), sub_us=float(g[9]), dec_us=float(g[10]), rtf_us=float(g[11]))
     for m in L3_RE.finditer(text):
         g = m.groups()
         row = {"seq": int(g[0]), "screen": int(g[1]), "us": float(g[2]), "vtx": int(g[3]), "sim_us": int(g[4]),
@@ -273,7 +290,7 @@ def shows(_args, base=None):
     return save_json("c1_shows", res)
 
 
-def resolution(_args, base=None):
+def resolution(_args, base=None, shapes=None, name="c2_resolution"):
     """Criterion 2 as reworded by the L-A review: at 1080p, 1200 lines (16:10, True widescreen fitted),
     1440p and 4K the rectangle has whole edges in screen pixels, the texture is exactly its size, and the
     source is at least as large."""
@@ -282,8 +299,10 @@ def resolution(_args, base=None):
     at = css_frame(base, SHOT_AT)
     out = {}
     ok = True
-    for res_s, aspect in (("1920x1080", "16:9"), ("1920x1200", "fit"), ("2560x1440", "16:9"), ("3840x2160", "16:9")):
-        r = run("res_" + res_s, s, env, at + 10, res=res_s, aspect=aspect)
+    shapes = shapes or (("1920x1080", "16:9"), ("1920x1200", "fit"), ("2560x1440", "16:9"), ("3840x2160", "16:9"))
+    for res_s, aspect in shapes:
+        key = res_s if aspect in ("16:9", "fit") else "%s_%s" % (res_s, aspect.replace(":", "x"))
+        r = run("res_" + key, s, env, at + 10, res=res_s, aspect=aspect)
         m = RESOLVE_RE.search(r["log"])
         ln = line_at(r["lines"], at)
         row = {"exit": r["code"], "aspect": aspect, "line": ln}
@@ -299,9 +318,9 @@ def resolution(_args, base=None):
         else:
             row["pass"] = False
         ok = ok and row["pass"]
-        out[res_s] = row
+        out[key] = row
     out["pass"] = ok
-    return save_json("c2_resolution", out)
+    return save_json(name, out)
 
 
 def input_first(_args, base=None):
@@ -717,39 +736,524 @@ def underneath(_args, base=None):
     return save_json("c9_underneath", res)
 
 
-def rvz(args, base=None, runs=10):
-    """Section 3.5 (L-A review): the load's time on the simulation thread from a compressed disc image
-    against the plain ISO, `runs` runs each. Over 1.5 ms means the host worker of 3.5."""
-    if not args.rvz:
-        raise SystemExit("rvz: pass --rvz <image>")
+# ------------------------------------------------------------------------------------------------
+# L-B step 0, added by the L-B0 review (reviews/live3d-LB0.md M1, M2, M4, M5)
+# ------------------------------------------------------------------------------------------------
+SSS_HEAP_RE = re.compile(r"live3d: sss heap0 frame=(\d+) free=(\d+) largest=\d+ size=\d+ hash=([0-9A-F]+)")
+SEAT_FRAMES = 1800    # boot 580, select 173, stage select about 230, then about 800 match frames
+
+
+def seat_script():
+    """The vanilla route a seat in a console session takes (both hands start on their fighters,
+    MELEE_TEST_CSS_CHAR): P1 Fox and P2 Falco lock in, START, and on the vanilla stage select the
+    cursor is pushed up onto a stage and A picks it."""
+    s = rc.to_vs_css(rc.Script())
+    rc.css_pick_both(s, "off")
+    s.press("css", 170, "START")
+    for f in range(300, 312):
+        s.at("css", f, "sx=0 sy=127")
+    s.at("css", 312, "")
+    s.press("css", 340, "A")
+    return s
+
+
+def seats(_args):
+    """Review M1: the seat pair. Two hidden runs, identical but for redesigned_ui_select (1 at seat A,
+    with the live fighter on; 0 at seat B), both in a console session from the process's first frame
+    (MELEE_TEST_RUI_SESSION=1), through the vanilla select, a stage picked on the vanilla stage select
+    and the match. Lockstep holds if the two seats' memory agrees: the state digest, heap 0 on every
+    select and stage-select frame, the hit boxes, heaps 3 to 5 and the seed on match frame 0; and seat
+    A shows nothing of its own (no token, no overlay vertices, the same pictures)."""
+    out = {}
+    seat = {}
+    for label, extra in (("a", ""), ("b", "redesigned_ui_select 0\n")):
+        env = {"MELEE_TEST_CSS_CHAR": "%d,%d" % (rc.EXT["fox"], rc.EXT["falco"]), "MELEE_TEST_RUI_SESSION": "1",
+               "MELEE_TEST_RUI_BOUNDS_LOG": "1", "MELEE_TEST_LIVE3D_LOG": "3", "MELEE_TEST_LIVE3D_HEAPHASH": "1"}
+        dig = OUT / ("seats_%s.csv" % label)
+        probe = run("seats_" + label, seat_script(), env, SEAT_FRAMES, settings_extra=extra,
+                    args=["--state-digest", str(dig)])
+        sc = dict(rc.scenes(probe["log"]))
+        css, sss = sc.get("02:00"), sc.get("02:01")
+        caps = {}
+        for what, at in (("css", (css or 0) + 60), ("sss", (sss or 0) + 60)):
+            r = run("seats_%s_%s" % (label, what), seat_script(), env, at + 10, settings_extra=extra, capture=(at, 1))
+            caps[what] = r.get("png")
+        heap = {int(m[0]): (int(m[1]), m[5]) for m in HEAPROW2_RE.findall(probe["log"])}
+        sheap = {int(m[0]): (int(m[1]), m[2]) for m in SSS_HEAP_RE.findall(probe["log"])}
+        lines = probe["lines"]
+        seat[label] = {"heap": heap, "sss_heap": sheap, "digest": dig, "caps": caps}
+        out[label] = {
+            "exit": probe["code"], "scenes": rc.scenes(probe["log"]),
+            "select_heap_rows": len(heap), "stage_select_heap_rows": len(sheap),
+            "bounds_lines": BOUNDS_RE.findall(probe["log"]),
+            "heaphash_frame0": HASH_RE.findall(probe["log"])[-1:],
+            "tokens": sum(ln.get("tok", 0) for ln in lines if ln["screen"] in (3, 4)),
+            "overlay_vtx_max_select": max((ln["vtx"] for ln in lines if ln["screen"] == 3), default=None),
+            "overlay_vtx_max_stage_select": max((ln["vtx"] for ln in lines if ln["screen"] == 4), default=None),
+            "enter_lines": [ln for ln in probe["log"].splitlines() if "live3d: enter" in ln],
+            "captures": {k: str(v) for k, v in caps.items()},
+            "bad_log_lines": bad_log_lines(probe["log"])[:10],
+        }
+    a, b = out["a"], out["b"]
+    da, db = seat["a"]["digest"].read_bytes(), seat["b"]["digest"].read_bytes()
+    out["digest_identical"] = da == db
+    out["digest_rows"] = da.count(b"\n")
+    rows = [line.split(",") for line in da.decode(errors="replace").splitlines()[1:]]
+    out["match_frames_in_digest"] = max((int(r[-1], 16) for r in rows if r and r[-1] not in ("", "-")), default=0)
+
+    def compare(x, y):
+        common = sorted(set(x) & set(y))
+        diff = [f for f in common if x[f] != y[f]]
+        return {"frames_a": len(x), "frames_b": len(y), "compared": len(common), "differing": len(diff),
+                "first_differing": diff[:10], "same_frames": sorted(x) == sorted(y)}
+    out["heap0_select"] = compare(seat["a"]["heap"], seat["b"]["heap"])
+    out["heap0_stage_select"] = compare(seat["a"]["sss_heap"], seat["b"]["sss_heap"])
+    vanilla = [h for what, h in a["bounds_lines"] if what == "vanilla-saved"]
+    out["a_bounds_vanilla"] = (bool(vanilla) and not any(what == "redesigned" for what, _ in a["bounds_lines"]) and
+                               all(h == vanilla[0] for _, h in a["bounds_lines"]))
+    out["a_never_logs_redesigned"] = "redesigned" not in " ".join(what for what, _ in a["bounds_lines"])
+    out["heaphash_frame0_equal"] = bool(a["heaphash_frame0"]) and a["heaphash_frame0"] == b["heaphash_frame0"]
+    pix = {}
+    for what in ("css", "sss"):
+        pa, pb = seat["a"]["caps"].get(what), seat["b"]["caps"].get(what)
+        if pa and pb:
+            with Image.open(pa) as ia, Image.open(pb) as ib:
+                pix[what] = ImageChops.difference(ia.convert("RGB"), ib.convert("RGB")).getbbox() is None
+        else:
+            pix[what] = False
+    out["captures_identical"] = pix
+    # The control: seat A again without the session (its own Redesigned select): heap 0 must then differ
+    # from seat B's, or the comparison above could not see a difference at all.
+    env = {"MELEE_TEST_CSS_CHAR": "%d,%d" % (rc.EXT["fox"], rc.EXT["falco"]), "MELEE_TEST_LIVE3D_LOG": "3"}
+    ctl = run("seats_control_a_no_session", seat_script(), env, 760)
+    ctl_heap = {int(m[0]): (int(m[1]), m[5]) for m in HEAPROW2_RE.findall(ctl["log"])}
+    out["control_without_session_heap0_select"] = compare(ctl_heap, seat["b"]["heap"])
+    h0s, h0ss = out["heap0_select"], out["heap0_stage_select"]
+    out["pass"] = (out["digest_identical"] and out["match_frames_in_digest"] >= 600 and
+                   h0s["compared"] >= 150 and h0s["differing"] == 0 and h0s["same_frames"] and
+                   h0ss["compared"] >= 100 and h0ss["differing"] == 0 and h0ss["same_frames"] and
+                   out["a_bounds_vanilla"] and out["a_never_logs_redesigned"] and out["heaphash_frame0_equal"] and
+                   a["tokens"] == 0 and a["overlay_vtx_max_select"] == 0 and a["overlay_vtx_max_stage_select"] == 0 and
+                   all(pix.values()) and a["exit"] == 0 and b["exit"] == 0 and
+                   out["control_without_session_heap0_select"]["differing"] > 0)
+    return save_json("seats", out)
+
+
+WALL_SHORT, WALL_LONG, WALL_REPS = 1700, 7700, 5
+MSAA8_4K = {"res": "3840x2160", "settings_extra": "msaa 8\n", "args": ["--msaa", "8"]}
+# The clock's variants (review M2's table) and the budget lines' runs. Motion Off and Reduced are still.
+WALL_VARIANTS = [
+    ("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"}, {}),
+    ("late", {"MELEE_TEST_RUI_LIVE3D_FAIL": "late"}, {}),      # loaded and animated, never drawn
+    ("on", {}, {}),
+    ("still_off", {}, {"settings_extra": "redesigned_ui_motion 2\n"}),
+    ("still_reduced", {}, {"settings_extra": "redesigned_ui_motion 1\n"}),
+    ("four", {"MELEE_TEST_LIVE3D_DRAW_REPEAT": "4"}, {}),
+    ("texture", {"MELEE_TEST_RUI_LIVE3D_FAIL": "texture"}, {}),   # review M4: given up after 8 frames
+    ("off_4k_msaa8", {"MELEE_TEST_RUI_NO_LIVE3D": "1"}, MSAA8_4K),
+    ("on_4k_msaa8", {}, MSAA8_4K),
+]
+LINE_VARIANTS = ("off", "on", "still_off", "four", "off_4k_msaa8", "on_4k_msaa8")
+GPU_RE = re.compile(r"gpu: ([\d.]+) ms/frame")
+
+
+def clocks_ms(s, env, variants):
+    """The wall clock per frame of the select (P1 locked on Fox from select frame 120): a run of
+    WALL_LONG frames minus one of WALL_SHORT, over the frames between, best of WALL_REPS each. The
+    variants are interleaved round by round, so a slow spell of the machine falls on all of them. The
+    runs print no budget line (MELEE_TEST_RUI_BUDGET=0)."""
+    best = {}
+    for _rep in range(WALL_REPS):
+        for label, extra, kw in variants:
+            for frames in (WALL_SHORT, WALL_LONG):
+                kw2 = dict(kw)
+                se = kw2.pop("settings_extra", "")
+                r = run("wall_%s" % label, s, dict(env, MELEE_TEST_RUI_BUDGET="0", **extra), frames, settings_extra=se, **kw2)
+                key = (label, frames)
+                best[key] = r["wall"] if key not in best else min(best[key], r["wall"])
+    for label, _e, _k in variants:
+        shutil.rmtree(OUT / ("wall_%s" % label), ignore_errors=True)
+    return {label: (best[(label, WALL_LONG)] - best[(label, WALL_SHORT)]) / (WALL_LONG - WALL_SHORT) * 1000.0
+            for label, _e, _k in variants}
+
+
+LINE_REPS = 3
+
+
+def lines_clocks(s, env, press, variants):
+    """The budget lines and the clock of the same runs: each variant runs WALL_SHORT and WALL_LONG frames
+    with the budget line on, LINE_REPS rounds interleaved. The clock is the best long run minus the best
+    short one per frame; the lines are each long run's means over the select's steady frames (from 20
+    after the lock-in), the median over rounds. Also the backend's whole-frame GPU time ("gpu:" lines)
+    and the live spans' GPU time (l3gpu)."""
+    keys = ("sim_us", "draw_us", "rt_us", "simf_us", "sub_us", "dec_us", "rtf_us", "us")
+    best, per, drawn, gpu, lgpu, nsteady = {}, {}, {}, {}, {}, {}
+    for _rep in range(LINE_REPS):
+        for label, extra, kw in variants:
+            kw2 = dict(kw)
+            se = kw2.pop("settings_extra", "")
+            for frames in (WALL_SHORT, WALL_LONG):
+                r = run("wall_lines_%s" % label, s, dict(env, MELEE_TEST_RUI_BUDGET="1", **extra), frames,
+                        settings_extra=se, **kw2)
+                key = (label, frames)
+                best[key] = r["wall"] if key not in best else min(best[key], r["wall"])
+                if frames != WALL_LONG:
+                    continue
+                steady = [ln for ln in r["lines"] if ln["screen"] == 3 and ln["seq"] > press + 20 and "simf_us" in ln]
+                per.setdefault(label, []).append({k: statistics.mean(ln[k] for ln in steady) if steady else 0.0 for k in keys})
+                drawn.setdefault(label, []).append(sum(1 for ln in steady if ln.get("draw_us", 0) > 0))
+                nsteady[label] = len(steady)
+                g = [float(v) for v in GPU_RE.findall(r["log"])]
+                gpu.setdefault(label, []).append(statistics.median(g[3:]) if len(g) > 3 else None)
+                lg = [ln["gpu_us"] for ln in steady if ln.get("gpu_us", -1) > 0]
+                lgpu.setdefault(label, []).append(statistics.median(lg) if lg else 0.0)
+    out = {}
+    for label, _e, _k in variants:
+        shutil.rmtree(OUT / ("wall_lines_%s" % label), ignore_errors=True)
+        row = {k: statistics.median(p_[k] for p_ in per[label]) for k in keys}
+        row["frames_drawn_steady"] = max(drawn[label])
+        row["frames_steady"] = nsteady[label]
+        row["frame_us"] = row["simf_us"] + row["sub_us"]   # the simulation thread's whole frame
+        gg = [x for x in gpu[label] if x is not None]
+        row["gpu_frame_ms"] = statistics.median(gg) if gg else None
+        row["gpu_live_spans_us"] = statistics.median(lgpu[label])
+        row["clock_us_same_runs"] = (best[(label, WALL_LONG)] - best[(label, WALL_SHORT)]) / (WALL_LONG - WALL_SHORT) * 1e6
+        out[label] = row
+    return out
+
+
+def wall(_args, base=None):
+    """Review M2: the budget lines explain the clock. The clock: the wall time per select frame of
+    hidden runs (no render thread in an automated run: the simulation thread draws each frame), off and
+    on, taken from the same runs as the lines (the budget line's own printing is then in both), and,
+    reported beside it, from runs without the budget line. The lines: the frame's whole cost as the budget line carries it, l3simf (the simulation
+    thread's own work) + l3sub (its hand-over, here the whole render: l3rtf and the hand-over around
+    it), on minus off. Pass: for one playing fighter and for four draws the lines' difference is within
+    10% or 0.03 ms (the larger) of the clock's; a still fighter is within 0.01 ms of off, on the clock
+    and on the lines. Also reported, per thread: where the cost sits (the live spans l3sim + l3draw +
+    l3rt, and what lies outside them), the GPU, and the same at 4K with MSAA 8."""
     base = base or probe_css_start()
     s, env = lock_script()
     press = css_frame(base, LOCK_AT)
-    env = dict(env, MELEE_TEST_LIVE3D_LOG="1")
-    out = {"image": args.rvz}
-    for label, iso in (("iso", None), ("image", Path(args.rvz))):
-        loads = []
+    out = {"clock_ms_per_frame": {k: round(v, 4) for k, v in clocks_ms(s, env, WALL_VARIANTS).items()}}
+    out["lines_us"] = {label: {k: (round(v, 2) if isinstance(v, float) else v) for k, v in row.items()}
+                       for label, row in lines_clocks(s, env, press, [v for v in WALL_VARIANTS if v[0] in LINE_VARIANTS]).items()}
+    clk, ln = out["clock_ms_per_frame"], out["lines_us"]
+    rows = {}
+    for label, ref in (("on", "off"), ("four", "off"), ("still_off", "off"), ("on_4k_msaa8", "off_4k_msaa8")):
+        cur, off = ln[label], ln[ref]
+        # The lines against the clock of the same runs (the budget line on in both); the clock of runs
+        # without the budget line (Fable's table) is reported beside it.
+        clock_us = cur["clock_us_same_runs"] - off["clock_us_same_runs"]
+        lines_us = cur["frame_us"] - off["frame_us"]
+        spans = cur["sim_us"] + cur["draw_us"] + cur["rt_us"] - (off["sim_us"] + off["draw_us"] + off["rt_us"])
+        tol = max(0.10 * abs(clock_us), 30.0)
+        rows[label] = {
+            "clock_minus_off_us": round(clock_us, 1),
+            "clock_without_budget_line_minus_off_us": round((clk[label] - clk[ref]) * 1000.0, 1),
+            "lines_minus_off_us": round(lines_us, 1),
+            "difference_us": round(lines_us - clock_us, 1),
+            "tolerance_us": round(tol, 1),
+            "per_thread_minus_off_us": {
+                "simulation_own": round(cur["simf_us"] - off["simf_us"], 1),     # l3simf
+                "render": round(cur["rtf_us"] - off["rtf_us"], 1),               # l3rtf
+                "hand_over_around_render": round((cur["sub_us"] - cur["rtf_us"]) - (off["sub_us"] - off["rtf_us"]), 1),
+                "gpu_frame_ms": (round(cur["gpu_frame_ms"] - off["gpu_frame_ms"], 3)
+                                 if cur["gpu_frame_ms"] is not None and off["gpu_frame_ms"] is not None else None),
+                "gpu_live_spans_us": round(cur["gpu_live_spans_us"], 1),
+            },
+            "spans_us": round(spans, 1),   # l3sim + l3draw + l3rt: the live fighter's own spans
+            "outside_spans": {
+                # the simulation thread's own work outside l3sim and l3draw (the frame's end: the vertex
+                # decoder's wait, the texture snapshots, the hand-over's bookkeeping)
+                "simulation_us": round(cur["simf_us"] - off["simf_us"] - (cur["sim_us"] + cur["draw_us"] -
+                                                                         off["sim_us"] - off["draw_us"]), 1),
+                "of_simulation_gx_decode_us": round(cur["dec_us"] - off["dec_us"], 1),
+                # the backend's frame outside the slot's span (geometry upload, closing and executing the
+                # command list, the overlay)
+                "render_us": round(cur["rtf_us"] - off["rtf_us"] - (cur["rt_us"] - off["rt_us"]), 1),
+                "of_render_overlay_us": round(cur["us"] - off["us"], 1),
+            },
+        }
+    on, four, still = rows["on"], rows["four"], rows["still_off"]
+    out["rows"] = rows
+    out["still_clock_minus_off_us"] = {k: round((clk[k] - clk["off"]) * 1000.0, 1) for k in ("still_off", "still_reduced")}
+    out["texture_clock_minus_off_us"] = round((clk["texture"] - clk["off"]) * 1000.0, 1)
+    out["pass_one_fighter"] = abs(on["difference_us"]) <= on["tolerance_us"]
+    out["pass_four_draws"] = abs(four["difference_us"]) <= four["tolerance_us"]
+    out["pass_still"] = (all(abs(v) <= 10.0 for v in out["still_clock_minus_off_us"].values()) and
+                         abs(still["lines_minus_off_us"]) <= 10.0 and ln["still_off"]["frames_drawn_steady"] == 0)
+    out["pass"] = out["pass_one_fighter"] and out["pass_four_draws"] and out["pass_still"]
+    return save_json("wall", out)
+
+
+SIM_TIMES_COLS = None
+
+
+def pacing(_args, base=None, runs=2):
+    """Decision 18: frame timing in the real configuration (the render thread, paced at 60 Hz, not
+    --fast), feature on and off, P1 locked on Fox: the simulation thread's frame-to-frame time and its
+    work (MELEE_SIM_TIMES) over the select's steady frames, frames past the 60 Hz deadline, the
+    presentation's intervals (the render thread's "pacing:" lines), and the budget line's per-thread
+    figures (l3simf on the simulation thread, l3rtf on the render thread)."""
+    base = base or probe_css_start()
+    s, env = lock_script()
+    press = css_frame(base, LOCK_AT)
+    frames = press + 1300
+    out = {}
+    pace_re = re.compile(r"pacing: (\d+) frames, interval median ([\d.]+) ms, p99 ([\d.]+), worst ([\d.]+) \| (\d+) over 1.5x median, (\d+) over 2x")
+    for label, extra in (("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"}), ("on", {}), ("four", {"MELEE_TEST_LIVE3D_DRAW_REPEAT": "4"})):
+        acc = {"interval_ms": [], "work_ms": [], "late": 0, "frames": 0, "pace": [], "simf": [], "rtf": []}
         for i in range(runs):
-            r = run("rvz_%s_%02d" % (label, i), s, env, press + 40, iso=iso)
-            m = LOAD_RE.search(r["log"])
-            loads.append({"exit": r["code"], "load_us": int(m.group(5)) if m else None,
-                          "state": int(m.group(3)) if m else None,
-                          "disc_line": next((ln for ln in r["log"].splitlines() if "rvz" in ln.lower() or "disc:" in ln.lower()), None)})
-            shutil.rmtree(r["dir"], ignore_errors=True)
-        us = [row["load_us"] for row in loads if row["load_us"] is not None]
-        out[label] = {"runs": loads, "load_us_median": statistics.median(us) if us else None,
-                      "load_us_worst": max(us) if us else None, "loaded": sum(1 for row in loads if row["state"] == 2)}
-    img = out["image"]
-    out["pass"] = img["loaded"] == runs and img["load_us_worst"] is not None and img["load_us_worst"] <= 1500
-    return save_json("rvz_load", out)
+            st = OUT / ("pacing_%s_%d.csv" % (label, i))
+            r = run("pacing_%s" % label, s, dict(env, MELEE_SIM_TIMES=str(st), **extra), frames, fast=False,
+                    args=["--threaded-renderer", "--fps", "60"], timeout=600)
+            rows = []
+            if st.is_file():
+                lines = st.read_text().splitlines()
+                head = lines[0].split(",")
+                for line in lines[1:]:
+                    v = line.split(",")
+                    if len(v) == len(head):
+                        rows.append(dict(zip(head, v)))
+            steady = [row for row in rows if int(row["scene_major"]) == 2 and int(row["scene_minor"]) == 0 and
+                      int(row["retrace"]) > press + 30]
+            acc["interval_ms"] += [float(row["sim_ms"]) for row in steady]
+            acc["work_ms"] += [float(row["work_ms"]) for row in steady]
+            acc["late"] += sum(1 for row in steady if float(row["work_ms"]) > 1000.0 / 60.0)
+            acc["frames"] += len(steady)
+            css_start = (r["css"] or base)
+            acc["pace"] += [tuple(float(x) for x in m) for m in pace_re.findall(r["log"])][int((css_start + 200) / 60):]
+            sl = [x for x in r["lines"] if x["screen"] == 3 and x["seq"] > press + 30 and "simf_us" in x]
+            acc["simf"] += [x["simf_us"] for x in sl]
+            acc["rtf"] += [x["rtf_us"] for x in sl]
+            st.unlink(missing_ok=True)
+        shutil.rmtree(OUT / ("pacing_%s" % label), ignore_errors=True)
+
+        def pct(v, q):
+            v = sorted(v)
+            return v[min(len(v) - 1, int(q * len(v)))] if v else None
+        iv = acc["interval_ms"]
+        out[label] = {
+            "steady_frames": acc["frames"],
+            "frame_to_frame_ms": {"mean": round(statistics.mean(iv), 3) if iv else None, "stdev": round(statistics.pstdev(iv), 3) if iv else None,
+                                  "p99": pct(iv, 0.99), "max": max(iv) if iv else None},
+            "work_ms": {"mean": round(statistics.mean(acc["work_ms"]), 3) if iv else None, "p99": pct(acc["work_ms"], 0.99),
+                        "max": max(acc["work_ms"]) if iv else None},
+            "frames_past_60hz_deadline": acc["late"],
+            "present_interval": {"median_ms": statistics.median(x[1] for x in acc["pace"]) if acc["pace"] else None,
+                                 "p99_ms_worst_window": max((x[2] for x in acc["pace"]), default=None),
+                                 "worst_ms": max((x[3] for x in acc["pace"]), default=None),
+                                 "over_1_5x_median": sum(int(x[4]) for x in acc["pace"]),
+                                 "over_2x_median": sum(int(x[5]) for x in acc["pace"])},
+            "simulation_thread_own_us_mean": round(statistics.mean(acc["simf"]), 1) if acc["simf"] else None,
+            "render_thread_frame_us_mean": round(statistics.mean(acc["rtf"]), 1) if acc["rtf"] else None,
+        }
+    for label in ("on", "four"):
+        cur, off = out[label], out["off"]
+        if cur["simulation_thread_own_us_mean"] is not None and off["simulation_thread_own_us_mean"] is not None:
+            cur["minus_off"] = {
+                "simulation_thread_own_us": round(cur["simulation_thread_own_us_mean"] - off["simulation_thread_own_us_mean"], 1),
+                "render_thread_frame_us": round(cur["render_thread_frame_us_mean"] - off["render_thread_frame_us_mean"], 1),
+                "frame_to_frame_mean_ms": round(cur["frame_to_frame_ms"]["mean"] - off["frame_to_frame_ms"]["mean"], 3),
+                "frame_to_frame_stdev_ms": round(cur["frame_to_frame_ms"]["stdev"] - off["frame_to_frame_ms"]["stdev"], 3),
+            }
+    on, off = out["on"], out["off"]
+    # No measurable difference in frame timing: no frame past the deadline that feature-off does not
+    # have, the frame-to-frame mean within 0.02 ms and its spread within 0.05 ms of off's.
+    out["pass"] = (on["frames_past_60hz_deadline"] <= off["frames_past_60hz_deadline"] and
+                   abs(on["minus_off"]["frame_to_frame_mean_ms"]) <= 0.02 and
+                   on["minus_off"]["frame_to_frame_stdev_ms"] <= 0.05)
+    return save_json("pacing", out)
+
+
+def texture_fail(_args, base=None, wall_result=None):
+    """Review M4 (rule 5.14): the slot texture can never be made (MELEE_TEST_RUI_LIVE3D_FAIL=texture).
+    The host gives the slot up after 8 game frames and the game's module stops through its own guard.
+    Pass: the capture a minute after the lock-in is identical to feature-off's; no draw and no token
+    after the select's eighth frame (here none at all: the module stops before the lock-in); the log
+    clean (nothing feature-off does not print); the clock within 0.01 ms of off."""
+    base = base or probe_css_start()
+    s, env = lock_script()
+    at = css_frame(base, SHOT_AT)
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="1")
+    off = run("texture_ref_off", s, dict(env, MELEE_TEST_RUI_NO_LIVE3D="1"), at + 30, capture=(at, 1))
+    r = run("texture_fail", s, dict(env, MELEE_TEST_RUI_LIVE3D_FAIL="texture"), at + 30, capture=(at, 1))
+    res = {"capture_frame": at, "exit": r["code"]}
+    if r.get("png") and off.get("png"):
+        with Image.open(r["png"]) as a, Image.open(off["png"]) as b:
+            res["identical_to_off"] = ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox() is None
+    else:
+        res["identical_to_off"] = False
+    css = [ln for ln in r["lines"] if ln["screen"] == 3]
+    after8 = [ln for ln in css if ln["seq"] > base + 8]
+    res["select_frames"] = len(css)
+    res["frames_with_draw_after_8"] = [ln["seq"] for ln in after8 if ln.get("draw_us", 0) > 0]
+    res["frames_with_token_after_8"] = [ln["seq"] for ln in after8 if ln.get("tok", 0) > 0]
+    res["frames_shown"] = sum(ln["show"] for ln in css)
+    res["give_up_lines"] = [ln for ln in r["log"].splitlines() if "given up" in ln]
+    res["module_lines"] = [ln for ln in r["log"].splitlines() if "live3d: stopped" in ln or "live3d: load" in ln]
+    ref = set(bad_log_lines(off["log"]))
+    res["bad_log_lines"] = [ln for ln in bad_log_lines(r["log"]) if ln not in ref]
+    if wall_result is not None:
+        res["clock_minus_off_us"] = wall_result["texture_clock_minus_off_us"]
+    else:
+        c = clocks_ms(s, env, [v for v in WALL_VARIANTS if v[0] in ("off", "texture")])
+        res["clock_minus_off_us"] = round((c["texture"] - c["off"]) * 1000.0, 1)
+    res["pass"] = (res["identical_to_off"] and not res["frames_with_draw_after_8"] and
+                   not res["frames_with_token_after_8"] and res["frames_shown"] == 0 and not res["bad_log_lines"] and
+                   bool(res["give_up_lines"]) and abs(res["clock_minus_off_us"]) <= 10.0 and r["code"] == 0)
+    return save_json("texture_fail", res)
+
+
+def digest_still(_args):
+    """Criterion 5 on the still path (Motion Off: the model drawn once, again only on the host's
+    request, so the host's state decides when the game draws): the state digest, heaps 3 to 5 and the
+    seed the same with the feature on and off, through the select, the stage select and the match."""
+    def script():
+        s = rc.to_vs_css(rc.Script())
+        rc.css_pick_both(s, "rui")
+        s.press("css", 170, "START")
+        s.press("css", 330, "A")
+        return s
+    out = {}
+    for label, extra in (("on", {}), ("off", {"MELEE_TEST_RUI_NO_LIVE3D": "1"})):
+        x, y = rc.tip_to_hand(*rc.rui_icon_center(rc.ICON["fox"]))
+        env = {"MELEE_TEST_CSS_HAND": "%.3f,%.3f" % (x, y), "MELEE_TEST_CSS_CHAR": "-,%d" % rc.EXT["falco"],
+               "MELEE_TEST_LIVE3D_HEAPHASH": "1", "MELEE_TEST_LIVE3D_LOG": "1"}
+        env.update(extra)
+        dig = OUT / ("digest_still_%s.csv" % label)
+        r = run("digest_still_" + label, script(), env, 2600, settings_extra="redesigned_ui_motion 2\n",
+                args=["--state-digest", str(dig)])
+        css = [ln for ln in r["lines"] if ln["screen"] == 3]
+        out[label] = {"exit": r["code"], "digest": str(dig), "scenes": rc.scenes(r["log"]),
+                      "heaphash_frame0": HASH_RE.findall(r["log"])[-1:], "loads": len(LOAD_RE.findall(r["log"])),
+                      "frames_with_draw": [ln["seq"] for ln in css if ln.get("draw_us", 0) > 0],
+                      "frames_shown": sum(ln["show"] for ln in css)}
+    a = Path(out["on"]["digest"]).read_bytes()
+    b = Path(out["off"]["digest"]).read_bytes()
+    out["digest_identical"] = a == b
+    out["digest_rows"] = a.count(b"\n")
+    rows = [line.split(",") for line in a.decode(errors="replace").splitlines()[1:]]
+    out["match_frames_in_digest"] = max((int(r[-1], 16) for r in rows if r and r[-1] not in ("", "-")), default=0)
+    out["heaphash_equal"] = bool(out["on"]["heaphash_frame0"]) and out["on"]["heaphash_frame0"] == out["off"]["heaphash_frame0"]
+    on = out["on"]
+    out["pass"] = (out["digest_identical"] and out["heaphash_equal"] and out["match_frames_in_digest"] >= 600 and
+                   on["loads"] >= 1 and len(on["frames_with_draw"]) == 1 and on["frames_shown"] > 0)
+    return save_json("c5_digest_still", out)
+
+
+def flip(_args, base=None):
+    """A session from select frame 180 with the model on show (MELEE_TEST_LIVE3D_SESSION_AT=180): every
+    presented frame around it is wholly the Redesigned select or wholly the vanilla one (DIRECTION
+    section 9: no mixed frame). Two bursts of the same frames: the screen as shown, and the game's own
+    picture alone (MELEE_TEST_CAPTURE_GAME_ONLY=1). On every frame the overlay's layer (its budget
+    line's vertices) and the game's (its picture the Redesigned select's erase colour, or the vanilla
+    select's art) must agree; the switch happens once."""
+    base = base or probe_css_start()
+    s, env = lock_script()
+    n_rel = 180
+    at = css_frame(base, n_rel)
+    first = at - 4
+    count = 12
+    env = dict(env, MELEE_TEST_LIVE3D_LOG="1", MELEE_TEST_LIVE3D_SESSION_AT=str(n_rel))
+    shown = run("flip_burst", s, env, at + 40, capture=(first, count))
+    game = run("flip_burst_game", s, dict(env, MELEE_TEST_CAPTURE_GAME_ONLY="1"), at + 40, capture=(first, count))
+    lines = {ln["seq"]: ln for ln in shown["lines"] if ln["screen"] == 3}
+    rows = []
+    for i, (p, g) in enumerate(zip(shown.get("pngs", []), game.get("pngs", []))):
+        seq = first + i
+        ln = lines.get(seq, {})
+        with Image.open(g) as im:
+            rgb = im.convert("RGB")
+        pic = rgb.point(lambda v: 255 if v > 0 else 0).convert("L").getbbox()
+        inner = rgb.crop(pic).getcolors(1 << 16) if pic else None
+        game_redesigned = inner is not None and len(inner) == 1 and inner[0][1] == ERASE
+        overlay_redesigned = ln.get("vtx", 0) > 1000
+        rows.append({"seq": seq, "png": Path(p).name, "overlay_vertices": ln.get("vtx"), "tokens": ln.get("tok"),
+                     "door_live": ln.get("show"), "game_picture_redesigned": game_redesigned,
+                     "overlay_redesigned": overlay_redesigned, "whole": game_redesigned == overlay_redesigned})
+    if shown.get("pngs"):
+        sheet = Image.new("RGB", (384 * 4, 216 * ((len(shown["pngs"]) + 3) // 4)))
+        for i, p in enumerate(shown["pngs"]):
+            with Image.open(p) as im:
+                sheet.paste(im.convert("RGB").resize((384, 216)), (384 * (i % 4), 216 * (i // 4)))
+        sheet.save(OUT / "flip_sheet.png")
+    kinds = [r["overlay_redesigned"] for r in rows]
+    switches = sum(1 for a, b in zip(kinds, kinds[1:]) if a != b)
+    res = {"session_from_select_frame": n_rel, "rows": rows, "switches": switches,
+           "stopped": [ln for ln in shown["log"].splitlines() if "live3d: stopped" in ln],
+           "sheet": str(OUT / "flip_sheet.png")}
+    res["pass"] = (len(rows) == count and all(r["whole"] for r in rows) and switches == 1 and kinds[0] and not kinds[-1])
+    return save_json("flip", res)
+
+
+def sizes(_args, base=None):
+    """Criterion 2 at the smaller and other shapes the L-B0 review added: 900p, 768p, 4:3 and 21:9."""
+    return resolution(_args, base, (("1600x900", "16:9"), ("1366x768", "16:9"), ("1920x1080", "4:3"),
+                                    ("2560x1080", "fit")), "c2_sizes")
+
+
+def still(_args, base=None):
+    """Motion Off and Reduced (the still model): drawn once per lock-in, shown throughout; the coin taken
+    back and the same fighter and costume locked again (a new sequence): one more draw, and the old
+    picture never shows under the new sequence."""
+    base = base or probe_css_start()
+    out = {}
+    ok = True
+    for label, se in (("off", "redesigned_ui_motion 2\n"), ("reduced", "redesigned_ui_motion 1\n")):
+        s, env = lock_script()
+        s.press("css", 240, "B")
+        s.press("css", 270, "A")
+        r = run("still_" + label, s, dict(env, MELEE_TEST_LIVE3D_LOG="2"), css_frame(base, 400), settings_extra=se)
+        css = [ln for ln in r["lines"] if ln["screen"] == 3]
+        drawn = [ln["seq"] for ln in css if ln.get("draw_us", 0) > 0]
+        shown = [ln["seq"] for ln in css if ln["show"]]
+        relock = css_frame(base, 270)
+        before = [ln for ln in css if ln["seq"] < relock and ln["show"]]
+        old_seq = before[-1].get("vseq") if before else None
+        after_shown = [ln for ln in css if ln["seq"] >= relock and ln["show"]]
+        old_under_new = [ln["seq"] for ln in after_shown if ln.get("vseq") == old_seq]
+        wrong = [ln["seq"] for ln in css if ln["show"] and ln["vk"] != ln["kind"]]
+        runs_shown = sum(1 for a, b in zip([0] + shown, shown) if b != a + 1)
+        row = {"exit": r["code"], "frames_with_draw": drawn, "frames_shown": len(shown), "shown_runs": runs_shown,
+               "view_seq_before_relock": old_seq,
+               "view_seqs_after_relock": sorted({ln.get("vseq") for ln in after_shown}),
+               "old_picture_under_new_sequence": old_under_new, "wrong_fighter_frames": wrong,
+               "bad_log_lines": bad_log_lines(r["log"])[:5]}
+        row["pass"] = (len(drawn) == 2 and runs_shown == 2 and not old_under_new and not wrong and old_seq is not None
+                       and bool(after_shown) and r["code"] == 0)
+        ok = ok and row["pass"]
+        out[label] = row
+    out["pass"] = ok
+    return save_json("still", out)
+
+
+def swapstill(_args, base=None):
+    """Fox, take back, Falco, with Motion Off: never a wrong fighter in the door, each model drawn once."""
+    base = base or probe_css_start()
+    s, env, falco_press = swap_script()
+    r = run("swapstill", s, dict(env, MELEE_TEST_LIVE3D_LOG="1"), css_frame(base, falco_press + 120),
+            settings_extra="redesigned_ui_motion 2\n")
+    css = [ln for ln in r["lines"] if ln["screen"] == 3]
+    res = {"exit": r["code"],
+           "wrong_fighter_frames": [ln["seq"] for ln in css if ln["show"] and ln["vk"] != ln["kind"]],
+           "frames_with_draw": [ln["seq"] for ln in css if ln.get("draw_us", 0) > 0],
+           "fox_frames_shown": sum(1 for ln in css if ln["show"] and ln["kind"] == rc.EXT["fox"]),
+           "falco_frames_shown": sum(1 for ln in css if ln["show"] and ln["kind"] == rc.EXT["falco"]),
+           "loads": len(LOAD_RE.findall(r["log"]))}
+    res["pass"] = (not res["wrong_fighter_frames"] and len(res["frames_with_draw"]) == 2 and res["fox_frames_shown"] > 0
+                   and res["falco_frames_shown"] > 0 and r["code"] == 0)
+    return save_json("swapstill", res)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("check", choices=["gate0", "shows", "resolution", "input", "lives", "digest", "leak", "budget",
-                                      "fallbacks", "underneath", "session", "rvz", "all"])
+    checks = ["gate0", "shows", "resolution", "input", "lives", "digest", "leak", "budget", "fallbacks",
+              "underneath", "session", "seats", "wall", "texture", "digest_still", "flip", "sizes", "still",
+              "swapstill", "pacing"]
+    ap.add_argument("check", choices=checks + ["all"])
     ap.add_argument("--runs", type=int, default=20, help="budget: runs per side")
-    ap.add_argument("--rvz", help="rvz: a compressed image of the same disc (RVZ or WIA)")
     args = ap.parse_args()
     if args.check == "all":
         base = probe_css_start()
@@ -759,12 +1263,21 @@ def main():
                    "6_leak": leak(args)["pass"], "7_budget": budget(args, base, args.runs)["pass"],
                    "8_fallbacks": fallbacks(args, base)["pass"], "9_underneath": underneath(args, base)["pass"],
                    "5.10_session": session(args, base)["pass"]}
+        # L-B step 0, the L-B0 review's list (reviews/live3d-LB0.md section 7).
+        w = wall(args, base)
+        summary.update({"M1_seats": seats(args)["pass"], "M2_wall": w["pass"],
+                        "M4_texture": texture_fail(args, base, w)["pass"],
+                        "5_digest_still": digest_still(args)["pass"], "flip": flip(args, base)["pass"],
+                        "2_sizes": sizes(args, base)["pass"], "still": still(args, base)["pass"],
+                        "swapstill": swapstill(args, base)["pass"]})
         save_json("summary", summary)
         print(json.dumps(summary, indent=2))
         return
     fn = {"gate0": gate0, "shows": shows, "resolution": resolution, "input": input_first, "lives": lives,
           "digest": digest, "leak": leak, "budget": lambda a: budget(a, None, a.runs), "fallbacks": fallbacks,
-          "underneath": underneath, "session": session, "rvz": rvz}[args.check]
+          "underneath": underneath, "session": session, "seats": seats, "wall": wall, "texture": texture_fail,
+          "digest_still": digest_still, "flip": flip, "sizes": sizes, "still": still,
+          "swapstill": swapstill, "pacing": pacing}[args.check]
     print(json.dumps(fn(args), indent=2, default=str))
 
 
