@@ -147,8 +147,10 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
       s.match_banner_frame = (uint8_t)(it == 0 ? 60 : 0);
       more = it == 0;
       break;
-    case 2:   // the 1v1 HUD, a hit (delta chip), the digits 1 to 9 and P2 down to its last stock
+    case 2:   // the 1v1 HUD, a hit (delta chip), the digits 1 to 9, P1 over five stocks (its outlined
+              // count) and P2 down to its last stock
       two(it ? 147 : 123, 58 + 31 * it);
+      s.hud_players[0].stocks = 12;
       s.hud_players[1].stocks = (uint8_t)(it ? 1 : 2);
       s.timer_seconds = 754;
       s.timer_centiseconds = 69;
