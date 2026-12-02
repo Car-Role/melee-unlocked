@@ -1519,6 +1519,11 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     // used to send this ticket to Slippi's ranked queue, which this build does not play.
     yougame::set_menu_service(1);
     host::log("yougame: ranked search is YouGame's (this build does not play Slippi Ranked)");
+  } else if (search.mode == Matchmaking::UNRANKED && yougame::menu_service() < 0) {
+    // Play Unranked skips the menu, so no pick byte was sent. That used to fall through to
+    // Slippi's unranked queue. A Slippi-page pick is service 0 and is left alone.
+    yougame::set_menu_service(1);
+    host::log("yougame: unranked search had no pick; searching YouGame Unranked");
   }
   g_matchmaking->FindMatch(search);
   update_discord_presence(true);
@@ -4906,6 +4911,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       } else if (payload_len == 1 && payload[0] == 0x4B) {
         // The Friends row: 1 while the extension's YouGame app is coming up (its channel brings the friend flow).
         q.assign(1, yougame::extension_waiting() ? 1 : 0);
+        return true;
+      } else if (payload_len == 1 && payload[0] == 0x4A) {
+        // The last menu pick, read only: 0 Slippi, 1 YouGame, 2 Both, 0xFF when no row was picked.
+        // Play Unranked asks so a skipped menu does not title the select "Slippi Unranked".
+        const int service = yougame::menu_service();
+        q.assign(1, service < 0 ? 0xFF : (uint8_t)service);
         return true;
       } else if (payload_len == 1 && payload[0] == 0x49) {
         // Which service the opponent came from (the character select's header after a Both search):
