@@ -256,6 +256,9 @@ inline json doubles_queue_ticket(const std::string& compatibility, const std::st
             {"local_partner", kLocalPartnerCapability}, {"lobby", doubles_lobby(compatibility, 4)}};
   if (humans == 2) t["party"] = {{"id", generation}, {"n", 2}};
   if (ranked) doubles_ranked(t, true, local_partner);
+  // Unranked search is the site's native Doubles ticket (native-teams.ts requires mu_doubles).
+  // Without it the site looks up an ordinary Teams home and answers that the home changed.
+  else t["mu_doubles"] = 1;
   return t;
 }
 // The match room's admission, and its renewals (rooms MU-DOUBLES-R2-REPORT: "a freshly minted match-admission

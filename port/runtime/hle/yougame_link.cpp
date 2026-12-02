@@ -6175,7 +6175,9 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
           } catch (const update::Required&) { throw; }
           catch (const std::exception& e) {
             if (cancelled()) return fail("Cancelled");
-            host::log("doubles: the search could not open (%s); stopping it", ranked::log_text(e.what(), 120).c_str());
+            host::log("doubles: the search could not open (%s, %s); stopping it",
+                      g_bridge_refusal.empty() ? "no code" : g_bridge_refusal.c_str(),
+                      ranked::log_text(e.what(), 120).c_str());
             lobby_session->cancel();
           }
         }

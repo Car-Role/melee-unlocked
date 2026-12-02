@@ -375,7 +375,8 @@ int main() {
           h["lobby"]["compatibility"] == key && h["lobby"]["maxLocalPlayers"] == 1);
     const json solo = doubles_queue_ticket(key, "abcdefghjkmn", "gen-1", 1);
     CHECK(solo["players"] == 4 && solo["party_room"] == "abcdefghjkmn" && solo["partySearch"] == "gen-1" &&
-          solo["ranked"] == false && solo["lobby"]["minPlayers"] == 4 && !solo.count("party") && !solo.count("room"));
+          solo["ranked"] == false && solo["mu_doubles"] == 1 && solo["lobby"]["minPlayers"] == 4 &&
+          !solo.count("party") && !solo.count("room"));
     const json pair = doubles_queue_ticket(key, "abcdefghjkmn", "gen-1", 2);
     CHECK(pair["party"] == json({{"id", "gen-1"}, {"n", 2}}));
     CHECK(solo["local_partner"] == kLocalPartnerCapability && pair["local_partner"] == kLocalPartnerCapability);
@@ -398,7 +399,8 @@ int main() {
     CHECK(doubles_match_ticket(key, false) == admit);
     const json rsolo = doubles_queue_ticket(key, "abcdefghjkmn", "gen-1", 1, true);
     CHECK(rsolo["ranked"] == true && rsolo["queue"] == "ranked" && !rsolo.count("local_partner") && !rsolo.count("party") &&
-          rsolo["partySearch"] == "gen-1" && rsolo["party_room"] == "abcdefghjkmn" && rsolo["lobby"] == solo["lobby"]);
+          !rsolo.count("mu_doubles") && rsolo["partySearch"] == "gen-1" && rsolo["party_room"] == "abcdefghjkmn" &&
+          rsolo["lobby"] == solo["lobby"]);
     const json rpair = doubles_queue_ticket(key, "abcdefghjkmn", "gen-1", 2, true);
     CHECK(rpair["party"] == json({{"id", "gen-1"}, {"n", 2}}) && rpair["queue"] == "ranked");
     const json radmit = doubles_match_ticket(key, true);

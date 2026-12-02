@@ -172,6 +172,7 @@ std::string g_host_conn, g_host_code; // a member: the host's connection and its
 uint64_t g_hello_since = 0, g_hello_at = 0, g_hostmsg_at = 0;
 struct LobbyJoin { std::string code; int hops = 0; uint64_t retry_at = 0; } g_join;   // the friend this player went to
 bool g_home_left = false;             // left a lobby on this visit to the select: no lobby of its own again yet
+bool g_keep_room = false;             // the ARENA card asked for a room on this visit: do not close it
 uint64_t g_home_retry_at = 0;
 struct LobbyInvite { std::string from, from_code, room; uint64_t until = 0; } g_invite;   // a friend's, waiting
 struct LobbyMessenger { std::string target, room; uint64_t until = 0, next_at = 0; int sent = 0; } g_msgr;
@@ -2164,7 +2165,30 @@ void test_public_hooks() {
 void lobby_tick() {
   if (!lobby_mode()) return;
   const uint64_t now = now_ms();
-  const bool on_select = online::in_online_menus() && g_css_mode.load() == (int)Matchmaking::DIRECT && !css_friends_lobby();
+  // The online menu polls match state, so in_online_menus is true there too. YouGame Friends is Direct
+  // until its select reports itself, and that report used to open this player's Arena lobby over Friends.
+  const auto scene = slippi::native_practice::snapshot();
+  const bool on_css = scene.scene_major == 8 && scene.scene_minor == 0;
+  // A scene report can be one frame behind the select. The ARENA card's room is kept until the
+  // select has actually been left, so that one late report does not close the room it just opened.
+  static int off_css = 0;
+  if (!on_css) {
+    if (++off_css > 2) g_keep_room = false;
+    if (g_css_mode.load() == (int)Matchmaking::DIRECT) g_css_mode.store(-1);
+  } else {
+    off_css = 0;
+  }
+  // YouGame Friends is Direct with the YouGame pick (menu service 1). A room left open from an earlier
+  // visit, or one this select used to open by itself, drew the RED CORNER bars over Friends. The ARENA
+  // card sets g_keep_room for the room it asks for; that one stays.
+  const bool yougame_friends = yougame::menu_service() == 1 && g_css_mode.load() == (int)Matchmaking::DIRECT;
+  if (g_active && !g_keep_room && !online::arena_match_status().in_match &&
+      (css_friends_lobby() || yougame_friends || (on_css && css_ranked_or_unranked()))) {
+    event("this select is not an Arena lobby; closing it");
+    lobby_leave_for_move();
+  }
+  const bool on_select = on_css && g_css_mode.load() == (int)Matchmaking::DIRECT && !css_friends_lobby() &&
+                         !online::friends_lobby_armed() && !yougame_friends;
   if (!online::in_online_menus() && !online::arena_match_status().in_match) g_home_left = false;   // a fresh visit next time
   if (!g_active && !g_home_left && on_select && now >= g_home_retry_at && !my_yg_code().empty() && yg_identity()) {
     g_home_retry_at = now + 5000;
@@ -3926,6 +3950,7 @@ void tick() {
       g_open_on_arrival = 0;
     } else if (online::in_online_menus() && g_css_mode.load() == (int)Matchmaking::DIRECT && !css_friends_lobby()) {
       g_open_on_arrival = 0;
+      g_keep_room = true;   // this visit asked for the room: Friends must not close it
       // The invite is the YouGame app's friend picker: with the app there the room opens on it; under the
       // launcher alone (no picker) only the room opens, and Z on its card invites as it does from Direct.
       const bool picker = yougame::active() || yougame::channel_connected();

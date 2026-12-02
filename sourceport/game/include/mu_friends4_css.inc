@@ -2496,6 +2496,14 @@ static void mu_friends4_css_frame(void)
         mu_f4_doors(css, mine);        /* the view first: the host's doors then see what the room has */
         mu_f4_partner_sync(css, mine);
         mu_f4_test_partner(mine);
+        /* Keyboard Tab never reaches this select: the host keeps it for Practice, and Practice
+         * does not open here. 0xEF / 0x4C is that press, once. The same cycle as A on the tab. */
+        if (mu_f4_doubles() && mine == 0 && mu_f4_host()) {
+            unsigned char ask = 0x4C, hit = 0;
+            unsigned int got = 0;
+            if (mu_slippi_cmd(0xEF, &ask, 1, &hit, 1, &got) == 0 && got == 1 && hit)
+                (void) mu_friends4_partner_cycle(1);
+        }
         mu_f4_p2_auto();
         mu_f4_pair_paint(css, mine);
         mu_f4_host_doors(css, mine);

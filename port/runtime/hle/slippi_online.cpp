@@ -4918,6 +4918,10 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         const int service = yougame::menu_service();
         q.assign(1, service < 0 ? 0xFF : (uint8_t)service);
         return true;
+      } else if (payload_len == 1 && payload[0] == 0x4C) {
+        // Keyboard Tab on the Doubles select: 1 once, when Practice did not take that press.
+        q.assign(1, host::window_take_partner_tab() ? 1 : 0);
+        return true;
       } else if (payload_len == 1 && payload[0] == 0x49) {
         // Which service the opponent came from (the character select's header after a Both search):
         // 0 not known, 1 Slippi, 2 YouGame. Only asks.

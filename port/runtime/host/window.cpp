@@ -114,6 +114,7 @@ std::atomic<bool> g_legacy_settings_toggle{false};
 std::atomic<int> g_trace_mark{0};   // 0 none, else the kind of the last mark key pressed (window.h)
 std::atomic<int> g_settings_controller_port{-1};
 std::atomic<bool> g_practice_toggle{false};
+std::atomic<uint64_t> g_partner_tab_at{0};   // GetTickCount64 of a Tab press Practice did not take
 std::atomic<bool> g_escape_press{false};
 yougame::parity::BoxEscape g_box_escape;   // window thread: an Esc the game's YouGame box took
 std::atomic<bool> g_capturing{false};   // a control rebind is waiting for its key (input_begin_capture)
@@ -1243,6 +1244,13 @@ int window_take_trace_mark() { return g_trace_mark.exchange(0); }
 bool window_take_legacy_settings_toggle() { return g_legacy_settings_toggle.exchange(false); }
 int window_take_settings_controller_port() { return g_settings_controller_port.exchange(-1); }
 bool window_take_practice_toggle() { return g_practice_toggle.exchange(false); }
+void window_offer_partner_tab() { g_partner_tab_at.store(GetTickCount64(), std::memory_order_release); }
+bool window_take_partner_tab() {
+  const uint64_t at = g_partner_tab_at.exchange(0, std::memory_order_acq_rel);
+  if (!at) return false;
+  const uint64_t now = GetTickCount64();
+  return now >= at && now - at < 500;
+}
 bool window_take_media_toggle() { return g_media_toggle.exchange(false); }
 unsigned window_take_media_key() { return g_media_pad_key.exchange(0); }
 bool window_take_escape() { return g_escape_press.exchange(false); }

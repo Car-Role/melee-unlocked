@@ -2106,6 +2106,15 @@ static void lobby_open(void)
         OSReport("friends lobby: closed; not taking this select\n");
         return;
     }
+    /* Ranked and Unranked are never the Friends room. A leave from the menu can lose the race with
+     * this load, and the room was still armed, so the select came back as YouGame Friends. */
+    if ((slp.mode == MU_SLP_MODE_RANKED || slp.mode == MU_SLP_MODE_UNRANKED) &&
+        !(v.mode & MU_LOBBY_M_DOUBLES)) {
+        unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+        OSReport("friends lobby: left it, this select is ranked or unranked\n");
+        return;
+    }
 #if MU_SQUAD
     gmSquad_OnlineChoose(false); /* the lobby carries its own mode and canonical setup */
     gmSquad_LobbyChoose(false);
