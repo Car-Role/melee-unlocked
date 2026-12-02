@@ -992,7 +992,9 @@ static void ranked_header(const char* header)
     (void) header;
     HSD_SisLib_803A7548(dt.text, ST_HEADER, 0.5f, 0.5f);
     if (mu_ranked_practice()) set_text(ST_HEADER, "Practice - not rated");
-    else set_header(header_service(dt.msrb.connection_state), "Ranked");
+    /* This build has no Slippi Ranked (owner 11-18). Play Ranked from the launcher opens this
+     * select without the menu's pick, which used to leave the header on "Slippi". */
+    else set_header("YouGame", "Ranked");
 }
 
 /* The live pick preview, every frame while connected (display only; the host sends it on change):
@@ -1661,6 +1663,8 @@ static int plain_room_seen_set;
 static int plain_scroll_tick = -1;
 static int plain_names_scroll;
 static unsigned plain_scroll_frame;
+/* The scrolling name lines. A scroll step updates these in place. Destroying them every step blinked the column. */
+static HSD_Text* plain_name_line[9];
 static int plain_room_frame(int room_on, int conn)
 {
     static unsigned char buf[sizeof plain_room_raw];
@@ -1675,6 +1679,7 @@ static int plain_room_frame(int room_on, int conn)
     if (conn == MU_SLP_MM_ERROR) {
         if (plain_room_on) { rv_free_words(); plain_room_on = 0; memset(plain_room_raw, 0, sizeof plain_room_raw); }
         plain_names_scroll = 0;
+        memset(plain_name_line, 0, sizeof plain_name_line);
         return 0;
     }
     if (!poll && (!plain_names_scroll || tick == plain_scroll_tick)) return plain_room_on;
@@ -1687,6 +1692,37 @@ static int plain_room_frame(int room_on, int conn)
         memcpy(buf, plain_room_raw, sizeof buf);
     }
     if (!plain_room_seen_set) { plain_room_seen = dt.team_idx; plain_room_seen_set = 1; }
+    /* Same room, new scroll step: move the letters. The text objects stay, so the column does not blink. */
+    if (plain_room_on && plain_names_scroll && plain_name_line[0] && tick != plain_scroll_tick &&
+        memcmp(buf, plain_room_raw, sizeof buf) == 0 && conn == plain_room_conn &&
+        chosen == plain_room_chosen && dt.team_idx == plain_room_seen) {
+        char shown[96], seat[4], line[96];
+        int any_guest = 0, teams_on = 0;
+        const int rows = buf[0] > 8 ? 8 : buf[0];
+        for (i = 0; i < rows; ++i) {
+            char mark[4];
+            if (buf[121 + 8 * 96 + i] >= 1 && buf[121 + 8 * 96 + i] <= 3) teams_on = 1;
+            plain_row(buf + 121 + i * 96, shown, (int) sizeof shown, mark, (int) sizeof mark, 40);
+            if (mark[0]) any_guest = 1;
+        }
+        {
+            const int name_limit = any_guest ? (teams_on ? 8 : 11) : (teams_on ? 12 : 16);
+            plain_row(buf + 1, shown, (int) sizeof shown, seat, (int) sizeof seat, 40);
+            plain_scroll(line, (int) sizeof line, (const unsigned char*) shown, 13, tick);
+            HSD_SisLib_803A70A0(plain_name_line[0], 0, (char*) "%s", line);
+            for (i = 0; i < rows && i < 8; ++i) {
+                char base[96];
+                int before_len;
+                plain_row(buf + 121 + i * 96, base, (int) sizeof base, seat, (int) sizeof seat, 40);
+                before_len = plain_glyphs((const unsigned char*) base);
+                plain_scroll(shown, (int) sizeof shown, (const unsigned char*) base, name_limit, tick);
+                if (plain_name_line[1 + i] && before_len > name_limit)
+                    HSD_SisLib_803A70A0(plain_name_line[1 + i], 0, (char*) "%s", shown);
+            }
+        }
+        plain_scroll_tick = tick;
+        return plain_room_on;
+    }
     changed = memcmp(buf, plain_room_raw, sizeof buf) != 0 || conn != plain_room_conn ||
               chosen != plain_room_chosen || dt.team_idx != plain_room_seen ||
               (plain_names_scroll && tick != plain_scroll_tick);
@@ -1695,6 +1731,7 @@ static int plain_room_frame(int room_on, int conn)
     plain_room_conn = conn; plain_room_chosen = chosen;
     plain_room_on = buf[0] > 0;
     rv_free_words();
+    memset(plain_name_line, 0, sizeof plain_name_line);
     if (!plain_room_on) { plain_room_seen_set = 0; plain_names_scroll = 0; return 0; }
     if (user_text != NULL)
         for (i = 0; i < 4; ++i) HSD_SisLib_803A70A0(user_text, i, (char*) "");
@@ -1720,7 +1757,11 @@ static int plain_room_frame(int room_on, int conn)
         if (plain_glyphs((const unsigned char*) shown) > 13) scrolls = 1;
         plain_scroll(line, (int) sizeof line, (const unsigned char*) shown, 13, tick);
         rv_put(left, 18.0f, 0.32f, "User", &color_gray);
-        rv_put(left, 36.0f, 0.40f, line, &color_white);
+        {
+            const int name_at = rv_lines;
+            rv_put(left, 36.0f, 0.40f, line, &color_white);
+            if (rv_lines > name_at) plain_name_line[0] = rv_line[rv_lines - 1];
+        }
         rv_put(left, 60.0f, 0.32f, "Connect Code", &color_gray);
         plain_fit(shown, (int) sizeof shown, buf + 97, 12);
         rv_put(left, 78.0f, 0.44f, shown, &color_white);
@@ -1750,7 +1791,11 @@ static int plain_room_frame(int room_on, int conn)
                 if (word[0]) rv_put(right, y, 0.26f, word, ink);
                 if (plain_glyphs((const unsigned char*) base) > name_limit) scrolls = 1;
                 plain_scroll(shown, (int) sizeof shown, (const unsigned char*) base, name_limit, tick);
-                rv_put(name_x, y, name_size, shown, &color_white);
+                {
+                    const int name_at = rv_lines;
+                    rv_put(name_x, y, name_size, shown, &color_white);
+                    if (i < 8 && rv_lines > name_at) plain_name_line[1 + i] = rv_line[rv_lines - 1];
+                }
                 if (seat[0]) guest = seat[1] - '1';
                 if (guest >= 1 && guest <= 5) {
                     plain_guest_line(line, (int) sizeof line, "", guest);

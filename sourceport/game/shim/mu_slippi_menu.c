@@ -139,6 +139,8 @@ static const char* lobby_row_words(int option);
 static HSD_Text* lobby_desc_text;
 static void lobby_desc_free(void);
 static void lobby_desc_frame(MainMenuData* data, int row);
+static int lobby_view_op(unsigned char op, MuLobbyView* out);
+static void lobby_drop_for_other_mode(int act);
 static int agent_copy, local_peer, agent_lock_logged; /* FA bits 3/4; menu-entry log latch */
 /* The YouGame byte at the last app-state fetch (EF). Bit 1: the split layout of the GitHub build, two
  * pages of the same eight rows: Ranked, Unranked, Friends (YouGame), Slippi; then Slippi Unranked,
@@ -1576,6 +1578,10 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         case MU_SLP_MODE_DIRECT:
         case MU_SLP_MODE_TEAMS:
         case MU_SLP_MODE_PARTY:
+            /* A Friends room still armed takes this select (lobby_open). Ranked, Unranked and the
+             * other rows are not that room. YouGame Friends is Direct and is left alone; Doubles
+             * never reaches this switch. */
+            lobby_drop_for_other_mode(act);
             slp.mode = (u8) act;
 #if MU_SQUAD
             if (gmSquad_OnlineChosen()) slp.mode = MU_SLP_MODE_UNRANKED;
@@ -2070,11 +2076,36 @@ const char* mu_lobby_partner_pro_name(void)
     return mu_lobby_pros[mu_lobby_partner_pro()].name;
 }
 
+static void lobby_drop_for_other_mode(int act)
+{
+    MuLobbyView now;
+    unsigned char op, ok = 0;
+    /* YouGame Friends is Direct with the YouGame pick. Leave a room that is still armed so the next
+     * select is the mode just picked. PEEK, not READ: a READ after a drop takes the parked room back. */
+    if (act == MU_SLP_MODE_DIRECT && !pick_slippi()) return;
+    if (act != MU_SLP_MODE_RANKED && act != MU_SLP_MODE_UNRANKED && act != MU_SLP_MODE_DIRECT &&
+        act != MU_SLP_MODE_TEAMS && act != MU_SLP_MODE_PARTY)
+        return;
+    if (!lobby_view_op(MU_LOBBY_OP_PEEK, &now) || !(now.flags & MU_LOBBY_F_ARMED)) return;
+    op = MU_LOBBY_OP_LEAVE;
+    mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+    OSReport("friends lobby: left it to open another mode\n");
+}
+
 static void lobby_open(void)
 {
     MuLobbyView v;
     memset(&lobby, 0, sizeof lobby);
     if (!lobby_read_into(&v) || !(v.flags & MU_LOBBY_F_ARMED)) return;
+    /* Quit marks the room closed and leaves it armed. That used to take the next Ranked or Unranked
+     * select. Drop it here too, in case the menu leave was missed. A Doubles home that is still open
+     * is not closed, so it still takes its own select. */
+    if (v.block_hint == MU_LOBBY_HINT_CLOSED && !(v.mode & MU_LOBBY_M_DOUBLES)) {
+        unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+        OSReport("friends lobby: closed; not taking this select\n");
+        return;
+    }
 #if MU_SQUAD
     gmSquad_OnlineChoose(false); /* the lobby carries its own mode and canonical setup */
     gmSquad_LobbyChoose(false);
@@ -2097,11 +2128,13 @@ static void lobby_close(void)
     unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
     MuLobbyView now;
     if (!lobby.major) return;
-    /* PEEK, not READ: a READ after a pre-match drop takes the parked room back, which a LEAVE ends. */
-    if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm == lobby.arm)
-        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
-    else
+    /* PEEK, not READ: a READ after a pre-match drop takes the parked room back, which a LEAVE ends.
+     * Leave unless a newer arm is actually armed. A failed peek used to skip the leave, and the next
+     * Ranked or Unranked select opened this room again. */
+    if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm != lobby.arm)
         OSReport("friends lobby: another match took over; no leave\n");
+    else
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
     *gmMainLib_GetGameRules() = lobby.rules;
     OSReport("friends lobby: left the select\n");
     memset(&lobby, 0, sizeof lobby);
@@ -2242,6 +2275,13 @@ static void css_prep(GameModeState* state)
     if (lobby.major) {
         lobby_css_prep(state);
         return;
+    }
+    /* Ranked is YouGame's queue only. The launcher's Play Ranked sets the mode and skips the menu,
+     * so the pick byte stayed 0 and the select said "Slippi Ranked" and did not search YouGame. */
+    if (slp.mode == MU_SLP_MODE_RANKED && yg_pick != 1) {
+        yg_pick = 1;
+        yougame_query(1, NULL, 0);
+        OSReport("online css: Ranked opened without the menu pick; searching YouGame Ranked\n");
     }
     gm_801B06B0(css, 0xE, ev->x2, 0, ev->x3, ev->nametag, 0, ev->x6);
     lbDvd_SetupVsPreloadCache();

@@ -1514,6 +1514,12 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     std::thread([mm = std::move(g_matchmaking)]() mutable { mm.reset(); }).detach();
     g_matchmaking = std::make_unique<Matchmaking>(g_user.get());
   }
+  if (search.mode == Matchmaking::RANKED) {
+    // Play Ranked (and any other ranked search) is YouGame's ladder. A stale Slippi pick byte
+    // used to send this ticket to Slippi's ranked queue, which this build does not play.
+    yougame::set_menu_service(1);
+    host::log("yougame: ranked search is YouGame's (this build does not play Slippi Ranked)");
+  }
   g_matchmaking->FindMatch(search);
   update_discord_presence(true);
 }
