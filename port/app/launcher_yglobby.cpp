@@ -1057,13 +1057,15 @@ Data data() {
   std::stable_sort(d.players.begin(), d.players.end(), [](const Player& x, const Player& y) { return x.rating > y.rating; });
   std::stable_sort(d.live.begin(), d.live.end(), [](const Live& a, const Live& b) { return a.viewers > b.viewers; });
   // You, first in the Online list while signed in, with the launcher open whether or not the game is (YouGame lists
-  // players only while their game is open, owner 11-27: "I want to see myself here"). Counted in Online then.
+  // players only while their game is open, owner 11-27: "I want to see myself here").
   if (d.me_known && !d.me.name.empty() && !g_preview) {
     Player you = d.me;
     you.you = true; you.friend_ = false; you.link = 0;
     d.players.insert(d.players.begin(), you);
-    if (!d.me_listed) ++d.online;
   }
+  // The signed-in player list includes people in matches, while the public count can cover a different
+  // population. The tab and section counts must describe the rows this page actually shows.
+  if (d.players_known && !g_preview) d.online = (int)d.players.size();
   return d;
 }
 int lobby_state() { if (g_preview) return SRC_OK; std::lock_guard<std::mutex> lock(g_live_mx); return g_live_state.lobby; }

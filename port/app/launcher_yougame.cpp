@@ -1649,7 +1649,21 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
 std::string sdk_request(const std::string& request_json, const std::string& version, int timeout_ms) {
   const json request = json::parse(request_json);
   if (account().app || request.value("type", std::string()) == "mpFriend") {
-    const auto response = app::social(staging_env(), version, {request}, timeout_ms);
+    const Account launcher_account = account();
+    const bool invite = request.value("type", std::string()) == "mpFriend" && !launcher_account.app;
+    const std::string expected_code = invite ? launcher_account.code : std::string();
+    if (invite && expected_code.empty())
+      throw std::runtime_error("Connect YouGame in the launcher before inviting a friend.");
+    const auto response = app::social(staging_env(), version, {request}, timeout_ms, expected_code);
+    if (invite) {
+      if (response.hello.code.empty())
+        throw std::runtime_error("Open the YouGame app and sign into the same account as the launcher to invite a friend.");
+      std::string app_code = response.hello.code, launcher_code = expected_code;
+      for (char& c : app_code) c = (char)std::tolower((unsigned char)c);
+      for (char& c : launcher_code) c = (char)std::tolower((unsigned char)c);
+      if (app_code != launcher_code)
+        throw std::runtime_error("The YouGame app and launcher have different accounts. Sign into the launcher's account in the app, then invite again.");
+    }
     const auto found = response.answers.find(request.value("type", std::string()));
     if (found == response.answers.end()) throw std::runtime_error("Open YouGame to invite a friend, or use Copy code to share this room.");
     // A room's Invite is YouGame's friend picker, which only the YouGame app has; its refusal ("the player didn't

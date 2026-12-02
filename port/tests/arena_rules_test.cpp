@@ -893,12 +893,13 @@ TEST(pro_ai_one_each_and_goes_with_its_owner) {
 
 TEST(pro_ai_doubles_two_people_two_ais) {
   Room r = two_people_ffa_ok();
-  add_bot(r, 0, 2, 0);
-  add_bot(r, 1, 20, 1);
+  const uint8_t a = add_bot(r, 0, 2, 0), b = add_bot(r, 1, 20, 1);
   CHECK(switch_offered(r, Ring::Doubles));
   CHECK(propose_switch(r, 0, Ring::Doubles));
   CHECK(vote_switch(r, 1, true));
   CHECK(r.kind == Ring::Doubles && fighters(r) == 4 && ring_ready(r) && valid(r) && bots_seated_right(r));
+  CHECK(team_of_slot(r, ring_slot(r, 0)) == team_of_slot(r, ring_slot(r, 1)));
+  CHECK(team_of_slot(r, ring_slot(r, a)) == team_of_slot(r, ring_slot(r, b)));
   for (int g = 0; g < 8; ++g) {
     win(r, r.ring[(g % 2) * 2]);
     CHECK(valid(r) && bots_seated_right(r) && fighters(r) == 4);
