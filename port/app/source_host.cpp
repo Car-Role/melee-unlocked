@@ -1206,6 +1206,32 @@ void load_mod_overlay() {
   // alias table itself is left whole, because its being empty or not is what decides the gameplay
   // profile above and how replays are tagged.
   if (!g_view_alias.empty()) compute_pack_skin_verdicts(base_paths, base_fst);
+  // Skins never block (owner 11-28, again 12-03: a disc with one green Falco skin was told in Direct that
+  // his friend "needs the same ISO"). When every file the mods change passed the look checks above
+  // (costume skeleton, stage gameplay, textures only, or byte-identical), the session is a look, as a
+  // verified Animelee disc is: online plays the standard game with these skins on, and no one needs
+  // the same disc. One changed file that is not proven visual (fighter data, code, an added file)
+  // keeps the mod build and its same-disc rule.
+  if (!g_cosmetic_pack && !g_training_only && !g_view_alias.empty() && !g_mod_overlay.files().empty() &&
+      g_mod_gameplay_profile == slippi::online::NativeGameplayProfile::OtherMod) {
+    size_t looks = 0, other = 0;
+    std::string first_other;
+    for (const auto& file : g_mod_overlay.files()) {
+      const auto it = g_paths.find(file.path);
+      const bool served = it != g_paths.end() &&
+                          (g_pack_skin_served.count(it->second) != 0 || g_pack_online_entry.count(it->second) != 0);
+      if (served) ++looks;
+      else { ++other; if (first_other.empty()) first_other = file.path; }
+    }
+    if (looks > 0 && other == 0) {
+      g_cosmetic_pack = true;
+      host::log("mods: every file these mods change is a look (%zu files); online plays the standard game with them on, "
+                "and opponents need no same disc", looks);
+    } else if (looks > 0) {
+      host::log("mods: %zu of %zu changed files are looks; %s is not, so online this is a mod build",
+                looks, looks + other, first_other.c_str());
+    }
+  }
 }
 
 // Serves a read inside the overlay range; false when the offset is ordinary disc.
