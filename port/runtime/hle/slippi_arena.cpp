@@ -1491,6 +1491,9 @@ void yg_open(const std::string& room, bool own = false) {
     event("joining the arena %s", room.c_str());
   }
   g_lobby = kLobbyOn && yougame::session() && yg_by_code() && !g_test.on && launcher_room.empty();
+  // This select explicitly opened the standalone Friends room. Keep it while the YouGame Friends
+  // CSS is visible; the old Arena-only guard must not close the room on the next tick.
+  if (g_lobby) g_keep_room = true;
   g_room_code = code;
   g_host_conn.clear(); g_host_code.clear();
   g_hello_since = 0; g_hello_at = 0; g_hostmsg_at = 0;
@@ -1513,7 +1516,11 @@ void yg_by_code_tick() {
   const uint64_t now = now_ms();
   if (!g_ygc.adding.empty()) {
     if (!g_active || !g_hosting || people(g_room) > 1) g_ygc.adding.clear();
-    else if (now - g_ygc.adding_since > 60000) {
+    else if (now - g_ygc.adding_since > 60000 && g_lobby) {
+      // The lower-code player owns the meeting room. Moving it after a timeout can make two
+      // reciprocal entries cross paths, so keep the room open for a later join instead.
+      g_ygc.adding.clear();
+    } else if (now - g_ygc.adding_since > 60000) {
       const std::string other = g_ygc.adding;
       event("%s has not come in: joining their room", other.c_str());
       yg_join_code(other);
@@ -2188,7 +2195,7 @@ void lobby_tick() {
     lobby_leave_for_move();
   }
   const bool on_select = on_css && g_css_mode.load() == (int)Matchmaking::DIRECT && !css_friends_lobby() &&
-                         !online::friends_lobby_armed() && !yougame_friends;
+                         !online::friends_lobby_armed();
   if (!online::in_online_menus() && !online::arena_match_status().in_match) g_home_left = false;   // a fresh visit next time
   if (!g_active && !g_home_left && on_select && now >= g_home_retry_at && !my_yg_code().empty() && yg_identity()) {
     g_home_retry_at = now + 5000;
@@ -4261,17 +4268,18 @@ void shutdown() {
   g_active = false;
 }
 
-void note_direct_code(const std::string& input) {
+bool note_direct_code(const std::string& input) {
   const std::string code = lobby_code::typed_text(input);
-  if (!kLobbyOn) return;
-  if (code.empty() || !rooms_enabled() || g_test.on) return;
+  if (!kLobbyOn || code.empty() || !rooms_enabled() || g_test.on) return false;
   {
     std::lock_guard<std::mutex> lk(g_mutex);
     // Inside a lobby with people the room plays its own matches; this player's Direct search is not a move.
-    if (g_view.active && g_view.lobby && people(g_view.room) > 1) return;
+    if (g_view.active && g_view.lobby && people(g_view.room) > 1) return true;
   }
-  // A YouGame name (no #): looked up first, as the join box does (do_act's AddCode lookup goes to their lobby).
-  act(!lobby_code::is_connect_code(code) ? Act::AddCode : Act::GoCode, 0, code);
+  // Names are resolved by do_act. A code names the target's room, including when other guests
+  // are already there; code ordering cannot decide a multi-guest room's destination.
+  act(lobby_code::is_connect_code(code) ? Act::GoCode : Act::AddCode, 0, code);
+  return true;
 }
 // ---- the online menu's Lobbies page
 std::mutex g_browse_mutex;

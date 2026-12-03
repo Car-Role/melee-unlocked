@@ -1533,12 +1533,14 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
     };
     // The game's room report is for the YouGame app's own page (who is in the room); nothing shows it here.
     if (type == "mpRoom") return reply(200, {{"ok", true}, {"result", json::object()}});
-    // Hold a room of the player's own (the Friends lobby's 4 seats, the Doubles home's 2): as the YouGame
+    // Hold a room of the player's own: as the YouGame
     // app does, the launcher picks the room's 12-character code and asks YouGame for its private ticket.
     if (type == "mpFriend" && q.value("hold", json()) == true) {
       const int players = q.value("players", 4);
       const std::string compatibility = q.value("compatibility", std::string());
-      if ((players != 2 && players != 4) || compatibility.empty() || compatibility.size() > 64)
+      const bool friends_v2 = players == 6 && compatibility.find("friends-lobby-2") != std::string::npos &&
+                              q.count("friends") && q["friends"].is_object();
+      if ((players != 2 && players != 4 && !friends_v2) || compatibility.empty() || compatibility.size() > 64)
         return reply(200, {{"ok", false}, {"error", "Bad request"}});
       const std::string code = backend.room_code ? backend.room_code() : new_room_code();
       json body{{"slug", kSlug}, {"player_id", backend.player_id()}, {"name", a.name}, {"anonymous", false},
@@ -1547,6 +1549,7 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
                 {"build", parse_or_empty(build_json)}};
       if (const std::string nb = listed_build_id(parse_or_empty(build_json).value("version", std::string())); !nb.empty())
         body["native_build"] = nb;
+      if (friends_v2) body["lobby"]["friends"] = q["friends"];
       // Six seats (Triples, yougame_friends.h lobby_hold): passed on in the room's lobby for YouGame to grant or refuse.
       if (players == 4 && q.value("seats", 0) == 6) body["lobby"]["seats"] = 6;
       // Launcher copies have no YouGame links of their own (the app's): said on the ticket for YouGame, and by

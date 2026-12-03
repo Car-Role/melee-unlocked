@@ -1445,13 +1445,13 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     sj.assign(invite_sj.begin(), invite_sj.begin() + std::min<size_t>(invite_sj.size(), 18));
     g_discord_join_code.clear();
   }
+  bool standalone_room_code = false;
   if (arena.fighters.empty()) {
     if (search.mode == Matchmaking::DIRECT) g_direct_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
-    // The Lobby (owner 11-27): under YouGame with no app, a typed code also takes this player to that friend's lobby,
-    // wherever they are, with nothing for them to accept; the room plays the match from there (watching first when
-    // one is on). A friend who typed this player's code back still meets them in a plain Direct pair.
+    // Standalone YouGame Friends code entry joins one room. That room starts the match search when
+    // its host starts play; running Direct matchmaking here as well races it and can strand the room.
     if (search.mode == Matchmaking::DIRECT && yougame::session() && !yougame::friends_flow() && friend_room.empty())
-      slippi::arena::note_direct_code(shiftjis_to_utf8(sj));
+      standalone_room_code = true;
     else if (search.mode == Matchmaking::TEAMS && friend_room.empty()) g_teams_codes->AddOrUpdateCode(shiftjis_to_utf8(sj));
   }
   search.connect_code = sj;
@@ -1524,6 +1524,13 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
     // Slippi's unranked queue. A Slippi-page pick is service 0 and is left alone.
     yougame::set_menu_service(1);
     host::log("yougame: unranked search had no pick; searching YouGame Unranked");
+  }
+  // Queue the room action only after search validation and cleanup. A rejected attempt must not
+  // open a room behind its error screen, and a prior search must not retain this attempt's socket.
+  if (standalone_room_code && slippi::arena::note_direct_code(shiftjis_to_utf8(sj))) {
+    host::log("yougame: standalone Friends room owns this code entry; Direct search not started");
+    update_discord_presence(true);
+    return;
   }
   g_matchmaking->FindMatch(search);
   update_discord_presence(true);

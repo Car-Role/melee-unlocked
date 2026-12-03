@@ -82,9 +82,9 @@ enum class Act : uint8_t {
   PlayWithout = 32,              // the host: fighters not locked in go out to spectate, the next in line plays
 };
 void act(Act a, uint8_t arg = 0, const std::string& text = {});
-// A Direct search the player typed a code for under YouGame with no app: the Lobby also goes to that friend's lobby
-// (slippi_online start_find_match). Any thread.
-void note_direct_code(const std::string& code);
+// A typed code under standalone YouGame Friends belongs to the room. Returns true when the
+// room handles the attempt, so Direct matchmaking does not start a competing connection.
+bool note_direct_code(const std::string& code);
 
 struct View {
   bool active = false;      // in a room
