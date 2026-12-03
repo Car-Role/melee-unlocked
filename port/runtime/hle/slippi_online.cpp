@@ -3579,9 +3579,9 @@ ArenaMatchStatus arena_match_status() {
   out.mode = (int)g_last_search.mode;
   out.code = shiftjis_to_utf8(g_last_search.connect_code);
   out.state = g_matchmaking ? (int)g_matchmaking->GetMatchmakeState() : 0;
-  // The flag stays set on the character select after a game until the pair is cleaned up: a match is
-  // running only while the game is not polling the online menus.
-  out.in_match = g_in_online_match && !in_online_menus();
+  // The last menu poll stays recent during the first gameplay frames. Treat the match as live
+  // as soon as input starts, then allow the next select after the game report ends the summary.
+  out.in_match = g_in_online_match && (g_summary.active || !in_online_menus());
   out.local_ready = g_local_selections.is_character_selected;
   return out;
 }
@@ -3656,6 +3656,9 @@ std::unique_ptr<Matchmaking> arena_matchmaking() {
 bool arena_pop_from_match(std::vector<uint8_t>& out) { return g_netplay && g_netplay->PopArena(out); }
 
 bool arena_lock_in(uint8_t character, uint8_t color, bool random_stage, int team) {
+  // Input startup resets the selection before the room processes its start report. A new
+  // selection here would make peers discard inputs they already acknowledged.
+  if (g_in_online_match && g_summary.active) return false;
   if (!g_user || !g_matchmaking || !g_netplay) return false;
   if (g_last_search.mode != Matchmaking::DIRECT && g_last_search.mode != Matchmaking::TEAMS) return false;
   if (g_matchmaking->GetMatchmakeState() != Matchmaking::CONNECTION_SUCCESS || g_local_selections.is_character_selected) return false;

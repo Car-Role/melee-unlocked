@@ -6888,6 +6888,8 @@ void open_thread(const std::string& asked, uint64_t generation) {
 }
 }  // namespace
 
+std::string code_scope() { return arena_key(); }
+
 void open(const std::string& code) {
   close();   // one arena room at a time
   uint64_t generation;

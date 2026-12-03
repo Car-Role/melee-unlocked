@@ -443,6 +443,8 @@ bool take_doubles_fallback_close();   // the Doubles home's select leaves (once)
 // made by its host and joined from an invite. It carries the arena's own messages; each game between two (or
 // four) of its players is found in the same room (Search::arena_fighters). Any thread.
 namespace arena_room {
+// Namespaces rooms reached by player code with the same key used for room admission.
+std::string code_scope();
 // Opens it in the background: `code` empty makes a new room that this player hosts, else joins that room.
 void open(const std::string& code);
 // 0 closed, 1 opening, 2 open, -1 failed or lost (`error` says why).

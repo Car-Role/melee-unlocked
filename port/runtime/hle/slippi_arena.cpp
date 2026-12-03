@@ -1473,6 +1473,10 @@ struct YgByCode {
   uint64_t rejoin_at = 0, rejoin_until = 0;
 } g_ygc;
 
+std::string player_code_room(const std::string& code) {
+  return arena_by_code_room(yougame::arena_room::code_scope() + ":" + code);
+}
+
 void yg_open(const std::string& room, bool own = false) {
   g_yg = true;
   g_yg_seen_host = false;
@@ -1484,7 +1488,7 @@ void yg_open(const std::string& room, bool own = false) {
     open_room();
     if (room.empty() && yg_by_code()) {
       const std::string mine = yougame::identity().code;
-      if (!mine.empty()) code = arena_by_code_room(mine);
+      if (!mine.empty()) code = player_code_room(mine);
     }
   } else {
     g_active = true; g_hosting = false; g_room = Room{}; g_self = kNone;
@@ -1502,7 +1506,7 @@ void yg_open(const std::string& room, bool own = false) {
 }
 
 void yg_join_code(const std::string& other) {
-  const std::string room = arena_by_code_room(other);
+  const std::string room = player_code_room(other);
   if (g_active) leave_room();
   g_ygc.adding.clear();
   g_ygc.rejoin = room; g_ygc.rejoin_code = other;
@@ -1545,7 +1549,7 @@ void yg_by_code_tick() {
 bool lobby_mode() { return kLobbyOn && yougame::session() && yg_by_code() && !g_test.on && launcher_room.empty(); }
 std::string upper(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
 std::string my_yg_code() { return upper(yougame::identity().code); }
-std::string home_room() { const std::string c = my_yg_code(); return c.empty() ? std::string() : arena_by_code_room(c); }
+std::string home_room() { const std::string c = my_yg_code(); return c.empty() ? std::string() : player_code_room(c); }
 void toast(const std::string& line, uint64_t ms = 6000) { g_toast = line; g_toast_until = now_ms() + ms; }
 std::vector<uint8_t> hello_bytes() {
   std::vector<uint8_t> h = {kHello};
@@ -1585,7 +1589,7 @@ void lobby_go(std::string other) {
   other = upper(other);
   const std::string mine = my_yg_code();
   if (other.empty() || other == mine) return;
-  const std::string room = arena_by_code_room(other);
+  const std::string room = player_code_room(other);
   if (g_kicked_until > now_ms() && g_kicked_room == room) {
     g_notice = "The host removed you from that lobby";
     g_notice_until = now_ms() + 6000;
@@ -1781,7 +1785,7 @@ void lobby_send_invite(std::string code) {
   code = upper(code);
   if (code.empty() || code == my_yg_code()) return;
   if (!g_active) lobby_open_home();
-  g_msgr = {code, arena_by_code_room(code), now_ms() + 15000, 0, 0};
+  g_msgr = {code, player_code_room(code), now_ms() + 15000, 0, 0};
   yougame::arena_room::side_open(1, g_msgr.room);
   event("inviting %s to this lobby", code.c_str());
   g_notice = "Inviting " + code;
@@ -2185,12 +2189,11 @@ void lobby_tick() {
   } else {
     off_css = 0;
   }
-  // YouGame Friends is Direct with the YouGame pick (menu service 1). A room left open from an earlier
-  // visit, or one this select used to open by itself, drew the RED CORNER bars over Friends. The ARENA
-  // card sets g_keep_room for the room it asks for; that one stays.
+  // The standalone Friends select uses Direct mode and hosts this room across games. The native
+  // Friends select has its own room, and ranked and unranked do not use this room.
   const bool yougame_friends = yougame::menu_service() == 1 && g_css_mode.load() == (int)Matchmaking::DIRECT;
   if (g_active && !g_keep_room && !online::arena_match_status().in_match &&
-      (css_friends_lobby() || yougame_friends || (on_css && css_ranked_or_unranked()))) {
+      (css_friends_lobby() || (yougame_friends && !g_lobby) || (on_css && css_ranked_or_unranked()))) {
     event("this select is not an Arena lobby; closing it");
     lobby_leave_for_move();
   }
@@ -2205,7 +2208,7 @@ void lobby_tick() {
     const LobbyJoin keep{g_join.code, g_join.hops + 1, 0};
     lobby_leave_for_move();
     g_join = keep;
-    if (!keep.code.empty()) yg_open(arena_by_code_room(keep.code));
+    if (!keep.code.empty()) yg_open(player_code_room(keep.code));
   }
   lobby_door_tick();
   lobby_messenger_tick();
