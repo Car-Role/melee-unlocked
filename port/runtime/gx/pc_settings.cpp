@@ -2196,7 +2196,7 @@ static void draw_lcancel_overlays() {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s", lcancel::policy::ranked_hint);
       else if (agreement.active && (agreement.mine & MU_CONTROL_AUTO_LCANCEL))
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.3f, 1.0f), "%s",
-                           (mu_controls_slot(agreement.word, slippi::online::local_player_index()) & MU_CONTROL_AUTO_LCANCEL)
+                           (mu_controls_slot64(agreement.word, slippi::online::local_player_index()) & MU_CONTROL_AUTO_LCANCEL)
                                ? "Auto L-cancel: your opponent agreed. It is on this match."
                                : "Auto L-cancel: asking your opponent. Off this match unless they agree.");
       else
@@ -7760,20 +7760,27 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         {2560, 1440, "2560x1440 (16:9)"},
       };
       const int kPresets = (int)(sizeof kSizes / sizeof kSizes[0]);
-      char follow[80], custom[80];
+      char follow[80], custom[80], now[80];
       std::snprintf(follow, sizeof follow, "Follow window (now %dx%d)", (int)win_w, (int)win_h);
       std::snprintf(custom, sizeof custom, "Custom (%dx%d)", options.window_w, options.window_h);
-      const char* items[kPresets + 1];
+      std::snprintf(now, sizeof now, "Window now %dx%d", (int)win_w, (int)win_h);
+      const char* items[kPresets + 2];
       items[0] = follow;
       for (int i = 1; i < kPresets; ++i) items[i] = kSizes[i].name;
-      int count = kPresets, size_index = 0;
+      int count = kPresets, size_index = 0, custom_index = -1, now_index = -1;
+      const bool full = options.fullscreen || options.exclusive_fullscreen || host::window_is_fullscreen();
       if (options.window_pinned) {
         size_index = -1;
         for (int i = 1; i < kPresets; ++i)
           if (kSizes[i].w == options.window_w && kSizes[i].h == options.window_h) size_index = i;
-        if (size_index < 0) { items[kPresets] = custom; count = kPresets + 1; size_index = kPresets; }
+        if (size_index < 0) { custom_index = count; items[count++] = custom; size_index = custom_index; }
+        // The window is not the picked size (left fullscreen, dragged, or capped): show what it is now,
+        // so picking the same size again is a change and resizes the window (Alan 12-03: 720p after
+        // leaving exclusive fullscreen did nothing until another size was picked first).
+        if (!full && ((int)win_w != options.window_w || (int)win_h != options.window_h)) {
+          now_index = count; items[count++] = now; size_index = now_index;
+        }
       }
-      const bool full = options.fullscreen || options.exclusive_fullscreen || host::window_is_fullscreen();
       if (full) ImGui::BeginDisabled();
       if (settings_combo("Window size", &size_index, items, count)) {
         if (size_index == 0) options.window_pinned = false;
@@ -7781,8 +7788,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           options.window_pinned = true;
           options.window_w = kSizes[size_index].w; options.window_h = kSizes[size_index].h;
           host::window_set_client_size(options.window_w, options.window_h);
+        } else if (size_index == custom_index) {
+          host::window_set_client_size(options.window_w, options.window_h);
         }
-        changed = true;
+        if (size_index != now_index) changed = true;
       }
       if (full) { ImGui::EndDisabled(); settings_hint("Fullscreen uses the whole screen. Stretch above fills it; the other aspects add bars."); }
       // A window bigger than the desktop cannot be shown with its title bar on screen, so Windows

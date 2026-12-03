@@ -220,6 +220,19 @@ bool doubles_lobby_ranked();
 // The Doubles row asked for a new Doubles home (CMD_YOUGAME_FRIENDS_MENU 16): true once per press.
 bool take_doubles_lobby_request();
 bool friends_lobby_armed();
+struct FriendsRoomView {
+  bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
+  int capacity = 0;
+  std::string code, host_name, mode, native_mode, rules, status;
+  struct Member {
+    int seat = -1, local_index = 0, team = 0;
+    std::string kind, name;
+    bool ready = false, picked = false;
+  };
+  std::vector<Member> members;
+};
+// A sanitized snapshot of the authoritative native Friends lobby for launcher presence.
+FriendsRoomView friends_room_view();
 // Another match takes over (a 1v1 friend invite accepted on the lobby's select): the lobby is let go
 // without its LEAVE, so the select's unload can't close the new connection (view.arm changed).
 void disarm_friends_lobby();

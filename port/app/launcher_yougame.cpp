@@ -887,6 +887,15 @@ bool resume_web(std::string* why) {
 int site_get(const std::string& path, std::string* body) {
   try { const Reply r = site("GET", path, ""); if (body) *body = r.body; return r.status; } catch (...) { return 0; }
 }
+int site_public_get(const std::string& path, std::string* body) {
+  try {
+    Env e;
+    { std::lock_guard<std::mutex> lock(g_mutex); e = effective_env(g_env); }
+    const Reply r = http("GET", e.site + path, {"Accept: application/json"}, "");
+    if (body) *body = r.body;
+    return r.status;
+  } catch (...) { return 0; }
+}
 bool staging_env() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.id == "staging"; }
 std::string site_url() { std::lock_guard<std::mutex> lock(g_mutex); return g_env.site; }
 
@@ -1549,7 +1558,16 @@ BridgeReply handle(const HttpRequest& request, const std::vector<std::string>& t
                 {"build", parse_or_empty(build_json)}};
       if (const std::string nb = listed_build_id(parse_or_empty(build_json).value("version", std::string())); !nb.empty())
         body["native_build"] = nb;
-      if (friends_v2) body["lobby"]["friends"] = q["friends"];
+      if (friends_v2) {
+        body["lobby"]["friends"] = q["friends"];
+        // V2's first declared mode is the mode the held room opens in. Do not label its ticket with
+        // the legacy "singles" mode: the room validates the ticket against the declaration.
+        const auto modes = q["friends"].find("modes");
+        if (modes != q["friends"].end() && modes->is_array() && !modes->empty() &&
+            modes->front().is_object() && modes->front().count("id") && modes->front()["id"].is_string())
+          body["mode"] = modes->front()["id"];
+      }
+      if (q.count("public") && q["public"].is_boolean()) body["public"] = q["public"];
       // Six seats (Triples, yougame_friends.h lobby_hold): passed on in the room's lobby for YouGame to grant or refuse.
       if (players == 4 && q.value("seats", 0) == 6) body["lobby"]["seats"] = 6;
       // Launcher copies have no YouGame links of their own (the app's): said on the ticket for YouGame, and by

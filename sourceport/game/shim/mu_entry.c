@@ -62,6 +62,14 @@ unsigned int mu_control_flags(void)
     return mu_host && mu_host->version >= 34 && mu_host->control_flags ? mu_host->control_flags() : 0;
 }
 
+/* Version 39: one byte per port for P1-P6; older hosts preserve the original P1-P4 word. */
+unsigned long long mu_control_flags64(void)
+{
+    if (mu_host && mu_host->version >= 39 && mu_host->control_flags64)
+        return (unsigned long long)mu_host->control_flags64();
+    return (unsigned long long)mu_control_flags();
+}
+
 /* Version 35: the 5-6 player (Triples) options, MU_TRIPLES_*; without a host, the defaults. */
 unsigned int mu_triples_flags(void)
 {

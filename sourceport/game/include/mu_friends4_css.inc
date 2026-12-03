@@ -1322,16 +1322,40 @@ static void mu_f4_rules_x(void)
         return;
     }
     {
-        /* Tests only (MELEE_TEST_LOBBY_ITEMS=<frequency 0-4>[:<damage ratio 5-20>]): the host's Item Switch
-         * and Rules screens set as a player would set them. */
+        /* Tests only (MELEE_TEST_LOBBY_ITEMS=<frequency 0-4|off>[:<damage ratio 5-20>[:<16-hex-digit native item mask>]]):
+         * the host's Item Switch and Rules screens set as a player would set them. */
         extern const char* mu_test_getenv(const char* name);
         const char* t = mu_test_getenv("MELEE_TEST_LOBBY_ITEMS");
-        if (t && t[0] >= '0' && t[0] <= '4') {
-            prefs->item_freq = (u8) (t[0] - '0');
-            if (t[1] == ':' && t[2] >= '0' && t[2] <= '9') {
-                int d = t[2] - '0';
-                if (t[3] >= '0' && t[3] <= '9') d = d * 10 + (t[3] - '0');
-                if (d >= 5 && d <= 20) g->damage_ratio = (u8) d;
+        if (t) {
+            const char* colon = t;
+            while (*colon && *colon != ':') ++colon;
+            size_t frequency_len = (size_t)(colon - t);
+            if (frequency_len == 3 && t[0] == 'o' && t[1] == 'f' && t[2] == 'f')
+                prefs->item_freq = 0xFF;
+            else if (frequency_len == 1 && t[0] >= '0' && t[0] <= '4')
+                prefs->item_freq = (u8) (t[0] - '0');
+            if (*colon == ':') {
+                const char* ratio = colon + 1;
+                const char* end = ratio;
+                int d = 0;
+                while (*end >= '0' && *end <= '9') { d = d * 10 + (*end - '0'); ++end; }
+                if (end > ratio && (*end == '\0' || *end == ':') && d >= 5 && d <= 20)
+                    g->damage_ratio = (u8) d;
+                if (*end == ':') {
+                    const char* mask = end + 1;
+                    u64 parsed = 0;
+                    int valid = 1, n;
+                    for (n = 0; n < 16; ++n) {
+                        const char c = mask[n];
+                        u8 nibble;
+                        if (c >= '0' && c <= '9') nibble = (u8) (c - '0');
+                        else if (c >= 'a' && c <= 'f') nibble = (u8) (c - 'a' + 10);
+                        else if (c >= 'A' && c <= 'F') nibble = (u8) (c - 'A' + 10);
+                        else { valid = 0; break; }
+                        parsed = (parsed << 4) | nibble;
+                    }
+                    if (valid && mask[16] == '\0') prefs->item_mask = parsed;
+                }
             }
         }
     }

@@ -24,6 +24,7 @@
 #include "yougame_ranked_rules.h"
 #include "yougame_ranked.h"
 #include "yougame_friends.h"
+#include "yougame_friends_lobby.h"
 #include "yougame_doubles.h"
 #include "yougame_slippi_link.h"
 #include <atomic>
@@ -52,6 +53,7 @@
 #include "coming_soon_overlay.h"
 #include "cosmetic_mods.h"
 #include "controls.h"   // tap jump off and tilt stick: the exchange, the setup hash fold, the frozen word
+#include "controls_wire.h"   // version 1 keeps four ports; version 2 requires every six-seat peer
 #include "chat.h"       // chat: the session it talks to and its lines over the match connection
 #include "controls_policy.h"
 #if MU_SQUAD
@@ -358,7 +360,7 @@ bool g_arena_ffa_next = false;   // the next search is an arena free-for-all (ar
 // two drops in a row with the same reason both show.
 struct FriendsLobby {
   bool armed = false, guest = false, closed = false, dropped = false;
-  yougame::lobby::Profile profile = yougame::lobby::Profile::Friends4;   // Doubles: the 2-seat home (G2)
+  yougame::lobby::Profile profile = yougame::lobby::Profile::FriendsV2;   // Doubles: the 2-seat home (G2)
   std::string room, note;
   uint8_t note_seq = 0;
   std::shared_ptr<yougame::lobby::Control> control;
@@ -1988,15 +1990,15 @@ bool controls_yougame() {
 // setup hash, and the mode allows it. Built only from what every machine knows alike.
 bool controls_expected() {
   if (!g_netplay || !controls::advertise()) return false;
+  const bool six_port = triples_match();
+  const int port_count = six_port ? PLAYER_COUNT_MAX : SLIPPI_PLAYER_MAX;
   const int remotes = bounded_remote_machine_count();
   if (remotes <= 0) return false;
   for (int i = 0; i < remotes; ++i) {
     const auto rb = g_netplay->GetRemoteBuild(i);
-    // Players 5 and 6 (Triples) take no control options yet (controls_pump: the session never begins), so
-    // nothing is on its way: the start must not wait for it.
-    if (!rb.received || !rb.controls || !rb.setup_hash || rb.port > 3) return false;
+    if (!rb.received || !rb.controls || !rb.setup_hash || rb.port >= port_count || (six_port && !rb.controls6)) return false;
   }
-  if (g_netplay->LocalPlayerPort() > 3) return false;
+  if (g_netplay->LocalPlayerPort() < 0 || g_netplay->LocalPlayerPort() >= port_count) return false;
   return controls::policy::exchange((int)g_last_search.mode, controls_yougame());
 }
 // When the exchange began waiting to settle with both sides ready (0: not waiting).
@@ -2008,9 +2010,9 @@ constexpr uint64_t kControlsSettleMs = 20000;   // longer than the answer window
 // machine's offer and a partner seat on the same machine (Kind::Local) plays its owner's; CPUs and
 // Pro AI seats play the default controls. Every machine holds the same setup, so the same answer.
 void controls_freeze(const yougame::lobby::Plan* plan) {
-  int owner[4] = {-1, -1, -1, -1};
+  int owner[PLAYER_COUNT_MAX] = {-1, -1, -1, -1, -1, -1};
   if (plan) {
-    for (int i = 0; i < plan->ports && i < 4; ++i) {
+    for (int i = 0; i < plan->ports && i < PLAYER_COUNT_MAX; ++i) {
       const auto& seat = plan->port[i];
       if (seat.pro >= 0) continue;
       if (seat.kind == yougame::lobby::Kind::Human) owner[i] = i;
@@ -2020,10 +2022,10 @@ void controls_freeze(const yougame::lobby::Plan* plan) {
     }
   } else if (g_netplay) {
     const int local = g_netplay->LocalPlayerPort();
-    if (local >= 0 && local < 4) owner[local] = local;
+    if (local >= 0 && local < PLAYER_COUNT_MAX) owner[local] = local;
     for (int i = 0; i < bounded_remote_machine_count(); ++i) {
       const auto rb = g_netplay->GetRemoteBuild(i);
-      if (rb.received && rb.port < 4) owner[rb.port] = rb.port;
+      if (rb.received && rb.port < PLAYER_COUNT_MAX) owner[rb.port] = rb.port;
     }
   }
   controls::freeze(owner);
@@ -2669,14 +2671,24 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     g_game_facts.characters[0] = block[0x60];
     g_game_facts.characters[1] = block[0x60 + 0x24];
   }
-  // A Friends lobby plays its host's items and damage (the host's Item Switch and Rules screens), when every
-  // peer's build does (MU_BUILD_CAPS4_LOBBY_RULES): they are in the block, so the setup hash checks them.
-  // Only once both sides are ready: the peers' builds are known then (before it, the connection is still being made).
+  // A normal Friends room applies only the host's item-settings revision, acknowledged before Start. Wait for
+  // every remote build capability before applying it; refuse a connected build that cannot use the snapshot.
   bool lobby_rules = setup_built && g_netplay && lobby_plan && lobby_plan->rules_x_on && !lobby_plan->doubles && !lobby_plan->code_match;
+  bool lobby_rules_pending = false, lobby_rules_unsupported = false;
   for (int i = 0; lobby_rules && i < bounded_remote_machine_count(); ++i) {
     const auto rb = g_netplay->GetRemoteBuild(i);
-    if (!rb.received || !rb.lobby_rules) lobby_rules = false;
+    if (!rb.received) lobby_rules_pending = true;
+    else if (!rb.lobby_rules) lobby_rules_unsupported = true;
   }
+  if (lobby_rules && lobby_rules_unsupported) {
+    host::log("slippi: a Friends peer cannot apply the frozen item-settings revision; match not started");
+    g_netplay->ForceDisconnect();
+    cleanup_connection();
+    g_forced_error = "Every Friends player needs the current update. Match not started.";
+    prepare_online_match_state(q);
+    return;
+  }
+  if (lobby_rules_pending) { lobby_rules = false; q[2] = 0; }
   if (lobby_rules) {
     const auto& x = lobby_plan->rules_x;
     block[0xB] = x[0];   // item frequency, 0xFF none
@@ -2686,8 +2698,15 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     std::memcpy(&bits, &ratio, 4);
     for (int i = 0; i < 4; ++i) block[0x30 + i] = (uint8_t)(bits >> (24 - 8 * i));   // damage ratio (x30)
     static uint64_t logged = 0;
-    const uint64_t sig = (uint64_t)x[0] << 56 ^ (uint64_t)x[9] << 48 ^ (uint64_t)x[8];
-    if (logged != sig + 1) { logged = sig + 1; host::log("slippi: Friends lobby rules: items %s (frequency %d), damage ratio %.1f", x[0] == 0xFF ? "off" : "on", x[0] == 0xFF ? -1 : (int)x[0], ratio); }
+    uint64_t sig = 14695981039346656037ull, mask = 0;
+    for (int i = 0; i < (int)lobby_plan->rules_x.size(); ++i) { sig = (sig ^ x[i]) * 1099511628211ull; }
+    for (int i = 0; i < 8; ++i) mask = (mask << 8) | x[1 + i];
+    if (logged != sig + 1) {
+      logged = sig + 1;
+      host::log("slippi: Friends lobby rules: items %s (frequency %d), mask %016llX, damage ratio %.1f",
+                x[0] == 0xFF ? "off" : "on", x[0] == 0xFF ? -1 : (int)x[0],
+                (unsigned long long)mask, ratio);
+    }
   } else {
   block[0xB] = 0xFF;
   uint64_t items = 0xF80000000F000000ull;
@@ -3055,13 +3074,15 @@ void controls_pump() {
     const uint64_t since = g_netplay->ConnectedAtMs();
     const uint64_t now = (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const int remotes = bounded_remote_machine_count();   // the machines in the connection (RemoteCount() counts only those whose pads came)
+    const bool six_port = triples_match();
+    const int port_count = six_port ? PLAYER_COUNT_MAX : SLIPPI_PLAYER_MAX;
     bool all = remotes > 0, capable = true;
     std::vector<controls::Player> others;
     const auto info = g_matchmaking ? g_matchmaking->GetPlayerInfo() : std::vector<UserInfo>{};
     for (int i = 0; i < remotes; ++i) {
       const auto rb = g_netplay->GetRemoteBuild(i);
       if (!rb.received) { all = false; continue; }
-      if (!rb.controls || !rb.setup_hash || rb.port > 3) { capable = false; continue; }
+      if (!rb.controls || !rb.setup_hash || rb.port >= port_count || (six_port && !rb.controls6)) { capable = false; continue; }
       controls::Player player;
       player.port = rb.port;
       player.melee103 = rb.melee103;
@@ -3075,11 +3096,11 @@ void controls_pump() {
     }
     if (!all && (since == 0 || now - since < kBuildWaitMs)) return;   // a build message may still come
     const bool yougame = controls_yougame();
-    // Players 5 and 6 take no control options yet: a match with one, on any machine, has no agreement.
-    if (g_netplay->LocalPlayerPort() > 3) capable = false;
+    if (g_netplay->LocalPlayerPort() < 0 || g_netplay->LocalPlayerPort() >= port_count) capable = false;
     if (all && capable && controls::advertise()) {
       controls::session_begin(g_netplay->LocalPlayerPort(), others, (int)g_last_search.mode, yougame,
-                              g_local_selections.is_character_selected != 0);
+                              g_local_selections.is_character_selected != 0,
+                              six_port ? controls::wire::kVersion6 : controls::wire::kVersion);
       if (!controls::session_active())
         host::log("controls: no agreement in this match (mode %d, %s)", (int)g_last_search.mode,
                   yougame ? "YouGame" : "not a YouGame match");
@@ -3463,7 +3484,7 @@ bool take_doubles_lobby_request() { return g_doubles_lobby_request.exchange(fals
 bool doubles_lobby_ranked() { return g_doubles_lobby_ranked.load(); }
 void set_doubles_lobby_ranked(bool ranked) { g_doubles_lobby_ranked = ranked; }
 
-void arm_friends_lobby(const std::string& room) { arm_friends_lobby(room, yougame::lobby::Profile::Friends4); }
+void arm_friends_lobby(const std::string& room) { arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2); }
 void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked) {
   auto& lobby = g_friends_lobby;
   if (lobby.invite_stop) lobby.invite_stop->store(true);
@@ -3487,8 +3508,50 @@ void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile,
 }
 
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
+FriendsRoomView friends_room_view() {
+  FriendsRoomView out;
+  // This view follows the native room owned by FriendsLobby::Control. The held flag belongs to the
+  // older invite picker and is not set by every native entry path (including launcher and test joins).
+  if (!g_friends_lobby.armed || !g_friends_lobby.control || g_friends_lobby.closed) return out;
+  const auto view = g_friends_lobby.control->view();
+  out.active = true;
+  out.hosting = view.host;
+  out.public_room = view.host && yougame::friends_lobby_public();
+  out.in_match = view.started;
+  out.stage_select = view.state.stage_select;
+  out.capacity = view.known ? view.state.size : yougame::lobby::seats_of(view.profile);
+  out.code = view.room.empty() ? yougame::friends::lobby.room() : view.room;
+  out.status = yougame::friends::lobby.line();
+  out.native_mode = view.state.mode.empty() ? "singles" : view.state.mode;
+  if (view.known) {
+    out.mode = view.state.rules.squad ? "squad" : view.state.rules.teams ? "teams" : "singles";
+    out.rules = yougame::lobby::rules_json(view.state.rules).dump();
+    if (view.state.host >= 0 && view.state.host < out.capacity)
+      out.host_name = view.state.seats[(size_t)view.state.host].name;
+    for (int i = 0; i < out.capacity && i < yougame::lobby::kSeatsMax; ++i) {
+      const auto& seat = view.state.seats[(size_t)i];
+      if (seat.kind == yougame::lobby::Kind::Open) continue;
+      FriendsRoomView::Member member;
+      member.seat = i;
+      member.local_index = seat.local_index;
+      member.team = seat.pick.team;
+      member.kind = seat.kind == yougame::lobby::Kind::Cpu ? "cpu" :
+                    seat.kind == yougame::lobby::Kind::Local ? "local" : "human";
+      member.name = seat.name;
+      if (member.name.empty())
+        member.name = member.kind == "cpu" ? "CPU" : member.kind == "local" ? "Local player" : "Player";
+      member.ready = seat.ready;
+      member.picked = seat.picked;
+      out.members.push_back(std::move(member));
+    }
+  }
+  if (out.status.empty())
+    out.status = out.stage_select ? "Choosing a stage" : out.in_match ? "Match in progress" : "Waiting in Friends room";
+  return out;
+}
 void disarm_friends_lobby() {
   auto& lobby = g_friends_lobby;
+  yougame::reset_friends_lobby_visibility();
   if (lobby.invite_stop) lobby.invite_stop->store(true);
   if (lobby.armed) host::log("friends lobby: disarmed (another match starts)");
   lobby = FriendsLobby{};
@@ -4041,7 +4104,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     switch (op) {
 #if MU_SQUAD
       case MU_LOBBY_OP_SQUAD_ADMISSION: {
-        if (lobby.profile != lb::Profile::Friends4 || g_squad_budget.size() != 64) break;
+        if ((lobby.profile != lb::Profile::Friends4 && lobby.profile != lb::Profile::FriendsV2) || g_squad_budget.size() != 64) break;
         std::string over; bool mod = false;
         if (!squad_standards(nullptr, &over, &mod)) break;
         post([budget = g_squad_budget](lb::Session& s) { s.squad_admission(budget); });

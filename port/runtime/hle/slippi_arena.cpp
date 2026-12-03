@@ -10,6 +10,7 @@
 #include "window.h"
 #include "test_env.h"
 #include "yougame_link.h"
+#include "yougame_friends_lobby.h"
 #include "lobby_code.h"
 #include "yougame_lobby_setup.h"
 #include "slippi_stage_pool.h"
@@ -2217,7 +2218,6 @@ void lobby_tick() {
   fallback_tick();
   join_on_open_tick();
   invite_on_open_tick();
-  lobby_now_tick();
   // A Lobby that wanted a format and now has it: the host sets it (two teams met, or the last player came in).
   if (g_hosting && g_lobby && g_want && !g_room.in_game && players(g_room) >= team_size(g_want)) {
     const Ring kind = g_want == 1 ? Ring::Doubles : g_want == 2 ? Ring::Teams : Ring::Ffa;
@@ -3937,6 +3937,9 @@ void send_chat(const std::vector<uint8_t>& payload) {
 }
 
 void tick() {
+  // The launcher snapshot covers the native Friends room too. Keep it outside lobby_mode(), which is
+  // deliberately limited to the older no-app Arena bridge and returns early for launcher Friends.
+  lobby_now_tick();
   if (!rooms_enabled()) return;   // tests only: rooms off
   chat_tick();
   if (!launcher_room.empty() && !launcher_opened && yougame::identity().ok &&
@@ -4365,14 +4368,46 @@ void lobby_now_tick() {
   next = now_ms() + 1000;
   auto esc = [](const std::string& v) {
     std::string o;
-    for (unsigned char c : v) { if (c == '"' || c == '\\') { o += '\\'; o += (char)c; } else if (c >= 0x20 && c < 0x7F) o += (char)c; }
+    static constexpr char hex[] = "0123456789abcdef";
+    for (unsigned char c : v) {
+      if (c == '"' || c == '\\') { o += '\\'; o += (char)c; }
+      else if (c < 0x20) { o += "\\u00"; o += hex[c >> 4]; o += hex[c & 0x0F]; }
+      else o += (char)c;
+    }
     return o;
   };
-  // Off in the launcher until it is fixed (owner 12-01: "disable the lobby in launcher until fixed").
-  constexpr bool kLauncherLobby = false;
-  std::string out = "{\"active\":" + std::string(kLauncherLobby && g_active && g_lobby ? "true" : "false");
-  if (!kLauncherLobby) { (void) esc; }
-  if (kLauncherLobby && g_active && g_lobby) {
+  // A native Friends lobby publishes the same YouGame room code the game joins. The old Slippi Arena board
+  // continues to use its own menu and is not the YouGame room shown by the launcher.
+  const auto friends_view = slippi::online::friends_room_view();
+  const std::string friends_room = friends_view.active ? friends_view.code : std::string();
+  const bool native_friends = friends_view.active && !friends_room.empty();
+  constexpr bool kLauncherArenaLobby = false;
+  std::string out = "{\"active\":" + std::string(native_friends || (kLauncherArenaLobby && g_active && g_lobby) ? "true" : "false");
+  if (native_friends) {
+    const std::string lobby_name = friends_view.host_name.empty() ? "Friends room" : friends_view.host_name + "'s Friends room";
+    out += ",\"name\":\"" + esc(lobby_name) + "\"";
+    out += ",\"code\":\"" + esc(friends_room) + "\",\"short\":\"" + esc(lobby_code::short_code(friends_room)) + "\"";
+    out += ",\"hosting\":" + std::string(friends_view.hosting ? "true" : "false");
+    out += ",\"public\":" + std::string(friends_view.public_room ? "true" : "false");
+    out += ",\"members\":[";
+    for (size_t i = 0; i < friends_view.members.size(); ++i) {
+      const auto& member = friends_view.members[i];
+      out += (i ? "," : "") + std::string("{\"seat\":") + std::to_string(member.seat) +
+             ",\"kind\":\"" + esc(member.kind) + "\",\"name\":\"" + esc(member.name) +
+             "\",\"local_index\":" + std::to_string(member.local_index) +
+             ",\"team\":" + std::to_string(member.team) +
+             ",\"ready\":" + (member.ready ? "true" : "false") +
+             ",\"picked\":" + (member.picked ? "true" : "false") + "}";
+    }
+    out += "]";
+    out += ",\"host\":\"" + esc(friends_view.host_name) + "\"";
+    out += ",\"inviting\":\"\",\"status\":\"" + esc(friends_view.status) + "\"";
+    out += ",\"size\":" + std::to_string(friends_view.capacity);
+    out += ",\"mode\":\"" + esc(friends_view.mode) + "\"";
+    out += ",\"native_mode\":\"" + esc(friends_view.native_mode) + "\"";
+    out += ",\"rules\":\"" + esc(friends_view.rules) + "\"";
+    out += ",\"in_match\":" + std::string(friends_view.in_match ? "true" : "false");
+  } else if (kLauncherArenaLobby && g_active && g_lobby) {
     const Member* host_member = g_room.members.empty() ? nullptr : &g_room.members.front();
     // The code friends type: this player's own YouGame code (members are in the room by their connection code).
     const std::string host_code = !my_yg_code().empty() ? my_yg_code() : host_member ? host_member->code : std::string();
@@ -4391,7 +4426,7 @@ void lobby_now_tick() {
   out += "}\n";
   static uint64_t written = 0;
   // Rewritten every 3 s while a lobby is open: the launcher takes a file older than 10 s for a game that is gone.
-  if (out == last && !(g_active && g_lobby && now_ms() - written > 3000)) return;
+  if (out == last && !((native_friends || (g_active && g_lobby)) && now_ms() - written > 3000)) return;
   last = out;
   written = now_ms();
   std::error_code ec;

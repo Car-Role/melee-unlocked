@@ -995,9 +995,11 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       const bool has_colours = has_caps3 && (packet >> colour1) && (packet >> colour2);
       uint8_t caps4 = 0;
       const bool has_caps4 = has_colours && (packet >> caps4);
-      host::log("slippi: build bytes caps %02X caps2 %02X caps3 %s%02X colours %s caps4 %s%02X digest %zu",
+      uint8_t caps5 = 0;
+      const bool has_caps5 = has_caps4 && (packet >> caps5);
+      host::log("slippi: build bytes caps %02X caps2 %02X caps3 %s%02X colours %s caps4 %s%02X caps5 %s%02X digest %zu",
                 caps, caps2, has_caps3 ? "" : "none ", caps3, has_colours ? "yes" : "no", has_caps4 ? "" : "none ", caps4,
-                rules_digest.size());
+                has_caps5 ? "" : "none ", caps5, rules_digest.size());
       const uint8_t layout = !caps2 ? 0 : has_caps3 ? 2 : 1;
       // Melee Unlocked 0.9.200 to 0.9.211: 0x10 arena rooms, 0x20 automatic L-cancel, 0x40 Gecko codes.
       const bool upstream_arena = !caps2 && (caps & 0x10), upstream_lcancel = !caps2 && (caps & 0x20),
@@ -1040,6 +1042,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].no_pause = remote_build_[pidx].pause_rule && (caps3 & MU_BUILD_CAPS3_NO_PAUSE) != 0;
         remote_build_[pidx].arena_ffa = has_caps3 && (caps3 & MU_BUILD_CAPS3_ARENA_FFA) != 0;
         remote_build_[pidx].controls = has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS) != 0;
+        remote_build_[pidx].controls6 = has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6) != 0;
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
         remote_build_[pidx].arena_stage_pick = has_caps4 && (caps4 & MU_BUILD_CAPS4_ARENA_STAGE_PICK) != 0;
         remote_build_[pidx].frozen_stadium = has_caps4 && (caps4 & MU_BUILD_CAPS4_FROZEN_STADIUM) != 0;
@@ -1048,6 +1051,8 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].lobby_rules = has_caps4 && (caps4 & MU_BUILD_CAPS4_LOBBY_RULES) != 0;
         // Voice: a fourth-byte build in a YouGame match only. A YouGame 1xx or older build never sets this bit.
         remote_build_[pidx].voice = has_caps4 && yougame_peer_.load() && (caps4 & MU_BUILD_CAPS4_VOICE) != 0;
+        if (sent_voice_.load() && !remote_build_[pidx].voice)
+          host::log("voice: opponent %u has voice chat off (or a build without it): no voice with them", (unsigned)pidx + 1);
         remote_build_[pidx].port_colour[0] = has_colours && colour1 >= 1 && colour1 <= 4 ? (int8_t)(colour1 - 1) : (int8_t)-1;
         remote_build_[pidx].port_colour[1] = has_colours && colour2 >= 1 && colour2 <= 4 ? (int8_t)(colour2 - 1) : (int8_t)-1;
         if (warmup && remote_warmup_[pidx].load(std::memory_order_relaxed) < 0) remote_warmup_[pidx].store(0, std::memory_order_relaxed);
@@ -1058,6 +1063,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
                 (caps & 1) ? ", takes early inputs" : "", shield ? "" : "none ", shield & 0xFFFFFFu);
       if ((caps2 & MU_BUILD_CAPS2_AUTO_LCANCEL) || upstream_lcancel) host::log("slippi: opponent %u has automatic L-cancel on", port);
       if (has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS)) host::log("slippi: opponent %u takes control options (tap jump, tilt stick)", port);
+      if (has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6)) host::log("slippi: opponent %u takes six-port control options", port);
       if (layout != 2) host::log("slippi: opponent %u speaks the %s build message", port, layout ? "YouGame 1xx" : "Melee Unlocked 0.9.216 and older");
       if (warmup) host::log("slippi: opponent %u takes warm-up messages (id 0x%02X)", port, layout == 0 ? NP_MSG_MU_WARMUP_UPSTREAM : (unsigned)NP_MSG_MU_WARMUP);
 #if MU_SQUAD
@@ -1267,11 +1273,13 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
       // over that peer's own connection. Kept as is for the game thread, which decodes it.
       if (packet.size() < 7 || packet.size() > 64 || packet.data()[1] != 'M' || packet.data()[2] != 'U' || packet.data()[3] != 'C') break;
       const uint8_t port = packet.data()[6];
+      const uint8_t version = packet.size() > 4 ? packet.data()[4] : 0;
+      if (version != 1 && version != 2) break;
       const uint8_t pidx = PlayerIdxFromPort(port);
       if (pidx >= remote_player_count_) break;
       {
         std::lock_guard<std::mutex> lk(build_mutex_);
-        if (!remote_build_[pidx].controls) break;
+        if (!remote_build_[pidx].controls || (version == 2 && !remote_build_[pidx].controls6)) break;
       }
       if (machine_pad_format_ && SenderPort(peer) != port) { host::log("slippi: controls message for port %u from another connection", port); break; }
       std::lock_guard<std::mutex> lk(controls_mutex_);
@@ -1393,6 +1401,8 @@ void NetplayClient::SendBuild() {
   // the next connection). A Slippi connection never announces it, so it never receives or sends a voice frame.
   const bool voice = yougame_peer_.load() && host::voice::settings().enabled;
   sent_voice_.store(voice);
+  if (host::voice::settings().enabled && !yougame_peer_.load())
+    host::log("voice: off this match (a Slippi match; voice chat is for YouGame matches)");
   const uint8_t caps3 = (uint8_t)((squad_cap ? 0x01 : 0) | (squad_friend_cap ? 0x02 : 0) | 0x04 | (setup_hash_on ? 0x08 : 0) |
                                   MU_BUILD_CAPS3_WARMUP | MU_BUILD_CAPS3_PAUSE_RULE | (no_pause ? MU_BUILD_CAPS3_NO_PAUSE : 0) |
                                   MU_BUILD_CAPS3_ARENA_FFA);
@@ -1429,6 +1439,9 @@ void NetplayClient::SendBuild() {
   *p << (uint8_t)((controls::advertise() ? MU_BUILD_CAPS4_CONTROLS | MU_BUILD_CAPS4_20XX103 : 0) | MU_BUILD_CAPS4_ARENA_STAGE_PICK |
                   (mu_plugin::media_loaded() ? MU_BUILD_CAPS4_MEDIA : 0) | (test_no_frozen_stadium() ? 0 : MU_BUILD_CAPS4_FROZEN_STADIUM) |
                   (chat::offered() ? MU_BUILD_CAPS4_CHAT : 0) | MU_BUILD_CAPS4_LOBBY_RULES | (voice ? MU_BUILD_CAPS4_VOICE : 0));
+  // A separate byte keeps the existing capability assignments stable. Tests can impersonate a v38 peer.
+  const bool controls6 = controls::advertise() && !host::test_env::getenv("MELEE_TEST_NO_CONTROLS6");
+  *p << (uint8_t)(controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0);
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",
             early ? " (takes early inputs)" : "");
   SendAsync(std::move(p));
@@ -1799,7 +1812,9 @@ void NetplayClient::Send(Packet& packet) {
       // Only to a peer whose build said it takes them; reliable, on the control channel, in order
       // with the selections.
       std::lock_guard<std::mutex> lk(build_mutex_);
-      if (i >= (size_t)REMOTE_PLAYER_MAX || !remote_build_[i].controls) continue;
+      const bool version6 = packet.size() > 4 && packet.data()[4] == 2;
+      if (i >= (size_t)REMOTE_PLAYER_MAX || !remote_build_[i].controls ||
+          (version6 && !remote_build_[i].controls6)) continue;
     }
     if (mid == NP_MSG_MU_CHAT) {
       // Only to a peer whose build takes chat and, for a team line, who is on the team (the to-mask);

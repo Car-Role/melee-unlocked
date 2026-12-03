@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define MU_HOST_API_VERSION 38
+#define MU_HOST_API_VERSION 39
 #define MU_GAME_API_VERSION 10
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
@@ -464,6 +464,9 @@ typedef struct MuHostApi {
     /* Version 38. Voice chat (display only): nonzero while that player slot's voice is heard now (this player's own
      * while their microphone goes out). The name-tag pass draws a speaker above the tag (shim/mu_pro_tag_robot.c). */
     int32_t (*player_voice)(int32_t slot);
+    /* Version 39. Six-port control word for Triples (mu_controls.h). The lower 32 bits retain the
+     * version 34 layout; bytes 4 and 5 carry P5/P6. Older hosts keep using control_flags. */
+    uint64_t (*control_flags64)(void);
 } MuHostApi;
 
 #define MU_TRIPLES_OPTION_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */

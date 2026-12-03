@@ -5237,7 +5237,7 @@ slippi::NativeReplayStream g_replay_stream;
 // Tap jump off and tilt stick (controls.h, MuHostApi.control_flags): the game asks once as each match
 // starts. Playback plays what the replay recorded ("muControls"); otherwise this PC's choice offline or
 // the online agreement. Whatever the match plays goes into its recording.
-uint32_t g_replay_controls = 0;
+uint64_t g_replay_controls = 0;
 // Skins online (MuHostApi.costume_visual, shim/mu_skin_visual.c): the skin files the game draws over
 // the disc's costumes while online play runs those. They live in a 32 MB area of their own after the
 // 64 MB GX can address and Melee Maker's 32 MB cache: outside every game heap (the fighters' heap has
@@ -5314,13 +5314,14 @@ uint32_t h_costume_visual(const char* dat_name, uint32_t* size) {
   return (uint32_t)(skin_visual::kArenaBase + at);
 }
 void h_costume_visual_reset() { skin_visual::g_used = 0; }
-uint32_t h_control_flags() {
-  uint32_t word = 0;
+uint64_t h_control_flags64() {
+  uint64_t word = 0;
   if (g_replaying) word = g_replay_controls;
-  else if (!yougame::console::console_active() && !yougame::tournament_active()) word = controls::match_word();
-  g_replay_stream.set_controls(word);
+  else if (!yougame::console::console_active() && !yougame::tournament_active()) word = controls::match_word64();
+  g_replay_stream.set_controls64(word);
   return word;
 }
+uint32_t h_control_flags() { return (uint32_t)h_control_flags64(); }
 bool g_replay_written = false;
 // Triples (MuHostApi version 35): the five- and six-player options (VIDEO > "Five and six players"), and
 // pads 5 and 6 from the same poll as ports 1-4. MELEE_TEST_TRIPLES_FLAGS=<n> (tests) replaces the options.
@@ -6039,6 +6040,7 @@ MuHostApi make_host() {
   h.costume_visual = h_costume_visual; h.costume_visual_reset = h_costume_visual_reset;   // version 36: skins drawn online
   h.player_badge = h_player_badge;   // version 37: the developer's DEV tag
   h.player_voice = h_player_voice;   // version 38: the speaker over a talking player's tag
+  h.control_flags64 = h_control_flags64;   // version 39: six-port Triples control options
   controls::set_engine_supported(true);   // the Source Port runs them (the Static Recomp never sets this)
   h.grid_color = h_grid_color;
   h.screen_shake_scale = h_screen_shake_scale;
@@ -6386,6 +6388,18 @@ uint32_t read_replay_feature_options(const char* path, int word = 0) {   // 0 "m
   const uint8_t* p = (const uint8_t*)&*(at + key_len);
   return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
 }
+uint64_t read_replay_controls64(const char* path) {
+  std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  static const char key[] = "U\x0cmuControls64L";
+  const auto at = std::search(bytes.begin(), bytes.end(), key, key + sizeof key - 1);
+  if (at == bytes.end() || bytes.end() - at < (std::ptrdiff_t)(sizeof key - 1 + 8))
+    return read_replay_feature_options(path, 3);
+  const auto* p = (const uint8_t*)&*(at + sizeof key - 1);
+  uint64_t word = 0;
+  for (int i = 0; i < 8; ++i) word = (word << 8) | p[i];
+  return word;
+}
 std::string read_replay_mod_profile(const char* path) {
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
   std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -6415,8 +6429,9 @@ bool set_replay(const char* path) {
   g_replay_feature_options = read_replay_feature_options(path);
   g_replay_feature_options2 = read_replay_feature_options(path, 1);
   g_replay_feature_options3 = read_replay_feature_options(path, 2);
-  g_replay_controls = read_replay_feature_options(path, 3);
-  if (g_replay_controls) host::log("replay: recorded with control options %08X (tap jump, tilt stick)", g_replay_controls);
+  g_replay_controls = read_replay_controls64(path);
+  if (g_replay_controls) host::log("replay: recorded with control options %012llX (tap jump, tilt stick)",
+                                   (unsigned long long)g_replay_controls);
   if (host::gameplay::vanilla_only() &&
       (!g_replay_mod_profile.empty() || g_replay_feature_options || g_replay_feature_options2 ||
        (g_replay_feature_options3 & MU_GAME_OPTION3_CPU_ALL))) {
