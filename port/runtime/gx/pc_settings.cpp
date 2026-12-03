@@ -12221,6 +12221,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       else settings_hint("Adapter polling rate: --");
       if (ImGui::IsItemHovered())
         ImGui::SetTooltip("Incoming USB reports per second, shared by all four adapter sockets.\nThe game reads controller state once per frame.");
+      // A 1000 Hz adapter (Lossless and others) that a program read one report at a time (older Melee Unlocked,
+      // Dolphin) turns itself down to 500 Hz and stays there until it is plugged in again; no reset brings it back
+      // (measured on a Lossless adapter 12-03). This game keeps reads queued, so it stays at 1000 once replugged.
+      if (rate > 400.0 && rate < 600.0)
+        settings_hint("500 Hz: if this adapter is 1000 Hz, unplug it and plug it back in once. A program that read it "
+                      "one report at a time turned it down, and only plugging it in again restores 1000 Hz.");
       if (yougame::stdio_bridge()) {
         settings_hint("Managed by the YouGame app");
       } else {
@@ -12230,7 +12236,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           host::gcadapter_request_reset();
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-          ImGui::SetTooltip("Reopens the USB connection and recalibrates all four sockets.\nRelease buttons, sticks and triggers first. Use if inputs stick or the polling rate drops.");
+          ImGui::SetTooltip("Reopens the USB connection and recalibrates all four sockets.\nRelease buttons, sticks and triggers first. Use if inputs stick. A polling rate stuck at 500 Hz needs the adapter plugged in again.");
       }
       ImGui::Spacing();
     }
