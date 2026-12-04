@@ -146,6 +146,9 @@ static void lobby_desc_frame(MainMenuData* data, int row);
 /* The lobby beta's YouGame page (mu_yg_panel.inc, included at the end of this file). */
 static void yg_beta_frame(MainMenuData* data, int idle);
 static int yg_beta_think(u32 buttons);
+static float yg_row_sy[8];   /* each row's centre on screen (mu_slippi_menu_rows), for the mouse */
+static int yg_row_n;
+static u32 yg_mouse_buttons(void);
 static const char* yg_beta_line(int row);
 static int lobby_view_op(unsigned char op, MuLobbyView* out);
 static void lobby_drop_for_other_mode(int act);
@@ -1244,6 +1247,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         input[port][2] = gm_801A36C0((u8) port);
     }
     buttons = mn_80229624(4);
+    buttons |= yg_mouse_buttons();   /* the mouse on YouGame's page (Beta): its hover, clicks and wheel */
     if (lobby_test_press()) buttons = MenuInput_XButton;   /* X on Friends opens the Lobbies page */
     if (yg_beta_think(buttons)) return;
     if (lobby_think(gp, buttons)) return;
@@ -2885,6 +2889,14 @@ void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj_ptr)
     Vec3 turned, neutral;
     int i;
     soon_offsets_ok = 0;
+    yg_row_n = 0;
+    for (i = 0; cobj != NULL && i < count && i < 8 && rows[i] != NULL; ++i) {
+        Vec3 world, at;
+        lb_8000B1CC(rows[i], NULL, &world);
+        lbVector_WorldToScreen(cobj, &world, &at, 0);
+        yg_row_sy[i] = at.y;
+        yg_row_n = i + 1;
+    }
     if (!yougame_soon() || split_page != 0 || cobj == NULL || count < 3 || !mu_menu_camera_neutral_eye(eye)) {
         return;
     }

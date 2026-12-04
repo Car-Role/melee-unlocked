@@ -213,4 +213,114 @@ bool join_focus() {
   return slippi::online::join_friends_typed(code);
 }
 void closed() { g_asked_ms = 0; std::lock_guard<std::mutex> lock(g_mx); g_model.focus = -1; g_dirty = true; }
+
+// ---- The mouse on the page (Beta, owner 12-04 "full mouse control"). Places are those of a 1440 x 1080 capture, where
+// the shim draws each picture (sourceport/game/shim/mu_yg_panel.inc yg_img), and inside the pictures yg_panel's own.
+namespace {
+enum HitKind { kHitNone, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel };
+struct Hit { HitKind kind = kHitNone; int index = -1; };
+constexpr float kPanelX = 912, kPanelY = 236, kPanelW = 413, kPanelH = 585;   // the shim's yg_img[0]
+constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
+constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
+
+Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx, float cy) {
+  Hit h;
+  if (m.area == 3 && cx >= kListX && cx < kListX + kListW && cy >= kListY && cy < kListY + kListH) {   // NC3, over the rows
+    const float ly = (cy - kListY) * 464.0f / kListH;
+    const int rows = 7, n = (int)m.players.size();
+    const int first = std::max(0, std::min(m.pick - rows / 2, n - rows));
+    const int k = (int)std::floor((ly - 46.0f) / 52.0f);
+    if (ly >= 46.0f && k < rows && first + k < n) { h.kind = kHitListRow; h.index = first + k; }
+    else h.kind = kHitList;
+    return h;
+  }
+  if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= kTopY && cy < kTopY + kTopH) { h.kind = kHitTop; return h; }
+  if (!panel_shown || cx < kPanelX || cx >= kPanelX + kPanelW || cy < kPanelY || cy >= kPanelY + kPanelH) return h;
+  // inside the panel, in its own texels (492 x 700), and NF4's measures (450 x 637) as panel() uses them
+  const float tx = (cx - kPanelX) * 492.0f / kPanelW, ty = (cy - kPanelY) * 700.0f / kPanelH;
+  auto X = [](float v) { return v * 492.0f / 450.0f; };
+  auto Y = [](float v) { return v * 700.0f / 637.0f; };
+  h.kind = kHitPanel;
+  if (yg_panel::carousel_on(m)) {
+    if (ty >= 39.0f && ty < 155.0f) h.kind = tx < 492.0f / 3 ? kHitCarLeft : tx >= 492.0f * 2 / 3 ? kHitCarRight : kHitCarFront;
+  } else if (ty >= Y(40) && ty < Y(145)) {
+    const float cols[3] = {X(85), X(225), X(364)};
+    for (int i = 0; i < (int)m.friends.size() && i < 3; ++i)
+      if (std::fabs(tx - cols[i]) < X(68)) { h.kind = kHitFace; h.index = i; }
+  }
+  if (h.kind != kHitPanel) return h;
+  if (ty >= Y(150) && ty < Y(181)) { h.kind = kHitTabs; return h; }
+  const std::vector<int> list = yg_panel::tab_rooms(m);
+  const bool compact = list.size() > 3;
+  const float row_h = compact ? Y(32) : Y(49), step = compact ? Y(36) : Y(55);
+  const int shown = std::min<int>((int)list.size(), compact ? 5 : 3);
+  const int first = m.focus >= shown ? m.focus - shown + 1 : 0;
+  for (int k = 0; k < shown && first + k < (int)list.size(); ++k) {
+    const float y = Y(186) + k * step;
+    if (ty >= y && ty < y + row_h && tx >= X(15) && tx < X(434)) { h.kind = kHitRoom; h.index = first + k; }
+  }
+  return h;
+}
+}  // namespace
+
+MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel) {
+  MouseResult r;
+  Hit h;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    h = have ? hit_at(g_model, !g_img[0].gx.empty(), !g_img[1].gx.empty(), cx, cy) : Hit{};
+    // hover: the cursor follows the hand (only when the mouse moved, so a controller keeps its place)
+    if (moved) {
+      const int area_was = g_model.area, focus_was = g_model.focus, pick_was = g_model.pick;
+      switch (h.kind) {
+        case kHitTop: if (g_model.area != 3) g_model.area = 4; break;
+        case kHitListRow: g_model.pick = h.index; break;
+        case kHitFace: g_model.area = 1; g_model.focus = -1; g_model.spin = g_spin_target = (float)h.index; break;
+        case kHitCarLeft: case kHitCarRight: case kHitCarFront: g_model.area = 1; g_model.focus = -1; break;
+        case kHitRoom: g_model.area = 2; g_model.focus = h.index; break;
+        case kHitNone: if (g_model.area != 0 && g_model.area != 3) { g_model.area = 0; g_model.focus = -1; } break;
+        default: break;
+      }
+      if (g_model.area != area_was || g_model.focus != focus_was || g_model.pick != pick_was) { g_dirty = true; r.sound = 1; }
+    }
+  }
+  // the wheel: the carousel turns, the rooms and the players list scroll; elsewhere the menu's Up / Down
+  for (; wheel != 0; wheel += wheel > 0 ? -1 : 1) {
+    const int step = wheel > 0 ? -1 : 1;
+    if (h.kind == kHitCarLeft || h.kind == kHitCarRight || h.kind == kHitCarFront || h.kind == kHitFace) { panel_turn(step); r.sound = 1; }
+    else if (h.kind == kHitRoom || h.kind == kHitTabs) { focus_step(step); r.sound = 1; }
+    else if (h.kind == kHitListRow || h.kind == kHitList) { if (step < 0) panel_up(); else panel_down(); r.sound = 1; }
+    else if (h.kind == kHitNone) r.wheel += wheel > 0 ? 1 : -1;
+  }
+  for (; right > 0; --right) {   // B: the list closes first; in the panel, out of it; else the menu's own B
+    if (players_close()) { r.sound = 3; continue; }
+    if (h.kind != kHitNone) { focus_set(-1); r.sound = 3; continue; }
+    ++r.right;
+  }
+  for (; left > 0; --left) {
+    bool ok = false;
+    switch (h.kind) {
+      case kHitTop: { std::lock_guard<std::mutex> lock(g_mx); g_model.area = 4; } ok = players_open(); r.joined = 4; break;
+      case kHitListRow: ok = join_player(); r.joined = 3; break;
+      case kHitList: continue;
+      case kHitFace: case kHitCarFront: ok = join_friend(); r.joined = 1; break;
+      case kHitCarLeft: panel_turn(-1); r.sound = 1; continue;
+      case kHitCarRight: panel_turn(1); r.sound = 1; continue;
+      case kHitTabs: tab(-1); r.sound = 1; continue;
+      case kHitRoom: ok = join_focus(); r.joined = 2; break;
+      case kHitPanel: continue;
+      case kHitNone:
+        if (players_close()) { r.sound = 3; continue; }   // a click beside the open list closes it
+        {   // on the menu's rows: the click is theirs, so the panel's cursor leaves first
+          std::lock_guard<std::mutex> lock(g_mx);
+          if (g_model.area != 0) { g_model.area = 0; g_model.focus = -1; g_dirty = true; }
+        }
+        ++r.left;
+        continue;
+    }
+    r.sound = ok ? 2 : 3;
+    if (!ok) r.joined = -1;
+  }
+  return r;
+}
 }  // namespace yg_page

@@ -224,6 +224,13 @@ void handle_event(const SDL_Event& e) {
     std::lock_guard<std::mutex> lock(g_keys_mutex); set_key(VK_ESCAPE, capture_key);
     return;
   }
+  // The mouse in the menus (Beta, owner 12-04), as wnd_proc on Windows: moves, clicks and the wheel to mouse_menu.
+  if (host::mouse_menu::on() && !g_ui_capture.load()) {
+    if (e.type == SDL_MOUSEMOTION) host::mouse_menu::on_move(e.motion.x, e.motion.y);
+    if (e.type == SDL_MOUSEBUTTONDOWN && (e.button.button == SDL_BUTTON_LEFT || e.button.button == SDL_BUTTON_RIGHT))
+      host::mouse_menu::on_button(e.button.button == SDL_BUTTON_LEFT ? 0 : 1);
+    if (e.type == SDL_MOUSEWHEEL) host::mouse_menu::on_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+  }
   if (e.type == SDL_MOUSEMOTION) {
     g_pointer_moved = GetTickCount64();
     g_pointer_rested = false;
@@ -276,6 +283,11 @@ void handle_event(const SDL_Event& e) {
           SDL_GL_GetDrawableSize(sdl_window(), &w, &h);
           if (w > 0 && h > 0) {
             g_client_w = w; g_client_h = h;
+            {   // the mouse's places are in window units: its size in those
+              int ww = 0, wh = 0;
+              SDL_GetWindowSize(sdl_window(), &ww, &wh);
+              host::mouse_menu::on_client_size(ww > 0 ? ww : w, wh > 0 ? wh : h);
+            }
             if (g_on_resize) g_on_resize(w, h);
           }
           return;
@@ -769,6 +781,31 @@ void window_pump() {
 #else
   const bool visible = cursor_idle::visible(GetTickCount64(), g_pointer_moved, focused, g_ui_capture.load());
 #endif
+  // The Beta's mouse in the menus: Melee's character select hand, shown until a controller moves (mouse_menu.h).
+  {
+    static SDL_Cursor* hands[2] = {};
+    static int made_h = 0;
+    static int pose_now = -1;
+    const bool hand = focused && !g_ui_capture.load() && host::mouse_menu::hand_shown();
+    if (hand) {
+      const int H = host::mouse_menu::hand_height();
+      if (H != made_h) { for (auto& c : hands) if (c) { SDL_FreeCursor(c); c = nullptr; } made_h = H; pose_now = -1; }
+      const int pose = (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON(SDL_BUTTON_LEFT)) ? 1 : 0;
+      if (!hands[pose]) {
+        host::mouse_menu::HandImage im;
+        if (host::mouse_menu::hand_image(pose, H, &im))
+          if (SDL_Surface* s = SDL_CreateRGBSurfaceWithFormatFrom(im.argb.data(), im.w, im.h, 32, im.w * 4, SDL_PIXELFORMAT_ARGB8888)) {
+            hands[pose] = SDL_CreateColorCursor(s, im.hot_x, im.hot_y);
+            SDL_FreeSurface(s);
+          }
+      }
+      if (hands[pose] && pose != pose_now) { SDL_SetCursor(hands[pose]); pose_now = pose; }
+      if (hands[pose]) { show_cursor(true); return; }
+    } else if (pose_now >= 0) {
+      SDL_SetCursor(SDL_GetDefaultCursor());
+      pose_now = -1;
+    }
+  }
   show_cursor(visible);
 }
 

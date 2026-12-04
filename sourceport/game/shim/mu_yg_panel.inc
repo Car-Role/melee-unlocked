@@ -44,6 +44,10 @@ static int yg_area;          /* 0 the menu's rows, 1 the friends, 2 the rooms */
 static int yg_rooms;         /* rooms in the tab */
 static int yg_folded;
 static HSD_Text* yg_text;
+/* The mouse (Beta, owner 12-04): the host's pointer at a place of a 1440 x 1080 capture, what its clicks did on the
+ * pictures, and what is left for the rows (their A, B, Up and Down). */
+static int yg_mouse_have, yg_mouse_x, yg_mouse_y, yg_mouse_hover;
+static int yg_mouse_sound, yg_mouse_joined = -1, yg_mouse_left, yg_mouse_right, yg_mouse_wheel;
 
 static int yg_ask(u8 op, int arg, void* out, unsigned int cap)
 {
@@ -112,7 +116,7 @@ static void yg_hide(void)
 /* Every frame of the online menu's drawing (mu_online_pages.inc): shown on YouGame's page only, while idle. */
 static void yg_beta_frame(MainMenuData* data, int idle)
 {
-    unsigned char poll[16];
+    unsigned char poll[24];
     int i, got;
     const int want = idle && !lobby_page && !slippi_submenu && split_layout() && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                      data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM;
@@ -125,6 +129,14 @@ static void yg_beta_frame(MainMenuData* data, int idle)
         yg_focus = (signed char) poll[5];
         yg_rooms = poll[6];
         yg_area = poll[7];
+        if (got >= 22) {   /* the mouse: added up until the menu's think takes it */
+            if (poll[12] != 0) { yg_mouse_sound = poll[12]; yg_mouse_joined = (signed char) poll[13]; }
+            yg_mouse_left += poll[14]; yg_mouse_right += poll[15]; yg_mouse_wheel += (signed char) poll[16];
+            yg_mouse_have = poll[17] & 1;
+            if (poll[17] & 2) yg_mouse_hover = 1;
+            yg_mouse_x = (short) ((poll[18] << 8) | poll[19]);
+            yg_mouse_y = (short) ((poll[20] << 8) | poll[21]);
+        }
         if (serial != 0 && serial != yg_serial) {
             for (i = 0; i < 3; ++i) yg_fetch(i);
             if (yg_area == 3) yg_fetch(4); else yg_img[4].ok = 0;   /* the players list, while open */
@@ -167,6 +179,60 @@ static const char* yg_beta_line(int row)
     if (yg_area == 2) return "L or R: All or Friends rooms.  A: join.  B: back";
     if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED) return "X: friends and rooms.  Y: chat";
     return "L or R: All or Friends rooms.  X: friends and rooms.  Y: chat";
+}
+
+/* The row under the hand: the nearest row centre within half a row's step (rows in screen units, the hand in a 1440 x
+ * 1080 capture's), left of the panel; -1 none. */
+static int yg_mouse_row(void)
+{
+    int i, best = -1;
+    float best_d = 1e9f;
+    const float y = (float) yg_mouse_y * 480.0f / 1080.0f;
+    const float half = yg_row_n >= 2 ? (yg_row_sy[1] - yg_row_sy[0]) * 0.5f : 24.0f;
+    if (!yg_mouse_have || yg_mouse_x >= 900 || yg_mouse_x < 60) return -1;
+    for (i = 0; i < yg_row_n; ++i) {
+        const float d = y > yg_row_sy[i] ? y - yg_row_sy[i] : yg_row_sy[i] - y;
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    return best >= 0 && best_d <= (half < 0 ? -half : half) ? best : -1;
+}
+
+/* What the mouse asks of the menu this frame, as its own buttons: a click left over is A, a right click B, a wheel
+ * notch Up or Down, and the hand over another row walks the cursor there a row a frame (the rows' own move, sound and
+ * Coming soon skips). The page's own sounds and its "Joining" line for clicks the host took on the pictures. */
+static u32 yg_mouse_buttons(void)
+{
+    static int logged;
+    if (!yg_active) { yg_mouse_left = yg_mouse_right = yg_mouse_wheel = yg_mouse_hover = 0; yg_mouse_sound = 0; return 0; }
+    if (!logged && yg_row_n > 0 && mu_test_getenv("MELEE_TEST_MOUSE") != NULL) {
+        logged = 1;
+        OSReport("online menu: YouGame page (beta): %d rows on screen at y %.1f %.1f %.1f %.1f %.1f\n", yg_row_n, yg_row_sy[0],
+                 yg_row_sy[1], yg_row_sy[2], yg_row_sy[3], yg_row_sy[4]);
+    }
+    if (yg_mouse_sound != 0) {
+        if (yg_mouse_sound == 1) sfxMove();
+        else if (yg_mouse_sound == 2) {
+            sfxForward();
+            if (yg_mouse_joined == 1 || yg_mouse_joined == 2 || yg_mouse_joined == 3)
+                pages_notice_show(yg_mouse_joined == 1 ? "Joining your friend..." : yg_mouse_joined == 3 ? "Joining their game..." : "Joining the room...");
+        } else sfxBack();
+        yg_mouse_sound = 0;
+        yg_mouse_joined = -1;
+    }
+    if (yg_mouse_left > 0) { --yg_mouse_left; OSReport("online menu: YouGame page (beta): mouse A\n"); return MenuInput_Confirm; }
+    if (yg_mouse_right > 0) { --yg_mouse_right; return MenuInput_Back; }
+    if (yg_mouse_wheel != 0) {
+        const u32 b = yg_mouse_wheel > 0 ? MenuInput_Up : MenuInput_Down;
+        yg_mouse_wheel += yg_mouse_wheel > 0 ? -1 : 1;
+        return b;
+    }
+    if (yg_mouse_hover && yg_area == 0) {
+        const int row = yg_mouse_row(), at = mn_804A04F0.hovered_selection;
+        if (row < 0 || row == at || !cursor_stops(row) || !mn_80229938(MENU_KIND_8, row)) { yg_mouse_hover = 0; return 0; }
+        return row < at ? MenuInput_Up : MenuInput_Down;
+    }
+    yg_mouse_hover = 0;
+    return 0;
 }
 
 /* The menu's buttons first: 1 when the panel took them. */

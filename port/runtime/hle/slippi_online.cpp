@@ -85,6 +85,7 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include "../host/mouse_menu.h"
 
 namespace slippi::online {
 void controls_pump();   // tap jump off and tilt stick: the exchange (below), also run while a match is set up
@@ -4819,11 +4820,25 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         if (!yg_page::on()) return true;
         switch (payload[0]) {
           case 0x70: {
+            // the mouse first (Beta): hover, clicks and the wheel on the page's pictures change what the reply says
+            float mx = 0, my = 0;
+            const bool have = host::mouse_menu::pointer(&mx, &my);
+            host::mouse_menu::page_polled();
+            const host::mouse_menu::Events ev = host::mouse_menu::take();
+            const bool moved = host::mouse_menu::moved();
+            const yg_page::MouseResult mr = yg_page::mouse(mx, my, have, moved, ev.left, ev.right, ev.wheel);
             const uint32_t s = yg_page::poll();
             const uint32_t cs = yg_page::carousel_serial();
             q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),
                  (uint8_t)std::min(255, yg_page::rooms_shown()), (uint8_t)yg_page::area(),
                  (uint8_t)(cs >> 24), (uint8_t)(cs >> 16), (uint8_t)(cs >> 8), (uint8_t)cs};
+            // 12 sound, 13 joined from (s8), 14 clicks left over, 15 right clicks left over, 16 wheel left over (s8),
+            // 17 bit 0 the hand shows, bit 1 it moved; 18-19 x, 20-21 y (s16, capture places)
+            const int ix = (int)std::lround(mx), iy = (int)std::lround(my);
+            const uint8_t flags = (uint8_t)((have ? 1 : 0) | (have && moved ? 2 : 0));
+            q.insert(q.end(), {(uint8_t)mr.sound, (uint8_t)(int8_t)mr.joined, (uint8_t)std::min(9, mr.left), (uint8_t)std::min(9, mr.right),
+                               (uint8_t)(int8_t)std::max(-9, std::min(9, mr.wheel)), flags,
+                               (uint8_t)((ix >> 8) & 0xFF), (uint8_t)(ix & 0xFF), (uint8_t)((iy >> 8) & 0xFF), (uint8_t)(iy & 0xFF)});
             break;
           }
           case 0x71: {

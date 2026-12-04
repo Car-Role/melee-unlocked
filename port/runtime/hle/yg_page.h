@@ -33,4 +33,10 @@ bool players_close();               // B in it: back to the line
 bool join_player();                 // A in it: that player's game
 bool join_focus();                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
 void closed();                      // the page went away: the worker stops asking
+// The mouse on the page (Beta, owner 12-04): the pointer at a place of a 1440 x 1080 capture (have: the hand shows),
+// whether it moved since the last frame, and its clicks and wheel notches (+ Up). Hover moves the cursor, a click
+// joins or turns the carousel or switches the tab, the wheel turns or scrolls. What the page did not take is left
+// for the menu's own rows (as its A, B, Up and Down); sound: 1 move, 2 forward, 3 back; joined: the area joined from.
+struct MouseResult { int sound = 0, joined = -1, left = 0, right = 0, wheel = 0; };
+MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right, int wheel);
 }  // namespace yg_page
