@@ -5,6 +5,7 @@
 #include "yg_panel.h"
 #include "menu_label_art.h"
 #include "../host/cosmetic_mods.h"
+#include "../host/host.h"
 #include <nlohmann/json.hpp>
 #include <algorithm>
 #include <cmath>
@@ -15,10 +16,14 @@ namespace yg_panel {
 namespace {
 struct RGBA { float r, g, b, a; };
 RGBA rgb(int hex, float a = 1.0f) { return {((hex >> 16) & 255) / 255.0f, ((hex >> 8) & 255) / 255.0f, (hex & 255) / 255.0f, a}; }
-// NF4: the launcher's purple (panel #3a2c66 to #241d40, edge #6c5fc0, pills #8a7bff, gold headers).
-const RGBA kTop = rgb(0x3A2C66), kBottom = rgb(0x241D40), kEdge = rgb(0x6C5FC0), kPill = rgb(0x8A7BFF), kGold = rgb(0xFFC83C),
-           kWhite = rgb(0xFFFFFF), kSoft = rgb(0xD2CBF0), kDim = rgb(0xA49CC8), kRow = rgb(0x45378A), kRowEdge = rgb(0x9C8FF5),
-           kGreen = rgb(0x6FD98A), kAmber = rgb(0xFFA94D), kPink = rgb(0xFF7C9C), kBlue = rgb(0x7CB8FF), kRoomName = rgb(0xF2C77A);
+// NF4, measured on the owner's mockup pixel by pixel (12-04): panel #362960 to #221b3d with a #776ad4 edge; room cards
+// flat #3a2c66 with a 2 px #8f80ff border; the join card #4e3c8c with the same border and a #5a4ea4 line inside its top;
+// pills #8a7bff; dividers #6154b1; gold headers; green counts and rooms, orange matches.
+const RGBA kTop = rgb(0x362960), kBottom = rgb(0x221B3D), kEdge = rgb(0x776AD4), kPill = rgb(0x8A7BFF), kGold = rgb(0xFFC83C),
+           kWhite = rgb(0xFFFFFF), kSoft = rgb(0xD2CBF0), kDim = rgb(0x9A94B8), kRow = rgb(0x3A2C66), kRowEdge = rgb(0x8F80FF),
+           kRowInner = rgb(0x4C3D89), kCard = rgb(0x4E3C8C), kCardLine = rgb(0x5A4EA4), kDivider = rgb(0x6154B1), kPillText = rgb(0x9D8FFF),
+           kMenus = rgb(0xD8D4E8), kHot = rgb(0x4E3C8C),
+           kGreen = rgb(0x7FE08C), kAmber = rgb(0xFFA94D), kPink = rgb(0xFF7C9C), kBlue = rgb(0x7CB8FF), kRoomName = rgb(0x7FE08C);
 
 struct Canvas {
   int w, h; std::vector<RGBA> px;
@@ -125,6 +130,97 @@ void stock(Canvas& c, int main, float x, float y, float side, const std::string&
     }
 }
 
+// ---- the character select's own icons (the head with its name strip, 64 x 56), from the player's disc
+// MnSlChr.usd holds them as CI8 images with RGB5A3 palettes; the first 25 of that size, in file order, are the grid's
+// icons (Mario .. Dr. Mario; Sheik shares Zelda's). A disc that differs (fewer than 25) keeps the stock icons.
+std::mutex g_css_mutex;
+bool g_css_tried = false;
+std::vector<std::vector<uint8_t>> g_css;   // 25 RGBA images, 64 x 56, rows from the top
+uint32_t be32v(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
+uint16_t be16v(const uint8_t* p) { return (uint16_t)(p[0] << 8 | p[1]); }
+void css_load() {
+  g_css_tried = true;
+  uint32_t off = 0, size = 0;
+  if (!host::disc_find_file("MnSlChr.usd", &off, &size) || size < 0x40 || size > 16u << 20) return;
+  std::vector<uint8_t> file(size);
+  if (!host::disc_read(off, file.data(), size)) return;
+  const uint8_t* body = file.data() + 0x20;
+  const uint32_t dsz = std::min<uint32_t>(be32v(file.data() + 4), size - 0x20);
+  std::vector<std::pair<uint32_t, uint32_t>> descs;   // (image desc offset, pixels offset)
+  for (uint32_t o = 0; o + 12 <= dsz; o += 4) {
+    const uint32_t px = be32v(body + o);
+    if (px % 32 == 0 && px > 0 && px + 64 * 56 <= dsz && be16v(body + o + 4) == 64 && be16v(body + o + 6) == 56 && be32v(body + o + 8) == 9)
+      descs.push_back({o, px});
+  }
+  if (descs.size() < 25) return;
+  std::map<uint32_t, uint32_t> tlut;   // image desc -> its palette desc (a texture object holds both, side by side)
+  std::map<uint32_t, bool> want;
+  for (const auto& d : descs) want[d.first] = true;
+  for (uint32_t t = 0; t + 8 <= dsz; t += 4) {
+    const uint32_t v = be32v(body + t);
+    if (want.count(v) && !tlut.count(v)) { const uint32_t q = be32v(body + t + 4); if (q > 0 && q + 14 <= dsz) tlut[v] = q; }
+  }
+  auto c5 = [](uint32_t v, int bits) { return (uint8_t)(v * 255 / ((1u << bits) - 1)); };
+  std::vector<std::vector<uint8_t>> out;
+  for (const auto& d : descs) {
+    if (out.size() == 25) break;
+    const auto it = tlut.find(d.first);
+    if (it == tlut.end()) continue;
+    const uint32_t pal = be32v(body + it->second), fmt = be32v(body + it->second + 4);
+    const uint16_t count = be16v(body + it->second + 12);
+    if (fmt != 2 || count == 0 || pal + 2u * count > dsz) continue;   // RGB5A3
+    std::vector<uint8_t> rgba(64 * 56 * 4, 0);
+    size_t at = d.second;
+    for (int ty = 0; ty < 56; ty += 4)
+      for (int tx = 0; tx < 64; tx += 8)
+        for (int y = 0; y < 4; ++y)
+          for (int x = 0; x < 8; ++x) {
+            const uint8_t idx = body[at++];
+            if (idx >= count) continue;
+            const uint16_t v = be16v(body + pal + 2 * idx);
+            uint8_t* o = &rgba[((size_t)(ty + y) * 64 + tx + x) * 4];
+            if (v & 0x8000) { o[0] = c5((v >> 10) & 31, 5); o[1] = c5((v >> 5) & 31, 5); o[2] = c5(v & 31, 5); o[3] = 255; }
+            else { o[0] = (uint8_t)(((v >> 8) & 15) * 17); o[1] = (uint8_t)(((v >> 4) & 15) * 17); o[2] = (uint8_t)((v & 15) * 17); o[3] = c5((v >> 12) & 7, 3); }
+          }
+    out.push_back(std::move(rgba));
+  }
+  if (out.size() == 25) g_css = std::move(out);
+}
+// The grid's order (Mario, Luigi, Bowser, Peach, Yoshi, DK, Falcon, Fox, Ness, ICs, Kirby, Samus, Zelda, Link, Pikachu,
+// Jigglypuff, Mewtwo, G&W, Marth, Roy, Pichu, Young Link, Falco, Ganondorf, Dr. Mario) for each character number.
+const int kCssOf[26] = {6, 5, 7, 17, 10, 2, 13, 1, 0, 18, 16, 8, 3, 14, 9, 15, 11, 4, 12, 12, 22, 21, 24, 19, 20, 23};
+// The select icon of `main` in a box (64:56) at x, y, w wide; false when this disc has none (draw the stock icon then).
+bool css_icon(Canvas& c, int main, float x, float y, float w) {
+  const std::vector<uint8_t>* p = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(g_css_mutex);
+    if (!g_css_tried) css_load();
+    if (main >= 0 && main < 26 && !g_css.empty()) p = &g_css[kCssOf[main]];
+  }
+  if (!p) return false;
+  const float h = w * 56.0f / 64.0f;
+  for (int py = std::max(0, (int)y); py < std::min(c.h, (int)std::ceil(y + h)); ++py)
+    for (int qx = std::max(0, (int)x); qx < std::min(c.w, (int)std::ceil(x + w)); ++qx) {
+      const float u = (qx + 0.5f - x) / w * 64 - 0.5f, v = (py + 0.5f - y) / h * 56 - 0.5f;
+      const int u0 = std::clamp((int)std::floor(u), 0, 63), v0 = std::clamp((int)std::floor(v), 0, 55), u1 = std::min(63, u0 + 1), v1 = std::min(55, v0 + 1);
+      const float fu = std::clamp(u - u0, 0.0f, 1.0f), fv = std::clamp(v - v0, 0.0f, 1.0f);
+      float ch[4];
+      for (int k = 0; k < 4; ++k) {
+        auto at = [&](int a, int b) { return (*p)[((size_t)b * 64 + a) * 4 + k] / 255.0f; };
+        ch[k] = at(u0, v0) * (1 - fu) * (1 - fv) + at(u1, v0) * fu * (1 - fv) + at(u0, v1) * (1 - fu) * fv + at(u1, v1) * fu * fv;
+      }
+      c.blend(qx, py, RGBA{ch[0], ch[1], ch[2], 1.0f}, ch[3]);
+    }
+  return true;
+}
+// A face: the select icon when the disc has the grid, else the stock icon (square, centred in the box).
+void face(Canvas& c, int main, float x, float y, float w, const std::string& name) {
+  if (css_icon(c, main, x, y, w)) return;
+  const float h = w * 56.0f / 64.0f, s = std::min(w, h);
+  stock(c, main, x + (w - s) / 2, y + (h - s) / 2, s, name);
+}
+
+
 Image to_gx(const Canvas& c) {
   Image out; out.w = c.w; out.h = c.h; out.gx.assign((size_t)c.w * c.h * 4, 0);
   const int tiles_x = c.w / 4;
@@ -150,116 +246,120 @@ std::vector<int> tab_rooms(const Model& m) {
 Image panel(const Model& m) {
   if (!menu_label_art::font_ready()) return {};
   Canvas c(492, 700);
+  // NF4's panel is 450 x 637 pixels; this picture 492 x 700: every place measured there, scaled here.
+  auto X = [](float v) { return v * 492.0f / 450.0f; };
+  auto Y = [](float v) { return v * 700.0f / 637.0f; };
   fill_box(c, 0, 0, 492, 700, 10, kTop, kBottom);
   line_box(c, 0, 0, 492, 700, 10, 2.5f, kEdge);
-  const float L = 14, R = 478;
-  // Friends: three faces, each with its name and where they are
-  text(c, "Friends", L, 14, 27, kGold);
-  int online_friends = (int)m.friends.size();
-  text(c, std::to_string(online_friends) + " online", R, 20, 17, kWhite, 0, true);
-  if (!m.known) text(c, "Connecting to YouGame...", L + 4, 74, 19, kDim);
-  else if (m.friends.empty()) text(c, "No friends online right now.", L + 4, 74, 19, kDim);
-  const float cols[3] = {88, 242, 396};
+  const float L = X(15), R = X(434);
+  // ---- Friends: three faces in frames the colour of where they are, the name, then where
+  text(c, "Friends", L, Y(13), 24.5f, kGold);
+  text(c, std::to_string(m.friends.size()) + " online", R, Y(17), 17, kGreen, 0, true);
+  if (!m.known) text(c, "Connecting to YouGame...", L + 4, Y(62), 19, kDim);
+  else if (m.friends.empty()) text(c, "No friends online right now.", L + 4, Y(62), 19, kDim);
+  const float cols[3] = {X(85), X(225), X(364)};
   for (int i = 0; i < (int)m.friends.size() && i < 3; ++i) {
     const Friend& f = m.friends[i];
-    const float cx = cols[i], side = 56;
-    fill_box(c, cx - side / 2 - 3, 48, side + 6, side + 6, 6, rgb(0x1A1433));
-    line_box(c, cx - side / 2 - 3, 48, side + 6, side + 6, 6, 2, f.in_match ? kAmber : kGold);
-    stock(c, f.main, cx - side / 2, 51, side, f.name);
-    const std::string n = fit(f.name, 19, 140), w = fit(f.where, 14, 148);
-    text(c, n, cx - text_w(n, 19) / 2, 115, 19, kWhite);
-    text(c, w, cx - text_w(w, 14) / 2, 136, 14, f.in_match ? kAmber : f.where == "Menus" ? kSoft : kRoomName);
+    const bool menus = f.where == "Menus" || f.where.empty();
+    const RGBA where_col = f.in_match ? kAmber : menus ? kMenus : kGreen;
+    const float w = X(60), h = Y(52), x = cols[i] - w / 2, y = Y(44);
+    fill_box(c, x - 2, y - 2, w + 4, h + 4, 5, rgb(0x1A1433));
+    face(c, f.main, x, y + (h - w * 56.0f / 64.0f) / 2, w, f.name);
+    line_box(c, x - 3, y - 3, w + 6, h + 6, 6, 2.5f, where_col);
+    const std::string n = fit(f.name, 17.5f, X(130)), wh = fit(f.where.empty() ? std::string("Menus") : f.where, 14.5f, X(135));
+    text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(99), 17.5f, kWhite);
+    text(c, wh, cols[i] - text_w(wh, 14.5f) / 2, Y(119), 14.5f, where_col);
   }
-  hline(c, L, 158, R - L, rgb(0x6C5FC0, 0.7f));
-  // Rooms: L [All] [Friends'] R, then the tab's rooms
-  text(c, "Rooms", L, 168, 27, kGold);
+  hline(c, L, Y(141), R - L, kDivider);
+  // ---- Rooms: L [All] [Friends'] R, then the tab's rooms as cards
+  text(c, "Rooms", L, Y(154), 24.5f, kGold);
   {
-    float x = 160;
-    x += text(c, "L", x, 175, 17, kDim) + 8;
+    text(c, "L", X(149), Y(158), 16, kDim);
     const char* tabs[2] = {"All", "Friends'"};
+    const float tx[2] = {X(170), X(222)}, tw[2] = {X(45), X(91)};
     for (int t = 0; t < 2; ++t) {
-      const float w = text_w(tabs[t], 17) + 22;
-      if (m.tab == t) fill_box(c, x, 170, w, 27, 13.5f, kPill); else line_box(c, x, 170, w, 27, 13.5f, 2, kPill);
-      text(c, tabs[t], x + 11, 175, 17, kWhite);
-      x += w + 8;
+      if (m.tab == t) fill_box(c, tx[t], Y(152), tw[t], Y(27), Y(13.5f), kPill);
+      else line_box(c, tx[t], Y(152), tw[t], Y(27), Y(13.5f), 2.2f, kPill);
+      const float w = text_w(tabs[t], 17);
+      text(c, tabs[t], tx[t] + (tw[t] - w) / 2, Y(156), 17, m.tab == t ? kWhite : kPillText);
     }
-    text(c, "R", x, 175, 17, kDim);
+    text(c, "R", X(321), Y(158), 16, kDim);
   }
   const std::vector<int> list = tab_rooms(m);
   int open = 0; for (int i : list) open += !m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size;
-  text(c, std::to_string(open) + " open", R, 176, 17, kWhite, 0, true);
-  const bool compact = list.size() > 3;   // NR5: past three (four with the compact rows), one line a room
-  const float row_h = compact ? 34 : 52, gap = compact ? 5 : 7;
+  text(c, std::to_string(open) + " open", R, Y(158), 17, kGreen, 0, true);
+  const bool compact = list.size() > 3;   // NR5: past three, one line a room
+  const float row_h = compact ? Y(32) : Y(49), step = compact ? Y(36) : Y(55);
   const int shown = std::min<int>((int)list.size(), compact ? 5 : 3);
-  float y = 206;
-  if (list.empty()) text(c, m.tab == 1 ? "No rooms from friends right now." : m.known ? "No rooms open right now." : "Connecting to YouGame...", L + 4, y + 16, 19, kDim);
-  // The focus scrolls the list so the room under the cursor is shown.
+  float y = Y(186);
+  if (list.empty()) text(c, m.tab == 1 ? "No rooms from friends right now." : m.known ? "No rooms open right now." : "Connecting to YouGame...", L + 4, y + Y(14), 18, kDim);
   const int first = m.focus >= shown ? m.focus - shown + 1 : 0;
   for (int k = 0; k < shown && first + k < (int)list.size(); ++k) {
     const Room& r = m.rooms[list[first + k]];
     const bool hot = first + k == m.focus;
-    fill_box(c, L, y, R - L, row_h, 7, hot ? rgb(0x5A49B0) : kRow);
-    line_box(c, L, y, R - L, row_h, 7, hot ? 3.0f : 2.0f, hot ? kGold : kRowEdge);
-    const float icon = compact ? 24 : 32;
-    float ix = L + 8;
-    for (int n = 0; n < (int)r.members.size() && n < 2; ++n, ix += icon + 3) stock(c, r.members[n], ix, y + (row_h - icon) / 2, icon, r.host);
-    if (r.members.empty()) { stock(c, -1, ix, y + (row_h - icon) / 2, icon, r.host); ix += icon + 3; }
-    const float nx = L + 8 + 2 * (icon + 3) + 6;   // every name at one x, as NF4's
+    fill_box(c, L, y, R - L, row_h, 8, hot ? kHot : kRow);
+    line_box(c, L + 2, y + 2, R - L - 4, row_h - 4, 6.5f, 1.2f, kRowInner);   // the inner shade under the border
+    line_box(c, L, y, R - L, row_h, 8, 2.2f, hot ? kGold : kRowEdge);
+    const float iw = compact ? X(27) : X(34), ih = iw * 56.0f / 64.0f;
+    float ix = L + X(9);
+    for (int n = 0; n < (int)r.members.size() && n < 2; ++n, ix += iw + X(4)) face(c, r.members[n], ix, y + (row_h - ih) / 2, iw, r.host);
+    if (r.members.empty()) { face(c, -1, ix, y + (row_h - ih) / 2, iw, r.host); ix += iw + X(4); }
+    const float nx = ix + X(3);   // the name right after the icons, as NF4's
     const std::string count = std::to_string(r.players) + "/" + std::to_string(r.size);
-    text(c, count, R - 12, y + (row_h - 21) / 2, 21, r.in_game ? kAmber : kWhite, 0, true);
-    if (compact) text(c, r.name, nx, y + (row_h - 20) / 2, 20, kWhite, R - 70 - nx);
+    text(c, count, X(422), y + (row_h - 21) / 2, 21, r.in_game ? kAmber : kGreen, 0, true);
+    if (compact) text(c, r.name, nx, y + (row_h - 18) / 2, 18, kWhite, X(370) - nx);
     else {
-      text(c, r.name, nx, y + 7, 21, kWhite, R - 70 - nx);
-      text(c, r.line, nx, y + 30, 15, kSoft, R - 70 - nx);
+      text(c, r.name, nx, y + Y(5), 19.5f, kWhite, X(370) - nx);
+      text(c, r.line, nx, y + Y(26), 16, kSoft, X(370) - nx);
     }
-    y += row_h + gap;
+    y += step;
   }
-  if ((int)list.size() > shown) text(c, "+" + std::to_string(list.size() - shown) + " more", R - 4, y - 2, 15, kDim, 0, true);
-  // Chat: the join card (the newest room a friend opened, else the newest open room) and the last lines
-  const float chat_top = 398;
-  text(c, "Chat", L, chat_top, 27, kGold);
+  if ((int)list.size() > shown) text(c, "+" + std::to_string(list.size() - shown) + " more", R - 4, y - Y(4), 15, kDim, 0, true);
+  hline(c, L, Y(352), R - L, kDivider);
+  // ---- Chat: a line, the join card (the newest room a friend opened, else the newest open room), the rest
+  text(c, "Chat", L, Y(364), 24.5f, kGold);
   const int card_room = !m.show_cards ? -1 : [&] {
     for (int i = (int)m.rooms.size() - 1; i >= 0; --i) if (m.rooms[i].by_friend && !m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size) return i;
     for (int i = (int)m.rooms.size() - 1; i >= 0; --i) if (!m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size) return i;
     return -1;
   }();
-  float ly = chat_top + 34;
-  const int line_room = 6;   // lines of chat that fit with the card (one more without it)
-  const int max_lines = card_room >= 0 ? line_room - 2 : line_room;
+  float ly = Y(395);
+  const int max_lines = card_room >= 0 ? 4 : 7;
   const int from = !m.show_chat ? (int)m.chat.size() : std::max(0, (int)m.chat.size() - max_lines);
   auto chat_line = [&](const ChatLine& l) {
     float x = L;
     x += text(c, "[" + l.tag + "] ", x, ly, 16, l.channel == 0 ? kWhite : channel_colour(l.channel));
-    if (!l.name.empty()) x += text(c, l.name + ": ", x, ly, 16, l.channel == 0 ? kPink : channel_colour(l.channel));
+    if (!l.name.empty()) x += text(c, l.name + ": ", x, ly, 16, kPink);   // NF4: every name pink, the tag in its channel's colour
     text(c, l.text, x, ly, 16, kWhite, R - x);
-    ly += 27;
+    ly += Y(25);
   };
-  // the first line, then the card, then the rest (as NF4 shows a line above its card)
   int k = from;
   if (k < (int)m.chat.size()) chat_line(m.chat[k++]);
   if (card_room >= 0) {
     const Room& r = m.rooms[card_room];
-    const float cy = ly - 2, ch = 62;
-    fill_box(c, L, cy, R - L, ch, 7, kRow);
-    line_box(c, L, cy, R - L, ch, 7, 2, kRowEdge);
-    float x = L + 10;
-    x += text(c, r.host.empty() ? r.name : r.host, x, cy + 7, 18, kAmber, 160);
-    x += text(c, " is hosting ", x, cy + 7, 18, kWhite);
-    text(c, r.name, x, cy + 7, 18, kWhite, R - 10 - x);
-    text(c, r.line, L + 10, cy + 33, 14, kSoft, 250);
-    float dx = R - 110;
-    for (int s = 0; s < std::min(r.size, 6); ++s, dx += 10) disc(c, dx, cy + 41, 6, s < r.players ? kGreen : rgb(0x6C5FC0));
-    const float bw = text_w("A Join", 15) + 18;
-    fill_box(c, R - 10 - bw, cy + 30, bw, 24, 7, kPill);
-    text(c, "A Join", R - 10 - bw + 9, cy + 35, 15, kWhite);
-    ly = cy + ch + 9;
+    const float cy = std::max(ly + Y(1), Y(421)), ch = Y(58);
+    fill_box(c, L, cy, R - L, ch, 8, kCard);
+    hline(c, L + 6, cy + 3, R - L - 12, kCardLine);   // the lighter line inside its top
+    line_box(c, L, cy, R - L, ch, 8, 2.2f, kRowEdge);
+    float x = L + X(10);
+    x += text(c, r.host.empty() ? r.name : r.host, x, cy + Y(5), 17, kAmber, X(150));
+    x += text(c, " is hosting ", x, cy + Y(5), 17, kWhite);
+    text(c, r.name, x, cy + Y(5), 17, kWhite, R - X(10) - x);
+    text(c, r.card_line, L + X(10), cy + Y(31), 14.5f, kSoft, X(260));
+    float dx = X(329);
+    for (int s = 0; s < std::min(r.size, 6); ++s, dx += X(10)) disc(c, dx, cy + Y(40), Y(8), s < r.players ? kGreen : rgb(0x2A2150));
+    fill_box(c, X(361), cy + Y(27), X(64), Y(25), Y(7), kPill);
+    const float jw = text_w("A Join", 15.5f);
+    text(c, "A Join", X(361) + (X(64) - jw) / 2, cy + Y(31), 15.5f, kWhite);
+    ly = cy + ch + Y(6);
   }
   for (; k < (int)m.chat.size(); ++k) chat_line(m.chat[k]);
   if (m.show_chat && m.chat.empty() && card_room < 0) text(c, "Say hi: Y or Enter opens the chat.", L, ly, 16, kDim);
-  hline(c, L, 660, R - L, rgb(0x6C5FC0, 0.7f));
-  text(c, m.focus >= 0 ? "A: join. B: back to the menu." : "Y / Enter: chat", L, 670, 16, kSoft);
+  hline(c, L, Y(600), R - L, kDivider);
+  text(c, m.focus >= 0 ? "A: join. B: back to the menu." : "Y / Enter: chat", L, Y(607), 15.5f, kSoft);
   return to_gx(c);
 }
+
 
 Image top_line(const Model& m) {
   if (!menu_label_art::font_ready() || !m.known) return {};
@@ -307,9 +407,13 @@ void read_view(const std::string& text_json, Model* m) {
     room.name = r.value("name", std::string()); room.code = r.value("code", std::string()); room.host = r.value("host", std::string());
     room.players = r.value("players", 0); room.size = r.value("size", 2); room.in_game = r.value("in_game", false); room.by_friend = r.value("friend", false);
     if (r.count("members") && r["members"].is_array()) for (const auto& x : r["members"]) if (x.is_number_integer()) room.members.push_back(x.get<int>());
-    room.line = r.value("mode", std::string());
-    const std::string rules = r.value("rules", std::string());
-    if (!rules.empty() && rules != "Standard") room.line += " . " + rules;
+    // NF4: settings joined by " . "; a room's own line leaves out 1v1 (the usual), its join card names it
+    const std::string mode = r.value("mode", std::string());
+    std::string rules = r.value("rules", std::string());
+    if (rules == "Standard") rules.clear();
+    for (size_t at; (at = rules.find(", ")) != std::string::npos;) rules.replace(at, 2, " . ");
+    room.card_line = rules.empty() ? mode : mode + " . " + rules;
+    room.line = mode == "1v1" && !rules.empty() ? rules : room.card_line;
     m->rooms.push_back(room);
   }
   // A party member's main: from the friends the launcher lists (you and strangers show their letter).

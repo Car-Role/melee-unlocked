@@ -12,7 +12,7 @@
 
 namespace yg_panel {
 struct Friend { std::string name, where; int main = -1; bool in_match = false; };
-struct Room { std::string name, code, host, line; int players = 0, size = 2; std::vector<int> members; bool by_friend = false, in_game = false; };
+struct Room { std::string name, code, host, line, card_line; int players = 0, size = 2; std::vector<int> members; bool by_friend = false, in_game = false; };
 struct ChatLine { std::string tag, name, text; int channel = 0; };   // channel: 0 All, 1 Team, 2 Party, 3 a name
 struct Member { std::string name; int main = -1; };
 struct Model {
