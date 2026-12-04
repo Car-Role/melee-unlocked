@@ -279,7 +279,7 @@ Image panel(const Model& m) {
   const std::string open_text = std::to_string(open) + " open";
   {   // owner 12-04: L [All] [Friends'] R as one group, centred between "Rooms" and "N open", equal gaps, the letters
       // centred in their pills and on the pills' middle line
-    const char* tabs[2] = {"All", "Friends'"};
+    const char* tabs[2] = {"All", "Friends"};   // owner 12-04: no apostrophe
     const float pad = X(11), gap = X(8), ph = Y(27), py = Y(152), mid = py + ph / 2;
     const float tw[2] = {text_w(tabs[0], 17) + 2 * pad, text_w(tabs[1], 17) + 2 * pad};
     const float lw = text_w("L", 16), rw = text_w("R", 16);

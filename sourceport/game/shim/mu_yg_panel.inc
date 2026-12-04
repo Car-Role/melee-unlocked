@@ -158,9 +158,9 @@ static const char* yg_beta_line(int row)
 {
     if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
     if (yg_area == 1) return yg_img[3].ok ? "Left or Right: friends.  A: join.  B: back" : "A: join.  Down: rooms.  B: back";
-    if (yg_area == 2) return "L or R: All or Friends' rooms.  A: join.  B: back";
+    if (yg_area == 2) return "L or R: All or Friends rooms.  A: join.  B: back";
     if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED) return "X: friends and rooms.  Y: chat";
-    return "L or R: All or Friends' rooms.  X: friends and rooms.  Y: chat";
+    return "L or R: All or Friends rooms.  X: friends and rooms.  Y: chat";
 }
 
 /* The menu's buttons first: 1 when the panel took them. */
