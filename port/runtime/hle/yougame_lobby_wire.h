@@ -341,9 +341,13 @@ inline json start_frame(int stage, int64_t rev, int input_delay) {
 // Doubles: Start carries the rev only (no stage, no inputDelay: Rooms refuses them as fixed_rules).
 // A ranked search adds queue "ranked"; a Rooms without ranked Doubles refuses it (unranked_only, or
 // shape before it knew the key) and the select says so.
+// Tests only (MELEE_TEST_DOUBLES_RANKED_KEY, set by yougame_link.cpp): the key a ranked Start carries, to find
+// the one Rooms takes: 0 queue:"ranked" (as shipped), 1 ranked:true, 2 both.
+inline int& doubles_ranked_key() { static int key = 0; return key; }
 inline json doubles_start_frame(int64_t rev, bool ranked = false) {
   json f = envelope("start"); f["rev"] = rev;
-  if (ranked) f["queue"] = "ranked";
+  if (ranked && doubles_ranked_key() != 1) f["queue"] = "ranked";
+  if (ranked && doubles_ranked_key() != 0) f["ranked"] = true;
   return f;
 }
 // Doubles: stop the search. Any seated player may; Rooms refuses it with match_active once placed.

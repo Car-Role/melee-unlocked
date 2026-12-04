@@ -112,6 +112,13 @@ void mu_costume_visual_reset(void)
     if (mu_host && mu_host->version >= 36 && mu_host->costume_visual_reset) mu_host->costume_visual_reset();
 }
 
+/* Version 40: a player tag code's own tag for a slot (MuHostApi.player_tag), 0 from an older host. */
+int mu_player_tag(int slot, char* out, int cap)
+{
+    if (out != NULL && cap > 0) out[0] = 0;
+    return mu_host && mu_host->version >= 40 && mu_host->player_tag ? (int) mu_host->player_tag(slot, out, cap) : 0;
+}
+
 /* Version 37: the badge on a slot's name tag (MuHostApi.player_badge), 0 from an older host. Display only. */
 int mu_player_badge(int slot)
 {

@@ -624,6 +624,7 @@ class NetplayClient {
   std::atomic<int8_t> remote_warmup_[REMOTE_PLAYER_MAX] = {-1, -1, -1, -1, -1};   // NP_MSG_MU_WARMUP, by remote index
   std::atomic<bool> yougame_peer_{false};
   std::atomic<int32_t> remote_pick_[REMOTE_PLAYER_MAX] = {-1, -1, -1, -1, -1};    // and the pick it carried
+  std::atomic<bool> voice_off_said_{false};   // "your opponent has voice chat on" shown once this connection
   std::atomic<bool> sent_voice_{false};     // this side's build said voice chat (MU_BUILD_CAPS4_VOICE)
   std::atomic<bool> voice_session_{false};  // host::voice session started by this connection
   uint64_t voice_hello_ms_[4] = {};          // when the version 2 hello last went to each player (one a second at most)

@@ -261,11 +261,27 @@ inline json doubles_queue_ticket(const std::string& compatibility, const std::st
             {"party_room", home}, {"partySearch", generation}, {"queue", "casual"},
             {"local_partner", kLocalPartnerCapability}, {"lobby", doubles_lobby(compatibility, 4)}};
   if (humans == 2) t["party"] = {{"id", generation}, {"n", 2}};
-  if (ranked) doubles_ranked(t, true, local_partner);
-  // Unranked search is the site's native Doubles ticket (native-teams.ts requires mu_doubles).
-  // Without it the site looks up an ordinary Teams home and answers that the home changed.
-  else t["mu_doubles"] = 1;
+  if (ranked) {
+    // Ranked is the site's four-player search profile, not a native Teams home ticket (production 12-03: with
+    // teamsLobby it was refused, bad_teams_lobby "Teams needs a native unranked home or four-player search
+    // profile"; without the home's search generation the home closed it, teams_generation). So it keeps the
+    // home's search (party_room, partySearch) and drops only the native-home marker.
+    t.erase("teamsLobby");
+    doubles_ranked(t, true, local_partner);
+    return t;
+  }
+  // The unranked search is the site's native Doubles ticket (native-teams.ts requires mu_doubles). Without it the
+  // site looks up an ordinary Teams home: unranked answered that the home changed, and ranked was refused
+  // (production 12-03: "bad_teams_lobby, Teams needs a native unranked home or four-player search profile").
+  t["mu_doubles"] = 1;
   return t;
+}
+// Ranked Doubles alone: YouGame's public ranked 2v2 queue, a plain ranked ticket with no home in it (the web SDK's
+// party search sends the same: players, mode, ranked, lobby with one player per device).
+inline json doubles_ranked_solo_ticket(const std::string& compatibility) {
+  if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
+  return {{"type", "mpTicket"}, {"mode", "teams"}, {"players", 4}, {"ranked", true}, {"queue", "ranked"},
+          {"lobby", doubles_lobby(compatibility, 4)}};
 }
 // The match room's admission, and its renewals (rooms MU-DOUBLES-R2-REPORT: "a freshly minted match-admission
 // ticket can also use normal Teams mode/teamsLobby, players 4, casual and the same min4/maxLocal1 lobby, with
@@ -275,7 +291,10 @@ inline json doubles_match_ticket(const std::string& compatibility, bool ranked =
   if (!doubles_compatibility(compatibility)) throw std::runtime_error("Invalid Doubles compatibility");
   json t = {{"type", "mpTicket"}, {"mode", "teams"}, {"teamsLobby", 1}, {"players", 4}, {"ranked", false},
             {"local_partner", kLocalPartnerCapability}, {"lobby", doubles_lobby(compatibility, 4)}};
-  if (ranked) doubles_ranked(t, false, local_partner);
+  if (ranked) {
+    doubles_ranked(t, false, local_partner);
+    t.erase("teamsLobby");   // ranked is YouGame's public ranked 2v2 queue: a plain ranked ticket (sdk.js)
+  }
   return t;
 }
 // Room kinds (Events::room_kind): what a joined room turned out to be. kRoomArena is only ever an invite's
@@ -358,10 +377,13 @@ inline json lobby_hold(const std::string& compatibility, bool six = false, int v
   if (visibility == 0 || visibility == 1) q["public"] = visibility == 1;
   return q;
 }
-inline json lobby_v2_hold(const std::string& compatibility, int visibility = -1) {
+// home: the player's own room code (friends_room_contract::home_room), asked of Melee Unlocked's launcher, which
+// picks a held room's code itself; empty under the app, whose hold picks its own.
+inline json lobby_v2_hold(const std::string& compatibility, int visibility = -1, const std::string& home = {}) {
   if (!lobby_v2_compatibility(compatibility)) throw std::runtime_error("Invalid Friends v2 compatibility");
   json q = {{"type", "mpFriend"}, {"hold", true}, {"players", 6}, {"compatibility", compatibility},
             {"friends", yougame::lobby::friends_declaration_json()}, {"public", visibility == 1}};
+  if (!room(json{{"room", home}}).empty()) q["room"] = home;
   return q;
 }
 // players: the room's seats (the picker offers that many less one).

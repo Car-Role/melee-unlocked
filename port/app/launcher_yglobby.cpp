@@ -2347,11 +2347,20 @@ void join(const std::wstring& code_in, int players) {
     join(wide(matches[(size_t)selected].username), players);
     return;
   }
-  std::string code = resolve_name(typed);
+  bool in_room = false;
+  std::string code = resolve_name(typed, &in_room);
   if (code.empty()) code = typed;
   if (code.find('#') != std::string::npos) {
-    toast(L"That player has no joinable public Friends room right now. Ask them for a room code or invite.");
-    return;
+    // A player's code (owner 12-03, one route): their own Friends room, the one the game opens for them
+    // (friends_room_contract::home_room). Never a lookup that ends in "no room".
+    std::string upper = code;
+    for (char& ch : upper) ch = (char)std::toupper((unsigned char)ch);
+    const std::string mine = launcher::yougame::account().code;
+    std::string mine_upper = mine;
+    for (char& ch : mine_upper) ch = (char)std::toupper((unsigned char)ch);
+    if (!mine_upper.empty() && upper == mine_upper) { toast(L"That is your own code. Your friend types it to join you."); return; }
+    code = ::yougame::friends_room_contract::home_room(upper);
+    players = 6;
   }
   const std::wstring normalized = room_code(wide(code));
   if (normalized.empty()) { toast(L"A Friends room code is 6 to 12 letters or numbers."); return; }

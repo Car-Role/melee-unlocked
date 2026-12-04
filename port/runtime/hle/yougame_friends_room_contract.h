@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 namespace yougame::friends_room_contract {
@@ -32,6 +33,26 @@ inline bool valid_code(const std::string& code) {
 
 inline bool valid_join(const std::string& code, int seats) {
   return valid_code(code) && valid_seats(seats);
+}
+
+// One route for a typed code under YouGame (owner 12-03): every player's Friends room has a fixed code made
+// from their YouGame connect code, so a friend who types that code (or their name) joins it. The same on the
+// game and the launcher, for any build: a different build is refused by the room with its own words.
+inline std::string home_room(const std::string& connect_code) {
+  uint64_t h = 1469598103934665603ull;   // FNV-1a 64
+  for (const char* p = "mu-friends-home:"; *p; ++p) { h ^= (unsigned char)*p; h *= 1099511628211ull; }
+  bool any = false;
+  for (char c : connect_code) {
+    if (c == ' ') continue;
+    any = true;
+    h ^= (unsigned char)(c >= 'a' && c <= 'z' ? c - 32 : c);
+    h *= 1099511628211ull;
+  }
+  if (!any) return {};
+  static const char kDigits[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+  std::string room = "mf";
+  for (int i = 0; i < 10; ++i) { room += kDigits[h % 36]; h /= 36; }
+  return room;
 }
 
 }  // namespace yougame::friends_room_contract

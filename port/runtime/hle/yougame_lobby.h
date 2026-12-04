@@ -337,6 +337,14 @@ class Session {
   bool start(int stage) {
     if (doubles()) {
       if (can_start() != StartBlock::None) return false;
+      // Ranked alone (partner "Find online"): YouGame's ranked 2v2 is its public ranked queue, which a player
+      // joins with a plain ranked ticket, as its SDK's party search does (sdk.js startPartyQueue). The home's own
+      // search is casual only (a ranked Start is refused or ignored, production 12-03), and a ranked ticket while
+      // it runs is closed (teams_generation). So no Start goes to the home: this player's game queues itself.
+      if (ranked() && !owns_local() && humans_in_home() == 1) {
+        solo_ranked_ = true;
+        return true;
+      }
       start_stage_ = 0; start_rev_ = state_.rev; start_delay_sent_ = 0;
       start_ranked_ = ranked();
       return push(doubles_start_frame(state_.rev, start_ranked_));
@@ -356,6 +364,7 @@ class Session {
   // Doubles: stop the search (any seated player). Rooms refuses it with match_active once the match is
   // placed, and answers an idle cancel with nothing.
   bool cancel() {
+    if (doubles() && solo_ranked_) { solo_ranked_ = false; return true; }   // this player's own ranked search
     if (!doubles() || my_seat() < 0 || !state_.searching || left_) return false;
     return push(cancel_frame());
   }
@@ -386,9 +395,35 @@ class Session {
   bool is_host() const { return my_seat() >= 0 && (doubles() ? my_seat() == 0 : state_.host == my_seat()); }
   bool doubles() const { return opt_.profile == Profile::Doubles; }
   Profile profile() const { return opt_.profile; }
-  bool searching() const { return doubles() && state_.searching; }
+  bool searching() const { return doubles() && (state_.searching || solo_ranked_); }
+  // Tests: the ranked Start a home would get (the shape/unranked_only refusals it handles below).
+  bool start_ranked_for_test() {
+    start_stage_ = 0; start_rev_ = state_.rev; start_delay_sent_ = 0; start_ranked_ = true;
+    return push(doubles_start_frame(state_.rev, true));
+  }
+  // Ranked Doubles alone: this player's own ranked search (no home Start; yougame_link.cpp opens the ticket).
+  bool solo_ranked() const { return doubles() && solo_ranked_; }
+  void solo_ranked_over() { solo_ranked_ = false; }
+  int humans_in_home() const {
+    int n = 0;
+    for (int i = 0; i < state_.size && i < kSeatsMax; ++i)
+      if (state_.seats[(size_t)i].kind == Kind::Human || state_.seats[(size_t)i].kind == Kind::Local) ++n;
+    return n;
+  }
   // Doubles: the ranked queue. Rooms' word when its state names the queue, else this player's own choice.
-  bool ranked() const { return doubles() && (state_.ranked_shown ? state_.ranked : opt_.ranked); }
+  // Rooms' word wins (a guest in a friend's unranked home), except for this player's own ranked Start that
+  // Rooms took without its queue (ranked_by_ticket_): that home's search is ranked by its tickets.
+  bool ranked() const {
+    if (ranked_unavailable_) return false;
+    return doubles() && (ranked_by_ticket_ ? opt_.ranked : state_.ranked_shown ? state_.ranked : opt_.ranked);
+  }
+  // The site took no ranked Doubles search (production 12-03: bad_teams_lobby, only native unranked homes):
+  // this home searches Doubles instead, and the select says ranked is coming (MU_LOBBY_HINT_UNRANKED_ONLY).
+  void ranked_unavailable() {
+    if (ranked_unavailable_) return;
+    ranked_unavailable_ = true; ranked_refused_ = true;
+    refusal_ = "unranked_only"; refusal_action_ = "start"; ++refusal_count_;
+  }
   // Rooms refused the ranked ask (it has no ranked Doubles yet): START is not offered again on this home.
   bool ranked_refused() const { return ranked_refused_; }
   bool lobby_open() const { return known_ && state_.setup.is_null() && !has_setup_ && !left_ && !searching(); }
@@ -593,9 +628,18 @@ class Session {
       } else hello_supported_ = false;
       return;
     }
-    // The ranked ask, refused: by name (unranked_only), or as a key Rooms does not know yet (shape,
-    // fixed_rules). Never sent again as unranked by itself: the player chose ranked.
-    if (a == "start" && doubles() && start_ranked_ && (e == "unranked_only" || e == "shape" || e == "fixed_rules")) {
+    // A Rooms that does not take the queue on Start (shape, fixed_rules: production 12-03 answered "start shape"):
+    // Start again without it. The ranked ask rides this player's queue ticket instead (doubles_queue_ticket:
+    // ranked true, queue "ranked"), which the site checks; the player still chose ranked.
+    if (a == "start" && doubles() && start_ranked_ && !ranked_by_ticket_ && (e == "shape" || e == "fixed_rules")) {
+      ranked_by_ticket_ = true;
+      start_ranked_ = false;
+      push(doubles_start_frame(state_.rev, false));
+      return;
+    }
+    // The ranked ask, refused by name (unranked_only): the ladder is closed. Never sent again as unranked by
+    // itself: the player chose ranked.
+    if (a == "start" && doubles() && (start_ranked_ || ranked_by_ticket_) && e == "unranked_only") {
       start_ranked_ = false; ranked_refused_ = true;
       refusal_ = "unranked_only";
       return;
@@ -791,7 +835,8 @@ class Session {
   int hello_seat_ = -1;
   bool hello_supported_ = true, input_delay_supported_ = true, ready_seen_ = false;
   int start_stage_ = 0, start_delay_sent_ = 0;
-  bool start_ranked_ = false, ranked_refused_ = false;
+  bool start_ranked_ = false, ranked_refused_ = false, ranked_by_ticket_ = false, ranked_unavailable_ = false;
+  bool solo_ranked_ = false;
   int64_t start_rev_ = -1;
   json last_shared_;
   int resends_ = 0;

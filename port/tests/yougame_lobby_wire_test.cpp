@@ -312,6 +312,17 @@ int main() {
         v2_friends["modes"][1]["min"] == 2 && v2_friends["modes"][1]["max"] == 2 &&
         v2_friends["modes"][1]["teams"] == true && v2_friends["modes"][1]["squad"] == true);
   CHECK(lobby_v2_hold("friends-lobby-2:mu", 1)["public"] == true);
+  // 1.0.58's one route: a player's own room code, the same on every build and from either case or spaces.
+  {
+    namespace rc = yougame::friends_room_contract;
+    const std::string home = rc::home_room("HERO#461");
+    CHECK(home.size() == 12 && home.rfind("mf", 0) == 0 && rc::valid_code(home));
+    CHECK(rc::home_room("hero#461") == home && rc::home_room(" HERO#461 ") == home);
+    CHECK(rc::home_room("HERO#462") != home && rc::home_room("").empty() && rc::home_room("   ").empty());
+    CHECK(lobby_v2_hold("friends-lobby-2:mu", -1, home)["room"] == home);
+    CHECK(!lobby_v2_hold("friends-lobby-2:mu", -1, "x!").count("room"));
+    CHECK(!lobby_v2_hold("friends-lobby-2:mu").count("room"));
+  }
   const json v2_ticket = lobby_v2_ticket("friends-lobby-2:mu", "abcdefghjkmn");
   CHECK(v2_ticket["players"] == 6 && v2_ticket["lobby"]["friends"] == friends_declaration_json());
   CHECK(v2_ticket["lobby"]["compatibility"] == "friends-lobby-2:mu");

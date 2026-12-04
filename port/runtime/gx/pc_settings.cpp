@@ -513,9 +513,9 @@ static void draw_community_code_overlays() {
                                 ImVec2(cx, top + s * 1.3f + 2.0f), IM_COL32(0, 0, 0, 200));
         draw->AddTriangleFilled(ImVec2(cx - s, top), ImVec2(cx + s, top), ImVec2(cx, top + s * 1.3f), colors[slot]);
       } else if (mine) {
-        const char* label = own_text.empty() ? "YOU" : own_text.c_str();
-        const float w = practice_menu::text_width(px, label);
-        practice_menu::text(draw, cx - w * 0.5f, y, px, colors[slot], label, 0.0f, true);
+        // The name is the game's own name tag now (host API 40, ifnametag.c): white letters on the port's
+        // plate in place of the P-number, as Slippi shows it. Nothing is drawn over it here.
+        continue;
       } else {   // a heart: two circles over a point
         const float r = px * 0.26f, cy = y + px * 0.45f;
         for (int pass = 0; pass < 2; ++pass) {
@@ -2264,7 +2264,8 @@ static void draw_skin_online_notice() {
   uint32_t skins = host::cosmetics::swapped_online_count(&stages);
   const auto& mod_status = source_port::mods::status();
   if (mod_status.retail_view)
-    for (const auto& skin : mod_status.pack_skins) skins += skin.served ? 0u : 1u;
+    // Only costumes and stages: a fighter's move file plays from the disc online by rule (gameplay) and is no skin.
+    for (const auto& skin : mod_status.pack_skins) skins += skin.skin && !skin.served && !skin.drawn ? 1u : 0u;
   if (!shown_this_visit && skins + stages > 0) {
     shown_this_visit = true;
     show_until = ImGui::GetTime() + 15.0;
@@ -9435,7 +9436,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     ImGui::TextWrapped("1. Enable Use custom music.\n"
                        "2. Open music packs, then Tracks.txt for the disc track names.\n"
                        "3. For /audio/name.hps, put name.mp3 in MusicPacks/audio/. "
-                       "For random songs, put the songs in MusicPacks/audio/name/ (or name+othername/ for both).\n"
+                       "For random songs, put the songs in MusicPacks/audio/name/ (or name+othername/ for both). "
+                       "Songs in MusicPacks/audio/@stages/ play on any stage without songs of its own.\n"
                        "Re-enter the stage to play the replacement. Vanilla audio mode uses disc music.");
 #endif
     // With a game running the device holds the live value. Without one, which is the settings
@@ -13775,6 +13777,19 @@ bool hdr_display_available() { return false; }
 
 // The local player tag code (user_gecko::hand_ports_of_codes), from the game thread.
 namespace gx {
+int code_tag_for_slot(int slot, std::string* text) {
+  if (slot < 0 || slot > 3 || !g_code_tag_on.load(std::memory_order_relaxed)) return 0;
+  const int me = slippi::online::is_online_match() ? slippi::online::local_player_index() : -1;
+  if (me < 0 || me > 3) return 0;
+  std::lock_guard<std::mutex> lock(g_code_tag_mutex);
+  if (slot == me) {
+    if (g_code_tag_arrow) return 3;
+    if (text) *text = g_code_tag_text.empty() ? std::string("YOU") : g_code_tag_text;
+    return 1;
+  }
+  const HudPlayerSnapshot& p = g_hud_players[slot];
+  return p.present && p.team >= 0 && p.team == g_hud_players[me].team ? 2 : 0;
+}
 void set_code_ally_tag(bool on, const std::string& text, bool arrow) {
   g_code_tag_on.store(on, std::memory_order_relaxed);
   std::lock_guard<std::mutex> lock(g_code_tag_mutex);

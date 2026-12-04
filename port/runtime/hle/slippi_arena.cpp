@@ -1463,9 +1463,10 @@ bool yg_identity() {
 // joins; a host still alone 60 s after adding a code joins that friend's room (the friend may be hosting others; the
 // wait is long so a friend whose first room opens slowly still finds the host there).
 bool yg_by_code() { return !yougame::friends_flow(); }
-// The Lobby (1.0.40 on) is off (owner 12-01: "too many different codes ... revert back to Friends YouGame code that
-// worked with no lobby system"): YouGame Friends by code plays as before it, a friend types your YouGame code.
-constexpr bool kLobbyOn = true;   // the room under the plain select: 2 to 6 players (owner 12-01: "up to 6, remember 3v3")
+// The by-code Lobby (1.0.40 to 1.0.57) is off (owner 12-03: "disable Arena for YouGame", one path): under YouGame a
+// typed code or name joins that player's native Friends room (slippi_online.cpp join_friends_typed) and the
+// Friends row opens this player's own Friends room. The Arena stays Slippi's.
+constexpr bool kLobbyOn = false;
 struct YgByCode {
   std::string adding;           // the code this lone host added and waits for
   uint64_t adding_since = 0;
@@ -2174,7 +2175,27 @@ void test_public_hooks() {
     }
 }
 
+// Under YouGame's launcher sign-in the Friends row's select (Direct on a YouGame row) is this player's own Friends
+// room (owner 12-03: one path, no Arena on YouGame): it opens there once per visit, so a friend who types this
+// player's code or name finds them in it. The app's own flow and Slippi rows are left alone.
+void friends_home_tick() {
+  static bool asked = false;
+  static int away = 0;
+  const auto scene = slippi::native_practice::snapshot();
+  const bool on_css = scene.scene_major == 8 && scene.scene_minor == 0;
+  if (!on_css || !online::in_online_menus()) { if (++away > 30) asked = false; return; }
+  away = 0;
+  if (asked || kLobbyOn || g_test.on || !launcher_room.empty() || !yougame::session() || yougame::friends_flow()) return;
+  if (yougame::menu_service() != 1 || g_css_mode.load() != (int)Matchmaking::DIRECT || css_friends_lobby() ||
+      online::friends_lobby_armed() || online::arena_match_status().active || online::session_mode() >= 0) return;
+  if (!yg_identity() || yougame::identity().code.empty()) return;
+  asked = true;
+  event("the YouGame Friends select opens this player's own Friends room");
+  slippi::native_practice::submit_launcher_friends_create(false);
+}
+
 void lobby_tick() {
+  friends_home_tick();
   if (!lobby_mode()) return;
   const uint64_t now = now_ms();
   // The online menu polls match state, so in_online_menus is true there too. YouGame Friends is Direct
@@ -2345,6 +2366,19 @@ void do_act(const Pending& input) {
   Pending p = input;
   if (p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode)
     p.text = lobby_code::typed_text(p.text);
+  if (yougame::session() && !g_test.on) {
+    // No Arena under YouGame (owner 12-03): a code or name goes to the Friends room route; nothing else here
+    // opens or joins an Arena room on a YouGame sign-in.
+    if ((p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode) && !p.text.empty() && p.text[0] != '\x01') {
+      online::join_friends_typed(p.text);
+      return;
+    }
+    if (p.a == Act::AddCode || p.a == Act::GoCode || p.a == Act::InviteCode || p.a == Act::OpenRoom ||
+        p.a == Act::JoinYouGame || p.a == Act::FromFriends || p.a == Act::JoinInvite) {
+      event("no Arena on a YouGame sign-in: %d ignored", (int)p.a);
+      return;
+    }
+  }
   if (p.a == Act::AddCode && !p.text.empty() && !lobby_code::is_connect_code(p.text) && !g_test.on) {
     // A name, a lobby's 3-letter code or its creator's name (owner 12-01: "enter friend code or YG friend name"; "a
     // lobby code could be 3 characters"): the launcher's names give the code. A listed lobby's is gone to as a
@@ -3900,7 +3934,8 @@ void test_add_codes() {
     }
     if (codes.empty()) { done = true; return; }
   }
-  if (!online::in_online_menus()) { menus_since = 0; return; }
+  // The Friends room's select counts too: the side panel's JOIN card shows there (pc_settings friends_lobby).
+  if (!online::in_online_menus() && !(css_friends_lobby() && online::friends_lobby_armed())) { menus_since = 0; return; }
   if (!menus_since) menus_since = now_ms();
   if (now_ms() - menus_since < (uint64_t)(after * 1000.0)) return;
   done = true;

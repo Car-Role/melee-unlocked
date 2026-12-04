@@ -855,6 +855,19 @@ static void mu_f4_local(CSSData* css, int mine)
     PlayerInitData* p = &css->vs.start.players[mine];
     unsigned char* sent = mine == mu_f4.view.my_seat ? mu_f4.sent : mu_f4.partner_sent;
     unsigned char req[4];
+    {
+        /* A new room or a new seat (two friends who typed each other's code hop rooms, 12-03): the
+         * room has none of this player's picks yet, so nothing sent before counts. */
+        static int seat_key = -1;
+        const int key = (mu_f4.view_ok && (mu_f4.view.flags & MU_LOBBY_F_KNOWN)) ? mu_f4.view.my_seat : -1;
+        if (key != seat_key) {
+            if (seat_key != -1 || key != -1)
+                OSReport("friends lobby: own seat %d -> %d, picks go to the room again\n", seat_key, key);
+            seat_key = key;
+            mu_f4.sent[0] = mu_f4.partner_sent[0] = 0xFF;
+            mu_f4.lineup_sent[0] = 0xFF;
+        }
+    }
     unsigned size = 1;
     if (door->p_kind != Gm_PKind_Human) {
         door->p_kind = door->p_kind_prev = Gm_PKind_Human;
@@ -908,6 +921,7 @@ static void mu_f4_local(CSSData* css, int mine)
         const MuLobbySeat* me = &mu_f4.view.seats[mine];
         if (sent[0] == 0xFF && (me->flags & MU_LOBBY_S_PICKED) && me->pick_ch == req[1] && me->pick_color == req[2] &&
             me->pick_team == req[3]) {
+            OSReport("friends lobby: pick %u already in the room's view (seat %d), not sent again\n", (unsigned) req[1], mine);
             memcpy(sent, req, size);
             return;
         }
@@ -926,7 +940,10 @@ static void mu_f4_local(CSSData* css, int mine)
         local[0] = req[0] == MU_LOBBY_OP_HOVER ? MU_LOBBY_OP_LOCAL_HOVER :
                    req[0] == MU_LOBBY_OP_PICK ? MU_LOBBY_OP_LOCAL_PICK : MU_LOBBY_OP_LOCAL_UNPICK;
         if (mu_f4_send(local, size)) memcpy(sent, req, size);
-    } else if (mu_f4_send(req, size)) memcpy(sent, req, size);
+    } else if (mu_f4_send(req, size)) {
+        if (req[0] != MU_LOBBY_OP_HOVER) OSReport("friends lobby: sent op %u char %u for seat %d\n", (unsigned) req[0], (unsigned) req[1], mine);
+        memcpy(sent, req, size);
+    } else if (req[0] != MU_LOBBY_OP_HOVER) OSReport("friends lobby: op %u for seat %d not sent\n", (unsigned) req[0], mine);
 }
 
 static unsigned char mu_f4_kind(unsigned lobby_kind)
@@ -1875,7 +1892,8 @@ static void mu_f4_panel_text(const MuLobbyView* v, unsigned hint, int noted, int
     p->spin[1] = 1;
     if (v->mode & MU_LOBBY_M_SEARCHING) {
         strcpy(p->line[1], "Searching for opponents");
-        p->gray = "Press B to cancel";
+        /* A Ranked Doubles home that YouGame searched as Doubles (it takes no ranked 2v2 search yet). */
+        p->gray = mu_f4.ranked_closed ? "Ranked soon: Doubles for now" : "Press B to cancel";
     } else if ((v->flags & MU_LOBBY_F_STARTED) || hint == MU_LOBBY_HINT_STARTING || hint == MU_LOBBY_HINT_IN_MATCH) {
         strcpy(p->line[1], "Match found");
         p->spin[1] = 2;

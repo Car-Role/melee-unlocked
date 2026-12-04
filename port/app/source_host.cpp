@@ -444,6 +444,10 @@ bool g_retail_view = false;
 // same rule a skin from the Mods tab follows, so a skin behaves the same wherever it came from.
 // Every costume file of the loaded packs has a verdict here, served or not, for the log and the panel.
 std::vector<skins::Verdict> g_pack_skins;
+// A mod disc's costume that plays the disc's own costume online is drawn from its own file over those bones, as an
+// installed skin is (owner 11-28: "no more blocks ever"; Seimy 12-03: Animelee's skins showed standard online).
+// Keyed by the lower-case file name the game asks h_costume_visual for.
+std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>> g_pack_costume_visual;
 std::unordered_set<int32_t> g_pack_skin_served;
 // A pack costume with the standard skeleton (a look-only pack such as a one-click mod look) also takes
 // the player's own Mods-tab skin: that skin was checked against the standard costume, which this file
@@ -669,6 +673,7 @@ void apply_detected_mods() {
 void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& base_paths,
                                 const std::vector<FstFile>& base_fst) {
   g_pack_skins.clear();
+  g_pack_costume_visual.clear();
   g_pack_skin_served.clear();
   g_pack_online_entry.clear();
   g_pack_online_files.clear();
@@ -711,6 +716,13 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
     } else if (pack == clean) {
       verdict.identical = verdict.served = true;
       verdict.reason = "same as the original file";
+    } else if (textures && file.path.size() > 2 &&
+               (file.path.rfind("if", 0) == 0 || file.path.find("/if") != std::string::npos)) {
+      // The match's interface (damage, stocks, timer: ifall and the other if files) is drawn by the same game
+      // code on every machine and never moves a fighter: its own look stays on online, any layout
+      // (Seimy 12-03: Animelee's HUD was swapped and counted as an "off" skin).
+      verdict.served = true;
+      verdict.reason = "interface looks";
     } else {
       std::string detail;
       verdict.served = costume ? host::cosmetics::costume_skeleton_matches(clean, pack, &detail)
@@ -765,9 +777,24 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
       }
     }
     if (verdict.served && !g_pack_online_entry.count(verdict.entry)) g_pack_skin_served.insert(verdict.entry);
-    host::log("mods: cosmetic %s %s online (%s)", verdict.path.c_str(), verdict.served ? "stays on" : "swapped",
-              verdict.reason.c_str());
+    bool drawn = false;
+    if (costume && !verdict.served && !pack.empty() && !clean.empty()) {
+      std::string why;
+      if (host::cosmetics::costume_drawable_online(clean, pack, &why)) {
+        std::string key = file.path.substr(file.path.find_last_of("/\\") == std::string::npos ? 0 : file.path.find_last_of("/\\") + 1);
+        for (char& c : key) c = (char)std::tolower((unsigned char)c);
+        g_pack_costume_visual[key] = std::make_shared<const std::vector<uint8_t>>(pack);
+        drawn = true;
+        verdict.reason = "drawn over the standard bones";
+      } else {
+        host::log("mods: cosmetic %s cannot be drawn over the standard costume (%s)", verdict.path.c_str(), why.c_str());
+      }
+    }
+    host::log("mods: cosmetic %s %s online (%s)", verdict.path.c_str(),
+              verdict.served ? "stays on" : drawn ? "drawn over the disc's costume" : "swapped", verdict.reason.c_str());
     notes.push_back({verdict.path, verdict.layer, verdict.reason, verdict.served, verdict.identical});
+    notes.back().drawn = drawn;
+    notes.back().skin = costume || stage;
     g_pack_skins.push_back(std::move(verdict));
   }
 }
@@ -5323,10 +5350,41 @@ int32_t h_player_badge(int32_t slot) {
   return c == "HERO#984" || c == "HERO#461" ? 1 : 0;
 }
 
+int32_t h_player_tag(int32_t slot, char* out, int32_t cap) {
+  if (out && cap > 0) out[0] = 0;
+  std::string text;
+  int kind = gx::code_tag_for_slot(slot, &text);
+  // Tests only: MELEE_TEST_OWN_TAG=<slot>:<name|heart|arrow>[,<slot>:...] shows a code's tag offline.
+  if (const char* t = host::test_env::getenv("MELEE_TEST_OWN_TAG"); t && *t) {
+    kind = 0;
+    const std::string all = t;
+    for (size_t at = 0; at < all.size();) {
+      const size_t end = std::min(all.find(',', at), all.size());
+      const std::string one = all.substr(at, end - at);
+      at = end + 1;
+      if (one.size() < 3 || one[1] != ':' || one[0] - '0' != slot) continue;
+      text = one.substr(2);
+      kind = text == "heart" ? 2 : text == "arrow" ? 3 : 1;
+    }
+  }
+  if (kind == 1 && out && cap > 0) {
+    const size_t n = std::min(text.size(), (size_t)cap - 1);
+    std::memcpy(out, text.data(), n);
+    out[n] = 0;
+  }
+  return kind;
+}
+
 uint32_t h_costume_visual(const char* dat_name, uint32_t* size) {
   if (size) *size = 0;
   if (!dat_name || !size) return 0;
-  const auto bytes = host::cosmetics::costume_visual(std::string(dat_name, strnlen(dat_name, 64)));
+  auto bytes = host::cosmetics::costume_visual(std::string(dat_name, strnlen(dat_name, 64)));
+  // A mod disc's own costume, while the online view plays the disc's standard one (g_pack_costume_visual).
+  if (!bytes && mods::status().retail_view) {
+    std::string key(dat_name, strnlen(dat_name, 64));
+    for (char& c : key) c = (char)std::tolower((unsigned char)c);
+    if (const auto it = g_pack_costume_visual.find(key); it != g_pack_costume_visual.end()) bytes = it->second;
+  }
   if (!bytes || bytes->size() < 0x20 || bytes->size() > skin_visual::kArenaSize) return 0;
   const uint32_t at = (skin_visual::g_used + 31u) & ~31u;
   if (!skin_visual::map() || (uint64_t)at + bytes->size() > skin_visual::kArenaSize) {
@@ -6067,6 +6125,7 @@ MuHostApi make_host() {
   h.player_badge = h_player_badge;   // version 37: the developer's DEV tag
   h.player_voice = h_player_voice;   // version 38: the speaker over a talking player's tag
   h.control_flags64 = h_control_flags64;   // version 39: six-port Triples control options
+  h.player_tag = h_player_tag;   // version 40: the player tag code's name as the game's own name tag
   controls::set_engine_supported(true);   // the Source Port runs them (the Static Recomp never sets this)
   h.grid_color = h_grid_color;
   h.screen_shake_scale = h_screen_shake_scale;

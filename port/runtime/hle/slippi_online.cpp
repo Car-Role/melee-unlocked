@@ -1529,8 +1529,8 @@ void start_find_match(const uint8_t* payload, const std::string& friend_room = {
   }
   // Queue the room action only after search validation and cleanup. A rejected attempt must not
   // open a room behind its error screen, and a prior search must not retain this attempt's socket.
-  if (standalone_room_code && slippi::arena::note_direct_code(shiftjis_to_utf8(sj))) {
-    host::log("yougame: standalone Friends room owns this code entry; Direct search not started");
+  if (standalone_room_code && join_friends_typed(shiftjis_to_utf8(sj))) {
+    host::log("yougame: the typed code goes to the Friends room route; no Direct search, no Arena");
     update_discord_presence(true);
     return;
   }
@@ -3507,7 +3507,148 @@ void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile,
   }
 }
 
+// ---- The one route for a typed code or name under YouGame (owner 12-03: "search for code or username", then the
+// Lobby, no systems on top of each other). With Melee Unlocked's launcher sign-in (no app), every player's Friends
+// room is their own (friends_room_contract::home_room of their YouGame code). A typed code, name or room code joins
+// the room that person is in (the launcher's directory knows it) or else their own room, through the launcher's
+// Join (native_practice), never the Arena and never a Direct search. One look-up at a time: a newer entry wins.
+namespace {
+std::atomic<uint64_t> g_typed_attempt{0};
+struct TypedJoin {
+  std::string target;      // the typed friend's YouGame code, when the room is their own one
+  std::string room;
+  uint64_t since = 0;      // when this player was first seen in that room
+  uint64_t alone_since = 0;
+  uint64_t until = 0;      // the crossing check stops after this
+  bool at_home = false;    // the lower code's turn back in its own room
+  bool met = false;        // someone was with this player in that room
+} g_typed;
+std::mutex g_typed_mutex;
+uint64_t typed_now() {
+  return (uint64_t)std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+std::string upper_code(std::string s) { for (char& c : s) c = (char)std::toupper((unsigned char)c); return s; }
+}  // namespace
+
+bool join_friends_typed(const std::string& input) {
+  const std::string typed = lobby_code::typed_text(input);
+  if (typed.empty() || !yougame::session() || yougame::friends_flow()) return false;
+  const uint64_t attempt = ++g_typed_attempt;
+  host::log("friends: looking up \"%s\" (one route: the Friends room)", typed.c_str());
+  yougame::friends::events.notice("Looking for " + typed + "...", typed_now());
+  std::thread([typed, attempt] {
+    bool lobby = false;
+    std::string found = yougame::resolve_typed(typed, &lobby);
+    // A name that looks like a code was asked about first; nobody by that name: the text is the code.
+    if (found.empty() && lobby_code::is_connect_code(typed)) found = typed;
+    if (attempt != g_typed_attempt.load()) return;   // a newer entry replaced this one
+    const std::string mine = upper_code(yougame::identity().code);
+    std::string room, target;
+    if (lobby_code::is_connect_code(found)) {
+      target = upper_code(found);
+      if (target == mine) {
+        yougame::friends::events.notice("That is your own code. Your friend types it to join you.", typed_now());
+        return;
+      }
+      room = yougame::friends_room_contract::home_room(target);
+    } else if (yougame::friends_room_contract::valid_code(found)) {
+      room = found;   // a room the launcher knows: where that person is now
+    } else if (yougame::friends_room_contract::valid_code(typed)) {
+      room = typed;   // a copied room code
+    }
+    for (char& c : room) c = (char)std::tolower((unsigned char)c);
+    if (room.empty()) {
+      host::log("friends: \"%s\" matched no player or room", typed.c_str());
+      yougame::friends::events.notice("No player or room called " + typed, typed_now());
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lk(g_typed_mutex);
+      g_typed = TypedJoin{};
+      g_typed.target = target;
+      g_typed.room = room;
+      g_typed.until = typed_now() + 180000;
+    }
+    host::log("friends: \"%s\" is room %s%s%s", typed.c_str(), room.c_str(), target.empty() ? "" : " (the room of ",
+              target.empty() ? "" : (target + ")").c_str());
+    yougame::friends::events.notice(target.empty() ? std::string("Joining the room...") : "Joining " + target + "'s room...",
+                                    typed_now());
+    slippi::native_practice::submit_launcher_friends_join(room, 6);
+  }).detach();
+  return true;
+}
+
+// Each tick under the launcher: two friends who type each other's code at once each land alone in the other's
+// room. The higher code stays put; the lower one, alone 8 s in the friend's room, goes back to its own room (where
+// the friend now is) for 12 s, then tries the friend's room again, until someone is with it (3 minutes at most).
+// A friend who was only away is met either way: their own room is where they arrive.
+void typed_join_tick() {
+  TypedJoin t;
+  { std::lock_guard<std::mutex> lk(g_typed_mutex); t = g_typed; }
+  if (t.target.empty()) return;
+  const uint64_t now = typed_now();
+  const auto stop = [] { std::lock_guard<std::mutex> lk(g_typed_mutex); g_typed = TypedJoin{}; };
+  if (now > t.until) { stop(); return; }
+  const std::string mine = upper_code(yougame::identity().code);
+  const std::string home = mine.empty() ? std::string() : yougame::friends_room_contract::home_room(mine);
+  const auto& lobby = g_friends_lobby;
+  if (!lobby.armed || lobby.closed || !lobby.control) return;   // still on the way
+  const auto view = lobby.control->view();
+  std::string here = !view.room.empty() ? view.room : !lobby.room.empty() ? lobby.room : yougame::friends::lobby.room();
+  for (char& c : here) c = (char)std::tolower((unsigned char)c);
+  const std::string expected = t.at_home ? home : t.room;
+  if (here.empty() || here != expected) {
+    // Somewhere else on the player's own choice (they left, joined another): this entry is done.
+    if (!here.empty() && t.since) stop();
+    return;
+  }
+  int others = 0;
+  if (view.known)
+    for (int i = 0; i < view.state.size && i < yougame::lobby::kSeatsMax; ++i)
+      if (i != view.my_seat && view.state.seats[(size_t)i].kind == yougame::lobby::Kind::Human) ++others;
+  std::lock_guard<std::mutex> lk(g_typed_mutex);
+  if (g_typed.target != t.target) return;
+  if (!g_typed.since) g_typed.since = now;
+  if (view.started) {   // a match together: this entry is done
+    g_typed = TypedJoin{};
+    return;
+  }
+  if (others > 0) {
+    // Someone is here. Keep watching until a match starts: a friend who typed this player's code at the
+    // same moment may be on the way out to this player's own room (12-03 production run), leaving it empty.
+    if (g_typed.alone_since || !g_typed.met) host::log("friends: met %s in room %s", t.target.c_str(), here.c_str());
+    g_typed.met = true;
+    g_typed.alone_since = 0;
+    return;
+  }
+  if (!view.known) return;
+  if (!g_typed.alone_since) g_typed.alone_since = now;
+  if (mine.empty() || !(mine < t.target)) return;   // the higher code waits where it is
+  // One hop only (no bouncing between rooms): home, and stay. The line says what the friend types.
+  if (t.at_home) {
+    if (now - g_typed.alone_since > 20000) {
+      g_typed.alone_since = now;
+      yougame::friends::events.notice("Waiting for " + t.target + " in your room. They type your code " + mine, now);
+    }
+    return;
+  }
+  if (now - g_typed.alone_since < 8000) return;
+  g_typed.at_home = true;
+  g_typed.since = 0;
+  g_typed.alone_since = 0;
+  host::log("friends: alone in %s; back to this player's own room (the friend may have typed this code)", here.c_str());
+  yougame::friends::events.notice("Waiting for " + t.target + " in your room. They type your code " + mine, now);
+  slippi::native_practice::submit_launcher_friends_create(false);   // holds home_room(mine)
+}
+
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
+bool friends_lobby_between_matches() {
+  const auto& lobby = g_friends_lobby;
+  if (!lobby.armed || lobby.closed || !lobby.control || g_in_online_match || g_play_session_active) return false;
+  if (g_matchmaking && g_matchmaking->GetMatchmakeState() == Matchmaking::CONNECTION_SUCCESS) return false;
+  return !lobby.control->view().started;
+}
 FriendsRoomView friends_room_view() {
   FriendsRoomView out;
   // This view follows the native room owned by FriendsLobby::Control. The held flag belongs to the

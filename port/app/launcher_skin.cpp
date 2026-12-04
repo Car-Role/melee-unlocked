@@ -513,6 +513,9 @@ void play_page(HDC dc, const launcher::yglobby::Data& d, double bottom) {
     ++s.fit;
     if (i > s.skip) hline(dc, 245, y - 1, 718, P.soft_page);
     double ix = 261; for (int m : r.members) { if (ix > 340) break; avatar(dc, m, ix, y + 15.5, 22); ix += 24; }
+    if (r.members.empty())   // YouGame sent no member list: one person icon per player, the host's letter first
+      for (int k = 0; k < std::max(1, r.players) && ix <= 340; ++k, ix += 24)
+        avatar(dc, -1, ix, y + 15.5, 22, std::string(), k == 0 ? (r.host.empty() ? r.name : r.host) : std::wstring());
     mt(dc, r.name, 365, y + 10.8, 19, RGB(240, 240, 240), 380);
     // host \u00B7 build \u00B7 mode \u00B7 [rules] rules
     double sx = 365; const double sy = y + 29.6;

@@ -2162,6 +2162,7 @@ void tick() {
   if (!yougame::active() && yougame::launcher() && !slippi::playback::enabled()) {
     if (major == 1) ++g_friend_menu_ticks;
     else g_friend_menu_ticks = 0;
+    slippi::online::typed_join_tick();
     // Create/Join from the launcher uses the native Friends room path. Keep the request queued while
     // a match, search, or another scene owns the game; the menu is the only safe handoff point.
     LauncherFriendsAction friends_action;
@@ -2176,7 +2177,10 @@ void tick() {
         if (g_launcher_friends_action.queued == friends_action.queued) g_launcher_friends_action = {};
         host::log("launcher Friends room: request expired while the game was busy");
       } else if (major == kOnlineMajor && g_lifecycle.phase() == Phase::Idle &&
-                 slippi::online::session_mode() < 0 && !slippi::online::arena_match_status().active) {
+                 ((slippi::online::session_mode() < 0 && !slippi::online::arena_match_status().active) ||
+                  slippi::online::friends_lobby_between_matches())) {
+        // A Friends room's select holds its room's search: a typed code from it (or the launcher's Join) leaves
+        // that room on the way to the next one, never during its match or its setup.
         host::log("launcher Friends room: leaving the idle online select before entering the room");
         request_major(1);
         return;
