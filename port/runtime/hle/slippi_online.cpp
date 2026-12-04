@@ -10,6 +10,7 @@
 #include "phillip_ai.h"
 #include "test_env.h"
 #include "menu_label_art.h"
+#include "yg_page.h"
 #include "slippi_online.h"
 #include "slippi_stage_pool.h"
 #include "gecko_session.h"
@@ -4808,6 +4809,40 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
       //   0xFF, 16 bytes name, 16 bytes status (Online, In a match, In a lobby, Searching).
       // 0x69 row: that lobby's short code (lobby_code.h), 3 letters, empty when unknown; row 0xFF this player's own
       //   lobby's (the room's host's in a room, else this player's own code's).
+      // The lobby beta's YouGame page (owner's pick NF4, 12-04; yg_page.h, sourceport/game/shim/mu_yg_panel.inc).
+      // 0x70: once a frame while it shows. Reply: 1 on, the images' serial (u32), the focus (s8), the tab's rooms; empty: off.
+      // 0x71 which: image `which` (0 panel, 1 players online, 2 party chip): width, height (u16 each), then GX RGBA8.
+      // 0x72 tab: 0 All, 1 Friends' rooms, 0xFF the other one. 0x73 op: the cursor in the rooms (0 back to the rows,
+      // 1 up, 2 down, 3 into the list); reply the focus (s8). 0x74: A on the focused room (reply 1 joining). 0x75: closed.
+      if (payload_len >= 1 && payload[0] >= 0x70 && payload[0] <= 0x75) {
+        q.clear();
+        if (!yg_page::on()) return true;
+        switch (payload[0]) {
+          case 0x70: {
+            const uint32_t s = yg_page::poll();
+            q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),
+                 (uint8_t)std::min(255, yg_page::rooms_shown())};
+            break;
+          }
+          case 0x71: {
+            const yg_panel::Image& im = yg_page::image(payload_len >= 2 ? payload[1] : 0);
+            if (im.gx.empty()) break;
+            q = {(uint8_t)(im.w >> 8), (uint8_t)im.w, (uint8_t)(im.h >> 8), (uint8_t)im.h};
+            q.insert(q.end(), im.gx.begin(), im.gx.end());
+            break;
+          }
+          case 0x72: yg_page::tab(payload_len >= 2 && payload[1] != 0xFF ? payload[1] : -1); break;
+          case 0x73: {
+            const int op = payload_len >= 2 ? payload[1] : 0;
+            const int f = op == 0 ? yg_page::focus_set(-1) : op == 1 ? yg_page::focus_step(-1) : op == 2 ? yg_page::focus_step(1) : yg_page::focus_set(0);
+            q.assign(1, (uint8_t)(int8_t)f);
+            break;
+          }
+          case 0x74: q.assign(1, yg_page::join_focus() ? 1 : 0); break;
+          case 0x75: yg_page::closed(); break;
+        }
+        return true;
+      }
       if (payload_len >= 1 && payload[0] >= 0x60 && payload[0] <= 0x6E) {
         struct Row { std::string code, name, line, mode, rules; uint8_t have = 0, size = 0, kind = 1;
                      std::vector<std::pair<uint8_t, std::string>> seats; };

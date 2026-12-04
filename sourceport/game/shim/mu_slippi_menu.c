@@ -143,6 +143,10 @@ static const char* lobby_row_words(int option);
 static HSD_Text* lobby_desc_text;
 static void lobby_desc_free(void);
 static void lobby_desc_frame(MainMenuData* data, int row);
+/* The lobby beta's YouGame page (mu_yg_panel.inc, included at the end of this file). */
+static void yg_beta_frame(MainMenuData* data, int idle);
+static int yg_beta_think(u32 buttons);
+static const char* yg_beta_line(int row);
 static int lobby_view_op(unsigned char op, MuLobbyView* out);
 static void lobby_drop_for_other_mode(int act);
 static int agent_copy, local_peer, agent_lock_logged; /* FA bits 3/4; menu-entry log latch */
@@ -1241,6 +1245,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
     }
     buttons = mn_80229624(4);
     if (lobby_test_press()) buttons = MenuInput_XButton;   /* X on Friends opens the Lobbies page */
+    if (yg_beta_think(buttons)) return;
     if (lobby_think(gp, buttons)) return;
     if (yg_wait_slot >= 0) {
         /* A YouGame row was picked before YouGame was connected: look again about once a second and
@@ -2911,3 +2916,4 @@ void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj_ptr)
 }
 #include "mu_online_pages.inc"
 #include "mu_lobby_page.inc"
+#include "mu_yg_panel.inc"

@@ -3886,6 +3886,18 @@ bool restart_older(const std::string& mode, std::string* error) {
   }
 }
 
+std::string lobby_view_json() {
+  if (!(g_launcher || g_match_bridge) || g_bridge_url.empty() || g_bridge_token.empty()) return {};
+  try {
+    const json answer = bridge(json{{"type", "muLobbyView"}}, 4000);
+    const json r = answer.is_object() && answer.count("result") ? answer["result"] : json();
+    return r.is_object() ? r.dump() : std::string();
+  } catch (const std::exception& e) {
+    static int told = 0;
+    if (told++ < 3) host::log("yougame: the launcher's lobby view: no answer (%s)", channel::log_text(e.what()).c_str());
+    return {};
+  }
+}
 bool open_launcher_connect() {
   // Straight to the launcher's bridge (never the app's channel): Connect is the launcher's own sign-in. The bridge
   // answers it with only the launch token, signed in or not.

@@ -1,0 +1,178 @@
+/* The lobby beta's YouGame page (owner's pick NF4, 12-04), included at the end of mu_slippi_menu.c after the Lobbies
+ * page (it shares that file's state and mu_lobby_page.inc's picture-point helpers r1_x / r1_y).
+ *
+ * On YouGame's page of the online menu, with the launcher's "Beta: new lobby system" on (host: MELEE_LOBBY_BETA), the
+ * glass preview card goes and three pictures made by the host (port/runtime/hle/yg_panel.cpp, CMD_YOUGAME_MENU
+ * 0x70..0x75) take the places NF4 gives them on a 1440 x 1080 screen: the panel on the right (friends, rooms on two
+ * tabs, chat with a join card), the players-online line at the top left, the party chip at the top right. Only the
+ * pictures and the help line change: the five rows stay the menu's own.
+ *
+ * Buttons: X steps into the room list (Up / Down pick, A joins, B or X back); L / R switch All | Friends' rooms on
+ * every row but Unranked (its L / R move its YouGame | Both | Slippi slider). Y opens the chat as everywhere. */
+
+enum { YG_IMAGES = 3 };
+static unsigned char yg_buf_panel[492 * 700 * 4] __attribute__((aligned(32)));
+static unsigned char yg_buf_top[448 * 40 * 4] __attribute__((aligned(32)));
+static unsigned char yg_buf_party[372 * 56 * 4] __attribute__((aligned(32)));
+static unsigned char yg_reply[4 + 492 * 700 * 4] __attribute__((aligned(32)));
+static struct {
+    unsigned char* buf; unsigned int cap;
+    int w, h, ok;
+    float x, y, qw, qh;   /* where on the 1440 x 1080 screen (NF4, measured) */
+} yg_img[YG_IMAGES] = {
+    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 891.0f, 232.0f, 492.0f, 636.0f },
+    { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 49.0f, 30.0f, 448.0f, 40.0f },
+    { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 1010.0f, 24.0f, 372.0f, 56.0f },
+};
+static u32 yg_serial;
+static int yg_active;        /* shown this frame */
+static int yg_focus = -1;    /* the room under the cursor, -1 on the rows */
+static int yg_rooms;         /* rooms in the tab */
+static int yg_folded;
+static HSD_Text* yg_text;
+
+static int yg_ask(u8 op, int arg, void* out, unsigned int cap)
+{
+    u8 ask[2] = { op, (u8) arg };
+    unsigned int got = 0;
+    /* Straight to the host with the page's own large buffer (mu_slippi_cmd copies through a small one, and the host
+     * wants a buffer of its minimum size every time), then the asked part of it. */
+    if (mu_online_abi_command(CMD_YOUGAME_MENU, ask, arg < 0 ? 1 : 2, yg_reply, sizeof yg_reply, &got) != 0) return -1;
+    if (out != NULL && out != (void*) yg_reply) memcpy(out, yg_reply, got < cap ? got : cap);
+    return (int) got;
+}
+
+static void yg_draw(void* object)
+{
+    HSD_GObj* gobj = object;
+    HSD_Text* text = gobj != NULL ? gobj->user_data : NULL;
+    const GXColor white = { 255, 255, 255, 255 };
+    int i;
+    if (text == NULL || !yg_active) return;
+    for (i = 0; i < YG_IMAGES; ++i) {
+        GXTexObj tex;
+        float x, y, w, h;
+        if (!yg_img[i].ok) continue;
+        x = r1_x(yg_img[i].x); y = r1_y(yg_img[i].y);
+        w = yg_img[i].qw / r1_k[0]; h = yg_img[i].qh / r1_k[14];
+        GXInitTexObj(&tex, (void*) yg_img[i].buf, (u16) yg_img[i].w, (u16) yg_img[i].h, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
+        GXInitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
+        GXLoadTexObj(&tex, GX_TEXMAP0);
+        GXSetTevColor(GX_TEVREG0, white);
+        GXSetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_TEXC, GX_CC_C0, GX_CC_ZERO);
+        GXSetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_TEXA, GX_CA_A0, GX_CA_ZERO);
+        GXSetTevColorOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
+        GXSetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_FALSE, GX_TEVPREV);
+        GXBegin(GX_QUADS, GX_VTXFMT0, 4);
+        GXPosition3f32(x, -y, text->pos_z); GXTexCoord2f32(0, 0);
+        GXPosition3f32(x + w, -y, text->pos_z); GXTexCoord2f32(1, 0);
+        GXPosition3f32(x + w, -(y + h), text->pos_z); GXTexCoord2f32(1, 1);
+        GXPosition3f32(x, -(y + h), text->pos_z); GXTexCoord2f32(0, 1);
+        GXEnd();
+    }
+}
+
+static void yg_hide(void)
+{
+    if (yg_text != NULL) HSD_SisLib_803A5CC4(yg_text);
+    yg_text = NULL;
+    if (yg_folded) { lobby_panel_unfold(); yg_folded = 0; }
+    if (yg_active) yg_ask(0x75, -1, NULL, 0);
+    yg_active = 0;
+    yg_focus = -1;
+}
+
+/* Every frame of the online menu's drawing (mu_online_pages.inc): shown on YouGame's page only, while idle. */
+static void yg_beta_frame(MainMenuData* data, int idle)
+{
+    unsigned char poll[8];
+    int i, got;
+    const int want = idle && !lobby_page && !slippi_submenu && split_layout() && mn_804A04F0.cur_menu == MENU_KIND_8 &&
+                     data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM;
+    if (!want) { if (yg_active || yg_text != NULL) yg_hide(); return; }
+    got = yg_ask(0x70, -1, poll, sizeof poll);
+    if (got < 7 || poll[0] != 1) { if (yg_active || yg_text != NULL) yg_hide(); return; }   /* the beta is off */
+    {
+        const u32 serial = ((u32) poll[1] << 24) | ((u32) poll[2] << 16) | ((u32) poll[3] << 8) | poll[4];
+        yg_focus = (signed char) poll[5];
+        yg_rooms = poll[6];
+        if (serial != 0 && serial != yg_serial) {
+            for (i = 0; i < YG_IMAGES; ++i) {
+                const int n = yg_ask(0x71, i, yg_reply, sizeof yg_reply);
+                const int w = n >= 4 ? (yg_reply[0] << 8) | yg_reply[1] : 0, h = n >= 4 ? (yg_reply[2] << 8) | yg_reply[3] : 0;
+                yg_img[i].ok = 0;
+                if (n < 4 + w * h * 4) OSReport("online menu: YouGame page (beta): picture %d came with %d bytes (%d x %d)\n", i, n, w, h);
+                if (n < 4 || w <= 0 || h <= 0 || (unsigned int) (w * h * 4) > yg_img[i].cap || n != 4 + w * h * 4) continue;
+                memcpy(yg_img[i].buf, yg_reply + 4, (size_t) (w * h * 4));
+                yg_img[i].w = w; yg_img[i].h = h; yg_img[i].ok = 1;
+            }
+            yg_serial = serial;
+            OSReport("online menu: YouGame page (beta): pictures %u (panel %d, players line %d, party %d)\n",
+                     (unsigned) serial, yg_img[0].ok, yg_img[1].ok, yg_img[2].ok);
+        }
+    }
+    if (!yg_img[0].ok) return;
+    yg_active = 1;
+    /* NF4 has no glass card: the card and its "NEXT SCREEN" frame are put away while the panel shows */
+    if (!yg_folded) {
+        extern HSD_GObj* mu_menu_panel;
+        HSD_JObj* frame = NULL;
+        if (data->tree[14] != NULL) lobby_panel_fold(data->tree[14]);
+        if (mu_menu_panel != NULL && mu_menu_panel->hsd_obj != NULL) lb_80011E24((HSD_JObj*) mu_menu_panel->hsd_obj, &frame, 59, -1);
+        if (frame != NULL) lobby_panel_fold(frame);
+        yg_folded = 1;
+    }
+    if (yg_text == NULL) {
+        static const GXColor clear = { 0, 0, 0, 0 };
+        yg_text = r1_new_text(0);
+        if (yg_text == NULL) return;
+        yg_text->render_callback = yg_draw;
+        r1_put(yg_text, 0.0f, 0.0f, 0.1f, ".", &clear);   /* the text draws (and calls back) only with a line in it */
+    }
+}
+
+/* The help line under the rows while the panel shows (NF4: "L / R: All | Friends' rooms.  A: join.  Y: chat"). */
+static const char* yg_beta_line(int row)
+{
+    if (!yg_active || slippi_submenu) return NULL;
+    if (yg_focus >= 0) return "L or R: All or Friends' rooms.  A: join.  B: back";
+    if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED) return yg_rooms > 0 ? "X: pick a room.  Y: chat" : "Y: chat";
+    return yg_rooms > 0 ? "L or R: All or Friends' rooms.  X: pick a room.  Y: chat" : "L or R: All or Friends' rooms.  Y: chat";
+}
+
+/* The menu's buttons first: 1 when the panel took them. */
+static int yg_beta_think(u32 buttons)
+{
+    unsigned char back[2];
+    if (!yg_active) return 0;
+    if (yg_focus >= 0) {
+        if (buttons & (MenuInput_Up | MenuInput_Down)) {
+            if (yg_ask(0x73, (buttons & MenuInput_Up) ? 1 : 2, back, sizeof back) >= 1) yg_focus = (signed char) back[0];
+            sfxMove();
+        } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
+            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); pages_notice_show("Joining the room..."); }
+            else sfxBack();
+            mn_804D6BC8.cooldown = 20;
+        } else if (buttons & (MenuInput_Back | MenuInput_XButton)) {
+            yg_ask(0x73, 0, back, sizeof back);
+            yg_focus = -1;
+            sfxBack();
+        } else if (buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) {
+            yg_ask(0x72, 0xFF, NULL, 0);
+            yg_focus = -1;
+            sfxMove();
+        }
+        return 1;   /* the rows stay where they are while a room is picked */
+    }
+    if ((buttons & MenuInput_XButton) && yg_rooms > 0) {
+        if (yg_ask(0x73, 3, back, sizeof back) >= 1) yg_focus = (signed char) back[0];
+        sfxForward();
+        return 1;
+    }
+    if ((buttons & (MenuInput_LTrigger | MenuInput_RTrigger)) && mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED) {
+        yg_ask(0x72, 0xFF, NULL, 0);
+        sfxMove();
+        return 1;
+    }
+    return 0;
+}
