@@ -1930,9 +1930,21 @@ std::string lobby_view_json() {
                      {"rules", narrow(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
                      {"members", r.members}, {"friend", by_friend}});
   }
+  // NC3: every player online, friends first, with where they are and their rank (the rail's list, at most 200)
+  nlohmann::json players = nlohmann::json::array();
+  static const char* const kTiers[6] = {"Bronze", "Silver", "Gold", "Platinum", "Diamond", "Challenger"};
+  for (int pass = 0; pass < 2; ++pass)
+    for (const auto& p : d.players) {
+      if (p.you || p.friend_ != (pass == 0) || players.size() >= 200) continue;
+      std::wstring where = p.in_match ? L"In a match" : !p.searching.empty() ? L"Searching " + p.searching : L"Online";
+      if (!p.party.empty()) for (const auto& r : d.rooms) if (r.code == p.party || r.host == p.name) { where = r.name; break; }
+      const int tier = launcher::yglobby::tier_of_rating(p.rating);
+      players.push_back({{"name", narrow(p.name)}, {"main", p.main}, {"where", narrow(where)}, {"in_match", p.in_match},
+                         {"rank", tier >= 0 ? kTiers[tier] : "Unranked"}, {"friend", p.friend_}, {"code", narrow(p.code)}, {"room", narrow(p.party)}});
+    }
   const auto lobby = launcher::yglobby::game_lobby();
   if (lobby.active) for (const auto& m : lobby.members) party.push_back({{"name", m.name}, {"ready", m.ready}});
-  return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party},
+  return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party}, {"players", players},
                         {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
 }
 // The game's YouGame row was pressed while the launcher is not signed in to YouGame (muOpenConnect, posted from the

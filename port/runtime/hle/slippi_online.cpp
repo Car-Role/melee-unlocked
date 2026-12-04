@@ -4837,7 +4837,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           case 0x73: {
             const int op = payload_len >= 2 ? payload[1] : 0;
             // 0 back to the rows, 1 up, 2 down, 3 into the panel (X), 4 left, 5 right (the carousel). Reply: focus, area.
-            if (op == 0) yg_page::focus_set(-1);
+            if (op == 0) { if (!yg_page::players_close()) yg_page::focus_set(-1); }   // B: the list closes first
             else if (op == 1) yg_page::panel_up();
             else if (op == 2) yg_page::panel_down();
             else if (op == 3) yg_page::panel_enter();
@@ -4845,7 +4845,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             q = {(uint8_t)(int8_t)yg_page::focus(), (uint8_t)yg_page::area()};
             break;
           }
-          case 0x74: q.assign(1, (yg_page::area() == 1 ? yg_page::join_friend() : yg_page::join_focus()) ? 1 : 0); break;
+          case 0x74: {   // A: the line opens the players list, the list joins, a friend joins, a room joins
+            const int a = yg_page::area();
+            const bool ok = a == 4 ? yg_page::players_open() : a == 3 ? yg_page::join_player() : a == 1 ? yg_page::join_friend() : yg_page::join_focus();
+            q.assign(1, ok ? 1 : 0);
+            break;
+          }
           case 0x75: yg_page::closed(); break;
         }
         return true;

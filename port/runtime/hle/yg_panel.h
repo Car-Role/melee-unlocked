@@ -15,6 +15,7 @@ struct Friend { std::string name, where, code, room; int main = -1; bool in_matc
 struct Room { std::string name, code, host, line, card_line; int players = 0, size = 2; std::vector<int> members; bool by_friend = false, in_game = false; };
 struct ChatLine { std::string tag, name, text; int channel = 0; };   // channel: 0 All, 1 Team, 2 Party, 3 a name
 struct Member { std::string name; int main = -1; };
+struct Player { std::string name, where, rank, code, room; int main = -1; bool in_match = false, is_friend = false; };   // NC3's rows
 struct Model {
   bool known = false;
   int online = 0;
@@ -26,7 +27,10 @@ struct Model {
   int tab = 0;                      // 0 All, 1 Friends' rooms
   int focus = -1;                   // the room under the cursor in the tab's list, -1 on the menu's rows
   bool show_cards = true, show_chat = true;   // Settings > Online > Online HUD
-  int area = 0;                     // where the cursor is: 0 the menu's rows, 1 the friends, 2 the rooms
+  std::vector<Player> players;      // every player online, friends first (NC3)
+  int pick = 0;                     // the player under the cursor in that list
+  int area = 0;                     // where the cursor is: 0 the menu's rows, 1 the friends, 2 the rooms, 3 the players list,
+                                    // 4 the players-online line (A opens the list)
   float spin = 0;                   // the carousel: the friend in front (any real number; it wraps around the friends)
 };
 // A GX RGBA8 image (4x4 texel tiles, 64 bytes: 16 AR pairs then 16 GB pairs).
@@ -39,6 +43,8 @@ Image top_line(const Model& model);    // "128 playing . 3 friends online": 448 
 Image party_chip(const Model& model);  // "Party" with the members and the open places: 372 x 56 at (1012, 26)
 // The friends carousel (owner's pick C2, the Ring, endless): with more than three friends the panel's friends row is
 // this picture, 492 x 116 over the panel's texels 39..155, made again each frame while it turns. Empty with three or fewer.
+// NC3: every player online, friends first (424 x 464, at (104, 234) of a 1440 x 1080 capture), while area is 3.
+Image players_list(const Model& model);
 bool carousel_on(const Model& model);
 Image carousel(const Model& model);
 // The friend in front of the carousel (wrapped), or -1.

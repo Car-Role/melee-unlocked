@@ -28,6 +28,7 @@ float g_spin_v = 0;                 // the carousel's speed (the spring)
 float g_spin_target = 0;
 uint32_t g_car_serial = 0;
 yg_panel::Image g_car;
+yg_panel::Image g_list;              // NC3's list, while open
 std::atomic<int64_t> g_asked_ms{0};
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -92,6 +93,7 @@ uint32_t poll() {
     g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) ? yg_panel::Image{} : yg_panel::party_chip(g_model);
     g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
     if (++g_car_serial == 0) g_car_serial = 1;
+    g_list = yg_panel::players_list(g_model);   // NC3, while open
     if (++g_serial == 0) g_serial = 1;
   }
   // The carousel's spring (critically damped, a 60 Hz step): a turn glides and settles on a friend.
@@ -110,13 +112,15 @@ int area() { std::lock_guard<std::mutex> lock(g_mx); return g_model.area; }
 int panel_enter() {
   std::lock_guard<std::mutex> lock(g_mx);
   const int rooms = (int)yg_panel::tab_rooms(g_model).size();
-  g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 0;
+  g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 4;   // nothing else: the players-online line
   g_model.focus = g_model.area == 2 ? 0 : -1;
   g_dirty = true;
   return g_model.area;
 }
 int panel_up() {
   std::lock_guard<std::mutex> lock(g_mx);
+  if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_dirty = true; return g_model.area; }
+  if (g_model.area == 1) { g_model.area = 4; g_dirty = true; return g_model.area; }   // the players-online line
   if (g_model.area == 2 && g_model.focus > 0) --g_model.focus;
   else if (g_model.area == 2 && !g_model.friends.empty()) { g_model.area = 1; g_model.focus = -1; }
   g_dirty = true;
@@ -125,6 +129,8 @@ int panel_up() {
 int panel_down() {
   std::lock_guard<std::mutex> lock(g_mx);
   const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+  if (g_model.area == 3) { if (g_model.pick + 1 < (int)g_model.players.size()) ++g_model.pick; g_dirty = true; return g_model.area; }
+  if (g_model.area == 4) { g_model.area = g_model.friends.empty() ? (rooms > 0 ? 2 : 4) : 1; if (g_model.area == 2) g_model.focus = 0; g_dirty = true; return g_model.area; }
   if (g_model.area == 1 && rooms > 0) { g_model.area = 2; g_model.focus = 0; }
   else if (g_model.area == 2 && g_model.focus + 1 < rooms) ++g_model.focus;
   g_dirty = true;
@@ -136,6 +142,21 @@ void panel_turn(int step) {
   if (yg_panel::carousel_on(g_model)) g_spin_target += (float)step;   // endless: the spin wraps, never stops at an end
   else g_model.spin = g_spin_target = (float)std::max(0, std::min((int)g_model.friends.size() - 1, (int)std::lround(g_model.spin) + step));   // the faces: one of three
   g_dirty = true;
+}
+// A on the players-online line opens the list; A in the list joins that player's game (their room, else theirs by code).
+bool players_open() { std::lock_guard<std::mutex> lock(g_mx); if (g_model.area != 4) return false; g_model.area = 3; g_model.pick = 0; g_dirty = true; return true; }
+bool players_close() { std::lock_guard<std::mutex> lock(g_mx); if (g_model.area != 3) return false; g_model.area = 4; g_dirty = true; return true; }
+bool join_player() {
+  std::string target, name;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    if (g_model.area != 3 || g_model.pick < 0 || g_model.pick >= (int)g_model.players.size()) return false;
+    const yg_panel::Player& p = g_model.players[g_model.pick];
+    target = !p.room.empty() ? p.room : !p.code.empty() ? p.code : p.name; name = p.name;
+  }
+  if (target.empty()) return false;
+  host::log("yougame page (beta): joining %s from the players online: %s", name.c_str(), target.c_str());
+  return slippi::online::join_friends_typed(target);
 }
 bool join_friend() {
   std::string room, code, name, where;
@@ -155,7 +176,7 @@ bool join_friend() {
   host::log("yougame page (beta): joining %s (%s): %s", name.c_str(), where.c_str(), target.c_str());
   return slippi::online::join_friends_typed(target);
 }
-const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
+const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 4 ? g_list : which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
 void tab(int to) {
   std::lock_guard<std::mutex> lock(g_mx);
   const int t = to < 0 ? 1 - g_model.tab : (to ? 1 : 0);

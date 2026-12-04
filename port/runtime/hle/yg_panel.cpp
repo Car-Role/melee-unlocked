@@ -498,13 +498,47 @@ Image carousel(const Model& m) {
   return to_gx(c);
 }
 
+Image players_list(const Model& m) {
+  if (!menu_label_art::font_ready() || m.area != 3) return {};
+  Canvas c(424, 464);
+  fill_box(c, 0, 0, 424, 464, 10, kTop, kBottom);
+  line_box(c, 0, 0, 424, 464, 10, 2.5f, kEdge);
+  const float L = 14, R = 410;
+  text(c, "Players online . " + std::to_string(m.online), L, 12, 22, kGold);
+  const int rows = 7, n = (int)m.players.size();
+  const float row_h = 52, top = 46;
+  const int first = std::max(0, std::min(m.pick - rows / 2, n - rows));
+  if (n == 0) text(c, m.known ? "Nobody else is online right now." : "Connecting to YouGame...", L, top + 16, 17, kDim);
+  for (int k = 0; k < rows && first + k < n; ++k) {
+    const Player& p = m.players[first + k];
+    const float y = top + k * row_h;
+    if (first + k == m.pick) fill_box(c, 6, y + 2, 412, row_h - 4, 6, rgb(0x5A4CB0));
+    face(c, p.main, L, y + 8, 40, p.name);
+    text(c, p.name, L + 50, y + 6, 18, kWhite, R - 90 - (L + 50));
+    const bool menus = p.where == "Online" || p.where == "Menus";
+    const RGBA wc = p.in_match ? kAmber : menus ? kMenus : kGreen;
+    float x = L + 50;
+    x += text(c, p.where, x, y + 28, 14, wc, 200);
+    text(c, " . " + p.rank, x, y + 28, 14, wc, R - 10 - x);
+    if (p.is_friend) text(c, "Friend", R - 6, y + 10, 13, kSoft, 0, true);
+  }
+  if (n > rows) {   // a thin bar: where the list is
+    const float h = 7 * row_h * rows / (float)n, ty = top + (7 * row_h - h) * first / (float)std::max(1, n - rows);
+    fill_box(c, 416, top, 3, 7 * row_h, 1.5f, rgb(0x2A2150));
+    fill_box(c, 416, ty, 3, h, 1.5f, kPill);
+  }
+  text(c, "A: join their game.   B: close", L, 438, 14.5f, kSoft);
+  return to_gx(c);
+}
+
 Image top_line(const Model& m) {
   if (!menu_label_art::font_ready() || !m.known) return {};
   Canvas c(448, 40);
   disc(c, 10, 20, 11, kGreen);
   int friends = (int)m.friends.size();
   float x = 24;
-  x += text(c, std::to_string(m.online) + " playing", x, 9, 22, kWhite);
+  if (m.area == 4) line_box(c, 1, 1, 446, 38, 8, 2.5f, kGold);   // the cursor: A opens the list (NC3)
+  x += text(c, std::to_string(m.online) + " playing", x, 9, 22, m.area == 4 ? kGold : kWhite);
   if (friends > 0) { x += text(c, " . ", x, 9, 22, kSoft); text(c, std::to_string(friends) + (friends == 1 ? " friend online" : " friends online"), x, 9, 22, kWhite, 448 - x); }
   return to_gx(c);
 }
@@ -561,6 +595,13 @@ void read_view(const std::string& text_json, Model* m) {
     for (const auto& f : m->friends) if (f.name == mem.name) mem.main = f.main;
     m->party.push_back(mem);
   }
+  m->players.clear();
+  for (const auto& p : j.value("players", nlohmann::json::array()))
+    if (p.is_object())
+      m->players.push_back({p.value("name", std::string()), p.value("where", std::string()), p.value("rank", std::string()),
+                            p.value("code", std::string()), p.value("room", std::string()), p.value("main", -1), p.value("in_match", false),
+                            p.value("friend", false)});
+  if (m->pick >= (int)m->players.size()) m->pick = std::max(0, (int)m->players.size() - 1);
   m->party_size = j.value("party_size", 0);
   // Chat lines in the view (a hidden run's sample; the launcher's public chat once YouGame has one). The game's own
   // chat lines replace them as soon as there are any (yg_page.cpp).
