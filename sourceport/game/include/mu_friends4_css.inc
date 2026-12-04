@@ -1678,12 +1678,22 @@ static void mu_f4_line(int line, const char* s)
     size_t i;
     if (mu_f4.text == NULL) return;
     if (mu_lobby_curtain()) s = "";
+    {   /* A YouGame code's '#' (the top line's room code): the font's own full-width sign, as Slippi's select draws it. */
+        size_t o = 0;
+        for (i = 0; o + 3 < sizeof out && s[i]; ++i) {
+            if (s[i] == '#') { out[o++] = (char) 0x81; out[o++] = (char) 0x94; continue; }
+            out[o++] = s[i];
+        }
+        out[o] = 0;
+        if (strchr(s, '#')) goto filtered;
+    }
     for (i = 0; i + 1 < sizeof out && s[i]; ++i) {
         const char c = s[i];
         out[i] = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || (((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO) &&
                  (c == '\'' || c == '(' || c == ')' || c == '/')) ? c : ' ';
     }
     out[i] = 0;
+filtered:
     if (out[0] == 0) {
         out[0] = ' ';
         out[1] = 0;
@@ -1737,6 +1747,10 @@ static void mu_f4_panel_make(void)
     memset(mu_f4.panel_drawn, 0, sizeof mu_f4.panel_drawn);
 }
 
+#ifndef MU_F4_TITLE_X
+#define MU_F4_TITLE_X 37.5f    /* the banner's centre in this text's units (0.1 world) */
+#define MU_F4_TITLE_Y -249.0f
+#endif
 static void mu_f4_text_make(void)
 {
     HSD_Text* text = HSD_SisLib_803A6754(0, 0);
@@ -1749,10 +1763,11 @@ static void mu_f4_text_make(void)
      * the rules in the clear strip above the title banner (on the top row they covered the fighters),
      * a label in each door's lower band, under the name plate and above the hint.
      * Higher (y 177) it sits on the fighter's name; below the KO counter (y 232) it is off the screen. */
-    mu_f4.line[0] = HSD_SisLib_803A6B98(text, 0.0f, 218.0f, " ");
-    HSD_SisLib_803A7548(text, mu_f4.line[0], 0.45f, 0.45f);
-    mu_f4.line[1] = HSD_SisLib_803A6B98(text, 156.0f, -280.0f, " ");
-    HSD_SisLib_803A7548(text, mu_f4.line[1], 0.32f, 0.32f);
+    /* Owner 12-04: the help line on the grey strip under the doors, centred, a little bigger. */
+    mu_f4.line[0] = HSD_SisLib_803A6B98(text, 0.0f, 240.0f, " ");
+    HSD_SisLib_803A7548(text, mu_f4.line[0], 0.52f, 0.52f);
+    mu_f4.line[1] = HSD_SisLib_803A6B98(text, MU_F4_TITLE_X, MU_F4_TITLE_Y, " ");   /* owner 12-04: the room's line in the title banner */
+    HSD_SisLib_803A7548(text, mu_f4.line[1], 0.7f, 0.7f);
     for (i = 0; i < mu_f4_doors_built(); ++i) {
         /* Six cards: under each card's middle, on Melee's spacing for the six (mncharsel.c MU_CSS6_LEFT and
          * MU_CSS6_SPACING, 10.25 world units, 106.5 here), in the cards' own 0.66 width. */
@@ -2178,10 +2193,35 @@ static void mu_f4_texts(int mine)
     if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);
     if (doubles) {
         mu_f4_line(1, "");   /* Doubles' rules are fixed, so nothing to say here */
-    } else if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) {
-        mu_f4_line(1, "Coin and Bonus play as Stock");
     } else {
-        mu_f4_line(1, "");   /* the select itself shows the rules */
+        /* Owner 12-03 (picks D2+D3, F): the room's code on top, the code friends type (the host's name);
+         * more than one thing to say takes turns, 3 s each. */
+        const char* top[2];
+        int n = 0;
+        static char code_line[48];
+        code_line[0] = 0;
+        if (v && (v->flags & MU_LOBBY_F_KNOWN) && v->host_seat < v->seat_count &&
+            v->seats[v->host_seat].kind == MU_LOBBY_KIND_HUMAN && v->seats[v->host_seat].name[0]) {
+            snprintf(code_line, sizeof code_line, "Room code  %.*s", (int) MU_LOBBY_NAME, v->seats[v->host_seat].name);
+            top[n++] = code_line;
+        }
+        if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) top[n++] = "Coin and Bonus play as Stock";
+        {   /* Tests only: MELEE_TEST_F4_TITLE=<text> shows that line on top (layout captures without a room server). */
+            extern const char* mu_test_getenv(const char* name);
+            const char* t = mu_test_getenv("MELEE_TEST_F4_TITLE");
+            if (t != NULL && *t && n < 2) top[n++] = t;
+        }
+        {
+            const char* shown = n == 0 ? "" : top[(mu_friends_css_frames / 180) % n];
+            static const GXColor gold = { 0xF8, 0xD8, 0x1C, 0xFF }, white = { 0xFF, 0xFF, 0xFF, 0xFF };
+            mu_f4_line(1, shown);
+            if (mu_f4.text != NULL)   /* the room code in gold (owner's pick R2-D); other lines white */
+                HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[1], shown == code_line ? &gold : &white);
+        }
+        {   /* Melee's own title hides while the room has a line of its own there, and comes back otherwise. */
+            extern HSD_Text* mu_css_vs_title;
+            if (mu_css_vs_title != NULL && mu_friends_css_frames >= 2) mu_css_vs_title->hidden = n > 0 && !mu_lobby_curtain();
+        }
     }
     for (i = 0; i < mu_f4_doors_built(); ++i) {
         const MuLobbySeat* s = v && i < mu_f4_doors_open() ? &v->seats[i] : NULL;
