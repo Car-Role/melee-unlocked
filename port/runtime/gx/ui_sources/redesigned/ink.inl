@@ -61,40 +61,51 @@ inline void edt_1d(const float* f, int n, float* d, int* v, float* z) {
   }
 }
 
-// Builds the dilated RGBA bitmap (white, alpha = outline coverage) for a job.
-inline std::vector<uint8_t> dilate(const Job& j) {
+// Reusable scratch buffers for dilate() so each glyph dilation makes zero heap allocations after warm-up.
+struct DilateScratch {
+  std::vector<float> grid, f, d, z;
+  std::vector<int> v;
+  std::vector<uint8_t> out;
+};
+
+// Builds the dilated RGBA bitmap (white, alpha = outline coverage) for a job into `s.out`.
+inline const std::vector<uint8_t>& dilate(const Job& j, DilateScratch& s) {
   const int W = j.w + 2 * j.pad, H = j.h + 2 * j.pad;
-  std::vector<float> grid((size_t)W * H, 1e20f);
+  s.grid.assign((size_t)W * H, 1e20f);
   for (int y = 0; y < j.h; ++y)
     for (int x = 0; x < j.w; ++x)
-      if (j.alpha[(size_t)y * j.w + x] >= 128) grid[(size_t)(y + j.pad) * W + (x + j.pad)] = 0.0f;
+      if (j.alpha[(size_t)y * j.w + x] >= 128) s.grid[(size_t)(y + j.pad) * W + (x + j.pad)] = 0.0f;
   const int n = std::max(W, H);
-  std::vector<float> f(n), d(n), z(n + 1);
-  std::vector<int> v(n);
+  if ((int)s.f.size() < n) {
+    s.f.resize(n);
+    s.d.resize(n);
+    s.v.resize(n);
+  }
+  if ((int)s.z.size() < n + 1) s.z.resize(n + 1);
   for (int x = 0; x < W; ++x) {   // columns
-    for (int y = 0; y < H; ++y) f[y] = grid[(size_t)y * W + x];
-    edt_1d(f.data(), H, d.data(), v.data(), z.data());
-    for (int y = 0; y < H; ++y) grid[(size_t)y * W + x] = d[y];
+    for (int y = 0; y < H; ++y) s.f[y] = s.grid[(size_t)y * W + x];
+    edt_1d(s.f.data(), H, s.d.data(), s.v.data(), s.z.data());
+    for (int y = 0; y < H; ++y) s.grid[(size_t)y * W + x] = s.d[y];
   }
   for (int y = 0; y < H; ++y) {   // rows
-    float* row = &grid[(size_t)y * W];
-    std::copy(row, row + W, f.begin());
-    edt_1d(f.data(), W, d.data(), v.data(), z.data());
-    std::copy(d.begin(), d.begin() + W, row);
+    float* row = &s.grid[(size_t)y * W];
+    std::copy(row, row + W, s.f.begin());
+    edt_1d(s.f.data(), W, s.d.data(), s.v.data(), s.z.data());
+    std::copy(s.d.begin(), s.d.begin() + W, row);
   }
-  std::vector<uint8_t> out((size_t)W * H * 4);
+  s.out.resize((size_t)W * H * 4);
   for (int y = 0; y < H; ++y) {
     for (int x = 0; x < W; ++x) {
-      const float dist = std::sqrt(grid[(size_t)y * W + x]);
+      const float dist = std::sqrt(s.grid[(size_t)y * W + x]);
       float a = std::clamp(j.radius + 0.5f - dist, 0.0f, 1.0f);
       const int sx = x - j.pad, sy = y - j.pad;
       if (sx >= 0 && sy >= 0 && sx < j.w && sy < j.h) a = std::max(a, j.alpha[(size_t)sy * j.w + sx] / 255.0f);
-      uint8_t* px = &out[((size_t)y * W + x) * 4];
+      uint8_t* px = &s.out[((size_t)y * W + x) * 4];
       px[0] = px[1] = px[2] = 255;
       px[3] = (uint8_t)std::lround(a * 255.0f);
     }
   }
-  return out;
+  return s.out;
 }
 
 class InkCache {
@@ -237,7 +248,7 @@ class InkCache {
       want_reset_ = true;
       return;
     }
-    const std::vector<uint8_t> rgba = dilate(j);
+    const std::vector<uint8_t>& rgba = dilate(j, scratch_);
     ImTextureData* tex = pages_[(size_t)page].tex.get();
     for (int row = 0; row < H; ++row)
       std::memcpy(tex->GetPixelsAt(x, y + row), &rgba[(size_t)row * W * 4], (size_t)W * 4);
@@ -268,11 +279,13 @@ class InkCache {
     for (size_t i = 0; i < pages_.size(); ++i) {
       Page& p = pages_[i];
       if (p.dedicated) continue;
-      if (p.shelf_x + w > kPage) { p.shelf_y += p.shelf_h + 1; p.shelf_x = 0; p.shelf_h = 0; }
-      if (p.shelf_y + h <= kPage) {
-        *page = (int)i; *x = p.shelf_x; *y = p.shelf_y;
-        p.shelf_x += w + 1;
-        p.shelf_h = std::max(p.shelf_h, h);
+      int sx = p.shelf_x, sy = p.shelf_y, sh = p.shelf_h;
+      if (sx + w > kPage) { sy += sh + 1; sx = 0; sh = 0; }
+      if (sy + h <= kPage) {
+        *page = (int)i; *x = sx; *y = sy;
+        p.shelf_x = sx + w + 1;
+        p.shelf_y = sy;
+        p.shelf_h = std::max(sh, h);
         return true;
       }
     }
@@ -298,6 +311,7 @@ class InkCache {
   std::vector<Page> pages_;
   std::deque<Job> jobs_;
   std::vector<std::unique_ptr<ImTextureData>> retired_;
+  DilateScratch scratch_;
   ImGuiContext* registered_in_ = nullptr;
   uint64_t generation_ = 0;
 };
@@ -447,7 +461,6 @@ inline void halftone(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float u, float alpha,
   const float tile = (float)tex->Width;
   const int nx = (int)std::ceil((p1.x - p0.x) / tile), ny = (int)std::ceil((p1.y - p0.y) / tile);
   dl->PushTexture(tex->GetTexRef());
-  dl->PrimReserve(nx * ny * 6, nx * ny * 4);
   auto col_at = [&](ImVec2 p) {
     float a = alpha;
     if (fade) {
@@ -456,18 +469,42 @@ inline void halftone(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float u, float alpha,
     }
     return tok::void_(a);
   };
-  for (int j = 0; j < ny; ++j) {
-    for (int i = 0; i < nx; ++i) {
-      const ImVec2 a(p0.x + i * tile, p0.y + j * tile);
-      const ImVec2 c(std::min(p1.x, a.x + tile), std::min(p1.y, a.y + tile));
-      const ImVec2 uv1((c.x - a.x) / tile, (c.y - a.y) / tile);
-      const ImDrawIdx idx = (ImDrawIdx)dl->_VtxCurrentIdx;
-      dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 1)); dl->PrimWriteIdx((ImDrawIdx)(idx + 2));
-      dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 2)); dl->PrimWriteIdx((ImDrawIdx)(idx + 3));
-      dl->PrimWriteVtx(a, ImVec2(0, 0), col_at(a));
-      dl->PrimWriteVtx(ImVec2(c.x, a.y), ImVec2(uv1.x, 0), col_at(ImVec2(c.x, a.y)));
-      dl->PrimWriteVtx(c, uv1, col_at(c));
-      dl->PrimWriteVtx(ImVec2(a.x, c.y), ImVec2(0, uv1.y), col_at(ImVec2(a.x, c.y)));
+  if (clip_planes().empty()) {
+    dl->PrimReserve(nx * ny * 6, nx * ny * 4);
+    for (int j = 0; j < ny; ++j) {
+      for (int i = 0; i < nx; ++i) {
+        const ImVec2 a(p0.x + i * tile, p0.y + j * tile);
+        const ImVec2 c(std::min(p1.x, a.x + tile), std::min(p1.y, a.y + tile));
+        const ImVec2 uv1((c.x - a.x) / tile, (c.y - a.y) / tile);
+        const ImDrawIdx idx = (ImDrawIdx)dl->_VtxCurrentIdx;
+        dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 1)); dl->PrimWriteIdx((ImDrawIdx)(idx + 2));
+        dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 2)); dl->PrimWriteIdx((ImDrawIdx)(idx + 3));
+        dl->PrimWriteVtx(a, ImVec2(0, 0), col_at(a));
+        dl->PrimWriteVtx(ImVec2(c.x, a.y), ImVec2(uv1.x, 0), col_at(ImVec2(c.x, a.y)));
+        dl->PrimWriteVtx(c, uv1, col_at(c));
+        dl->PrimWriteVtx(ImVec2(a.x, c.y), ImVec2(0, uv1.y), col_at(ImVec2(a.x, c.y)));
+      }
+    }
+  } else {
+    for (int j = 0; j < ny; ++j) {
+      for (int i = 0; i < nx; ++i) {
+        const ImVec2 a(p0.x + i * tile, p0.y + j * tile);
+        const ImVec2 c(std::min(p1.x, a.x + tile), std::min(p1.y, a.y + tile));
+        const ImVec2 uv1((c.x - a.x) / tile, (c.y - a.y) / tile);
+        const ClipVert in[4] = {{a, ImVec2(0, 0)}, {ImVec2(c.x, a.y), ImVec2(uv1.x, 0)},
+                                {c, uv1}, {ImVec2(a.x, c.y), ImVec2(0, uv1.y)}};
+        ClipVert out[16];
+        const int n = clip_convex(in, 4, out, 16);
+        if (n < 3) continue;
+        dl->PrimReserve((n - 2) * 3, n);
+        const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
+        for (int k = 0; k < n; ++k) dl->PrimWriteVtx(out[k].p, out[k].uv, col_at(out[k].p));
+        for (int k = 1; k + 1 < n; ++k) {
+          dl->PrimWriteIdx(first);
+          dl->PrimWriteIdx((ImDrawIdx)(first + k));
+          dl->PrimWriteIdx((ImDrawIdx)(first + k + 1));
+        }
+      }
     }
   }
   dl->PopTexture();

@@ -17,30 +17,43 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 35 (after 34's control options). */
-#define MU_RUI_SNAPSHOT_VERSION 6u
+#define MU_RUI_SNAPSHOT_VERSION 8u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
-#define MU_RUI_FLAG_ENABLED  0x00000001u /* master switch */
-#define MU_RUI_FLAG_HUD      0x00000002u /* in-game match HUD, timer, and announcements */
-#define MU_RUI_FLAG_PAUSE    0x00000004u /* minimalist pause overlay */
-#define MU_RUI_FLAG_TITLE    0x00000008u /* title screen typography over live background */
-#define MU_RUI_FLAG_MENUS    0x00000010u /* main menu and supported list submenus */
-#define MU_RUI_FLAG_CSS      0x00000020u /* character select screen (2x13 compact roster) */
-#define MU_RUI_FLAG_SSS      0x00000040u /* stage select screen (horizontal stage strip) */
-#define MU_RUI_FLAG_ALL      (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE | \
-                              MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS | MU_RUI_FLAG_CSS |   \
-                              MU_RUI_FLAG_SSS)
+#define MU_RUI_FLAG_ENABLED      0x00000001u /* master switch */
+#define MU_RUI_FLAG_HUD          0x00000002u /* in-game match HUD, timer, and announcements */
+#define MU_RUI_FLAG_PAUSE        0x00000004u /* minimalist pause overlay */
+#define MU_RUI_FLAG_TITLE        0x00000008u /* title screen typography over live background */
+#define MU_RUI_FLAG_MENUS        0x00000010u /* main menu and supported list submenus */
+#define MU_RUI_FLAG_CSS          0x00000020u /* character select screen (vanilla 9/9/7+Random rects) */
+#define MU_RUI_FLAG_SSS          0x00000040u /* stage select screen (Main Stage legal strip + schematic) */
 /* Live 3D fighter in the select's doors (docs/redesigned-ui/live-3d.md). Set only with the select on,
  * on a renderer that resolves the tagged copy, outside Clean Replays and the test switch
  * MELEE_TEST_RUI_NO_LIVE3D; the game adds its own session rules (never in a console session, a
  * Friends room, the Slippi online select or a replay). Not part of MU_RUI_FLAG_ALL. */
-#define MU_RUI_FLAG_LIVE3D        0x00000080u
-#define MU_RUI_FLAG_LIVE3D_STILL  0x00000100u /* Motion Reduced or Off: hold the idle pose's first frame */
+#define MU_RUI_FLAG_LIVE3D       0x00000080u
+#define MU_RUI_FLAG_LIVE3D_STILL 0x00000100u /* Motion Reduced or Off: hold the idle pose's first frame */
 /* Bit (MU_RUI_FLAG_LIVE3D_REDRAW0 << slot): the host has no current picture of that door's still model
  * (its texture was recreated or lost, or the last copy never landed), so the game draws it once more.
  * A still model is otherwise drawn once (live-3d.md 3.1 C). Display only, like every flag. */
-#define MU_RUI_FLAG_LIVE3D_REDRAW0 0x00000200u
+#define MU_RUI_FLAG_LIVE3D_REDRAW0    0x00000200u
 #define MU_RUI_FLAG_LIVE3D_REDRAW_ALL 0x00001E00u
+/* v7 screen flags (Phase A & B Main Stage surfaces). */
+#define MU_RUI_FLAG_RESULTS      0x00002000u /* post-match results screen (6.12) */
+#define MU_RUI_FLAG_RANKED_SETUP 0x00004000u /* ranked set stage strikes/picks screen (6.8) */
+#define MU_RUI_FLAG_RANK_REVEAL  0x00008000u /* ranked post-set rating/rank reveal (6.8) */
+#define MU_RUI_FLAG_VS_SPLASH    0x00010000u /* online VS splash screen (6.8) */
+#define MU_RUI_FLAG_LOADING      0x00020000u /* seamless stage loading band (6.1) */
+/* v8 screen flags. The game has no draw hook on these two screens: the overlay covers the vanilla
+ * screen with an opaque Main Stage view (vanilla_suppressed stays 0). */
+#define MU_RUI_FLAG_RULES        0x00040000u /* VS rules screen (MENU_KIND_RULES) */
+#define MU_RUI_FLAG_NAME_ENTRY   0x00080000u /* name entry keyboard (MENU_KIND_NAME_ENTRY) */
+#define MU_RUI_FLAG_ALL          (MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE |     \
+                                  MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS | MU_RUI_FLAG_CSS |       \
+                                  MU_RUI_FLAG_SSS | MU_RUI_FLAG_RESULTS |                         \
+                                  MU_RUI_FLAG_RANKED_SETUP | MU_RUI_FLAG_RANK_REVEAL |            \
+                                  MU_RUI_FLAG_VS_SPLASH | MU_RUI_FLAG_LOADING |                   \
+                                  MU_RUI_FLAG_RULES | MU_RUI_FLAG_NAME_ENTRY)
 
 /* MuRuiCssLive.live_state */
 #define MU_RUI_LIVE_NONE    0u
@@ -59,12 +72,37 @@ extern "C" {
 
 /* Active high-level screen identified by the game. */
 enum MuRuiScreen {
-    MU_RUI_SCREEN_NONE      = 0,
-    MU_RUI_SCREEN_TITLE     = 1,
-    MU_RUI_SCREEN_MAIN_MENU = 2,
-    MU_RUI_SCREEN_CSS       = 3,
-    MU_RUI_SCREEN_SSS       = 4,
-    MU_RUI_SCREEN_MATCH     = 5
+    MU_RUI_SCREEN_NONE         = 0,
+    MU_RUI_SCREEN_TITLE        = 1,
+    MU_RUI_SCREEN_MAIN_MENU    = 2,
+    MU_RUI_SCREEN_CSS          = 3,
+    MU_RUI_SCREEN_SSS          = 4,
+    MU_RUI_SCREEN_MATCH        = 5,
+    MU_RUI_SCREEN_RESULTS      = 6,
+    MU_RUI_SCREEN_RANKED_SETUP = 7,
+    MU_RUI_SCREEN_RANK_REVEAL  = 8,
+    MU_RUI_SCREEN_VS_SPLASH    = 9,
+    MU_RUI_SCREEN_LOADING      = 10,
+    MU_RUI_SCREEN_RULES        = 11,
+    MU_RUI_SCREEN_NAME_ENTRY   = 12
+};
+
+/* Ranked set / setup step action kind (MuRuiRankedSet.action). */
+enum MuRuiRankedAction {
+    MU_RUI_RANKED_ACT_NONE       = 0,
+    MU_RUI_RANKED_ACT_STRIKE     = 1, /* strike strikes_left stage(s) */
+    MU_RUI_RANKED_ACT_PICK_STAGE = 2, /* pick counterpick stage */
+    MU_RUI_RANKED_ACT_PICK_CHAR  = 3, /* counterpick character */
+    MU_RUI_RANKED_ACT_PICK_COLOR = 4, /* resolve costume collision */
+    MU_RUI_RANKED_ACT_WAIT       = 5, /* handshake / loading / waiting */
+    MU_RUI_RANKED_ACT_DISCONNECT = 6  /* opponent disconnected */
+};
+
+/* CSS header rect indices in MuRedesignedUiSnapshot.css_header_rect[3][4]. */
+enum MuRuiCssHeaderRectIdx {
+    MU_RUI_CSS_HDR_RECT_MODE  = 0, /* SINGLES / TEAMS mode tab */
+    MU_RUI_CSS_HDR_RECT_RULES = 1, /* Rules bar */
+    MU_RUI_CSS_HDR_RECT_BACK  = 2  /* Back button */
 };
 
 /* Match banner ids (matching Melee's ifStatus_803F9628 element indices + 1). */
@@ -340,15 +378,19 @@ static inline uint8_t mu_rui_sss_extra_icon(int slot)
 #define MU_RUI_SSS_WORLD_Y_MAX (19.0f)
 #define MU_RUI_SSS_WORLD_Y_MIN (-19.0f)
 
-/* Lower-third SSS layout bounds in normalized 16:9 safe frame (leaves top 55%+ for stage hero art). */
-#define MU_RUI_SSS_PRI_NX0     (0.1235f)
-#define MU_RUI_SSS_PRI_NX1     (0.8765f)
-#define MU_RUI_SSS_PRI_NY0     (0.6450f)
-#define MU_RUI_SSS_PRI_NY1     (0.7520f)
-#define MU_RUI_SSS_SEC_NX0     (0.1235f)
-#define MU_RUI_SSS_SEC_NX1     (0.8765f)
-#define MU_RUI_SSS_SEC_NY0     (0.7780f)
-#define MU_RUI_SSS_SEC_NY1     (0.8760f)
+/* Main Stage SSS layout bounds in normalized 16:9 safe frame (DIRECTION.md 6.7):
+ * primary nx 0.0573..0.9427 (x 110..1810u), ny 0.5537..0.7259 (y 598..784u),
+ * inner gap 0.00625 (12u), group gap 0.0146 (28u); secondary ny 0.7741..0.9056 (y 836..978u). */
+#define MU_RUI_SSS_PRI_NX0       (0.0573f)
+#define MU_RUI_SSS_PRI_NX1       (0.9427f)
+#define MU_RUI_SSS_PRI_NY0       (0.5537f)
+#define MU_RUI_SSS_PRI_NY1       (0.7259f)
+#define MU_RUI_SSS_PRI_GAP_INNER (0.00625f)
+#define MU_RUI_SSS_PRI_GAP_GROUP (0.0146f)
+#define MU_RUI_SSS_SEC_NX0       (0.0573f)
+#define MU_RUI_SSS_SEC_NX1       (0.9427f)
+#define MU_RUI_SSS_SEC_NY0       (0.7741f)
+#define MU_RUI_SSS_SEC_NY1       (0.9056f)
 
 static inline float mu_rui_sss_world_to_nx(float wx)
 {
@@ -363,9 +405,10 @@ static inline float mu_rui_sss_world_to_ny(float wy)
 /* Normalized [nx0, ny0, nx1, ny1] rectangle for primary SSS slot 0..6 (RANDOM | 5 NEUTRAL | CP). */
 static inline void mu_rui_sss_primary_rect_norm(int slot, float* nx0, float* ny0, float* nx1, float* ny1)
 {
-    const float g_inner = 0.0085f;
-    const float g_group = 0.0175f;
-    const float cw = (MU_RUI_RAIL_WIDTH - 4.0f * g_inner - 2.0f * g_group) / (float) MU_RUI_SSS_PRIMARY_COUNT;
+    const float span = MU_RUI_SSS_PRI_NX1 - MU_RUI_SSS_PRI_NX0;
+    const float g_inner = MU_RUI_SSS_PRI_GAP_INNER;
+    const float g_group = MU_RUI_SSS_PRI_GAP_GROUP;
+    const float cw = (span - 4.0f * g_inner - 2.0f * g_group) / (float) MU_RUI_SSS_PRIMARY_COUNT;
     float x0 = MU_RUI_SSS_PRI_NX0;
     if (slot <= 0) {
         x0 = MU_RUI_SSS_PRI_NX0;
@@ -383,9 +426,10 @@ static inline void mu_rui_sss_primary_rect_norm(int slot, float* nx0, float* ny0
 /* Normalized [nx0, ny0, nx1, ny1] rectangle for secondary SSS extra stage idx 0..22 (12 + 11 centered). */
 static inline void mu_rui_sss_extra_rect_norm(int idx, float* nx0, float* ny0, float* nx1, float* ny1)
 {
-    const float gx = 0.0055f;
-    const float gy = 0.0080f;
-    const float tw = (MU_RUI_RAIL_WIDTH - 11.0f * gx) / 12.0f;
+    const float span = MU_RUI_SSS_SEC_NX1 - MU_RUI_SSS_SEC_NX0;
+    const float gx = 0.00521f; /* 10u / 1920u */
+    const float gy = 0.00926f; /* 10u / 1080u */
+    const float tw = (span - 11.0f * gx) / 12.0f;
     const float rh = (MU_RUI_SSS_SEC_NY1 - MU_RUI_SSS_SEC_NY0 - gy) * 0.5f;
     const int row = (idx >= 12) ? 1 : 0;
     const int col = row ? (idx - 12) : idx;
@@ -426,6 +470,11 @@ typedef struct MuRuiCssPort {
     uint8_t tag_dropdown_count;  /* valid rows populated in tag_dropdown_entries (0..8) */
     uint8_t tag_dropdown_scroll; /* scroll offset into saved nametag list */
     char tag_dropdown_entries[8][12];
+    /* v7 vanilla CSS port metadata */
+    uint8_t hover_icon;          /* 0..25 icon index under cursor/puck, 0xFF=none */
+    uint8_t is_local;            /* 1 if controlled locally (always 1 offline; local seat online) */
+    uint8_t connected;           /* 1 if controller plugged in or online peer connected */
+    uint8_t pad_v7;
 } MuRuiCssPort;
 
 typedef struct MuRuiHudPlayer {
@@ -461,7 +510,10 @@ typedef struct MuRuiHudPlayerExt {
     int16_t hp_max;           /* stamina: starting HP (0 when not stamina) */
     uint8_t set_games_won;    /* games this port has won in the current set */
     uint8_t lens_edge;        /* enum MuRuiOffscreenEdge the lens sits on (0 when none) */
-    uint8_t pad_ext[2];
+    uint8_t is_local;         /* v7: 1 if local human seat (always 1 offline for humans) */
+    int8_t last_hit_by;       /* v7: 0..3 port of last attacker, -1 if none */
+    int16_t score;            /* v7: live non-stock score (Time KOs-falls, Coin count, or Bonus) */
+    uint8_t pad_ext_v7[2];
 } MuRuiHudPlayerExt;
 
 /* The off-screen lens keep-out (DIRECTION.md 6.10, round 3; review round 3, H26). Two constants in
@@ -499,9 +551,188 @@ typedef struct MuRuiCssLive {
     uint32_t live_seq;     /* rises on every change */
 } MuRuiCssLive;
 
+/* v7 per-door cursor-world hit rectangles ([0]=left, [1]=right, [2]=top/u, [3]=bottom/d). */
+typedef struct MuRuiCssDoorRects {
+    float door[4];      /* full door bounding box */
+    float toggle[4];    /* HMN / CPU / N/A kind toggle zone */
+    float team[4];      /* team color button zone */
+    float tag[4];       /* nametag dropdown trigger zone */
+    float slider[4];    /* CPU level / handicap slider track zone */
+} MuRuiCssDoorRects;
+
+/* v7 post-match results per-player entry (DIRECTION.md 6.12). */
+typedef struct MuRuiResultsPlayer {
+    uint8_t present;        /* 1 if slot participated */
+    uint8_t port;           /* 0..3 */
+    uint8_t placing;        /* 0=1st, 1=2nd, 2=3rd, 3=4th (team placing when is_teams) */
+    uint8_t char_kind;      /* external CharacterKind 0..25, 0xFF=none */
+    uint8_t costume;        /* 0..5 */
+    int8_t team;            /* -1 if not teams, else 0=Red, 1=Blue, 2=Green */
+    uint8_t is_cpu;         /* 1 if CPU */
+    uint8_t stocks_left;    /* remaining stocks at match end */
+    int16_t kos;            /* KOs scored */
+    int16_t falls;          /* non-SD falls suffered (matches vanilla Results row 2) */
+    int16_t self_destructs; /* self-destructs */
+    int16_t score;          /* final match score (Time/Coin/Bonus/Stock) */
+    uint32_t damage_dealt;  /* total damage dealt */
+    uint32_t damage_taken;  /* total damage taken */
+    char name[28];          /* ASCII nametag or online nickname */
+} MuRuiResultsPlayer;
+
+/* v7 post-match results screen snapshot block (populated on MU_RUI_SCREEN_RESULTS). */
+typedef struct MuRuiResults {
+    uint8_t valid;                  /* 1 when populated */
+    uint8_t count;                  /* number of participating players (0..4) */
+    uint8_t stage_kind;             /* external stage kind */
+    uint8_t match_mode;             /* 0=Time, 1=Stock, 2=Coin, 3=Stamina, 4=Bonus */
+    uint8_t is_teams;               /* 1 if teams match */
+    uint8_t no_contest;             /* 1 if match was canceled / no contest */
+    uint8_t is_online;              /* 1 if online match */
+    uint8_t is_ranked;              /* 1 if ranked match with valid rating delta */
+    int8_t winner_port;             /* 0..3 winning port, -1 if teams/tie/no_contest */
+    int8_t winner_team;             /* 0..2 winning team, -1 if FFA/tie/no_contest */
+    uint8_t pad_res[2];
+    uint32_t duration_centiseconds; /* match duration in centiseconds */
+    float rating_before;            /* ranked rating before set (NaN if not ranked) */
+    float rating_after;             /* ranked rating after set (NaN if not ranked) */
+    MuRuiResultsPlayer players[4];  /* indexed by port 0..3 */
+} MuRuiResults;
+
+/* v7 player identity block for Ranked Set, Rank Reveal, and VS Splash (DIRECTION.md 6.8). */
+typedef struct MuRuiRankedPlayer {
+    uint8_t present;
+    uint8_t port;           /* 0..3 */
+    uint8_t char_kind;      /* external CharacterKind 0..25, 0xFF=none */
+    uint8_t costume;        /* 0..5 */
+    int8_t team;            /* -1 if singles, else 0=Red, 1=Blue, 2=Green */
+    uint8_t rank_tier;      /* 0=none, 1=Bronze..5=Diamond, 6=Grandmaster */
+    uint8_t rank_div;       /* 1..4 division (0 for none/GM) */
+    uint8_t rank_id;        /* Slippi 0..19 rank index (0=PENDING..19=GRANDMASTER) */
+    float rating;           /* rating (NaN if unplaced/unknown) */
+    char name[28];          /* display name / tag */
+    char code[16];          /* connect code e.g. "ROOK#88" */
+    char rank_label[24];    /* e.g. "GOLD 2", "GRANDMASTER", "PENDING" */
+} MuRuiRankedPlayer;
+
+/* v7 ranked set, rank reveal, and VS splash block (DIRECTION.md 6.8). */
+typedef struct MuRuiRankedSet {
+    uint8_t valid;                  /* 1 when populated */
+    uint8_t game_num;               /* 1-based current game in set (0 if not in a set) */
+    uint8_t best_of;                /* e.g. 3 for Bo3 (0 if not in a set) */
+    uint8_t local_port;             /* local player's index (0..3) */
+    uint8_t whose_turn;             /* 0 or 1 active player in setup, 0xFF if none */
+    uint8_t action;                 /* enum MuRuiRankedAction */
+    uint8_t strikes_left;           /* remaining strikes required in current step */
+    uint8_t stage_count;            /* 5 (game 1 starters) or 6 (game 2+ counterpicks) */
+    uint8_t stage_cursor;           /* highlighted index in stage_kinds[0..stage_count-1], 0xFF=none */
+    uint8_t stage_kinds[6];         /* external stage IDs in policy UI order */
+    uint8_t struck_mask[2];         /* bit k = player p struck stage_kinds[k] */
+    uint8_t struck_all_mask;        /* bit k = stage_kinds[k] is struck (by either player) */
+    uint8_t draft_mask;             /* bit k = local player's tentative unsubmitted strike */
+    uint8_t dsr_mask;               /* bit k = stage_kinds[k] blocked by DSR */
+    uint8_t picked_stage_kind;      /* finalized stage ID (0xFF until chosen; also VS splash stage) */
+    uint8_t frozen_stadium;         /* 1 if Frozen Pokemon Stadium is active */
+    uint8_t is_teams;               /* 1 for 2v2 Doubles VS Splash */
+    uint8_t player_count;           /* 2 for 1v1 Ranked/Splash, up to 4 for Doubles Splash */
+    uint8_t score[2];               /* set games won by seat 0 and seat 1 */
+    int16_t seconds_left;           /* setup step countdown seconds remaining, -1 when none */
+    /* Rank reveal fields (MU_RUI_SCREEN_RANK_REVEAL or post-set Online CSS) */
+    uint8_t reveal_active;          /* 1 while rank reveal animation is active */
+    uint8_t reveal_status;          /* 0=none, 1=recording, 2=recorded, 3=unrated, 4=error */
+    uint8_t reveal_old_rank_id;     /* Slippi 0..19 before */
+    uint8_t reveal_new_rank_id;     /* Slippi 0..19 after */
+    uint8_t reveal_old_tier;        /* 0..6 tier before */
+    uint8_t reveal_new_tier;        /* 0..6 tier after */
+    uint8_t reveal_placed;          /* 1 if placed */
+    uint8_t reveal_matches;         /* placement matches completed */
+    uint16_t reveal_frame;          /* current animation frame */
+    uint16_t reveal_duration;       /* total animation frames */
+    float reveal_old_rating;        /* rating before (NaN if unrated) */
+    float reveal_new_rating;        /* rating after (NaN if unrated) */
+    char reveal_old_label[24];      /* e.g. "GOLD 1" */
+    char reveal_new_label[24];      /* e.g. "GOLD 2" */
+    char reveal_note[48];           /* e.g. "PROMOTED TO", "RANKED RESULT", or unrated reason */
+    MuRuiRankedPlayer players[4];   /* players[0..1] for Ranked Set, [0..3] for Doubles Splash */
+} MuRuiRankedSet;
+
+/* v8 Rules screen block (mnmainrule.c; MU_RUI_SCREEN_RULES). Read from the screen's working copy
+ * and GameRules / GamePrefs; never written. Row order is the vanilla screen's. */
+#define MU_RUI_RULES_ROWS 7
+enum MuRuiRulesRow {
+    MU_RUI_RULES_ROW_MODE     = 0, /* Time / Stock / Coin / Bonus */
+    MU_RUI_RULES_ROW_LIMIT    = 1, /* time limit, or stock count in Stock */
+    MU_RUI_RULES_ROW_HANDICAP = 2,
+    MU_RUI_RULES_ROW_DAMAGE   = 3,
+    MU_RUI_RULES_ROW_STAGE    = 4, /* hidden in Tournament */
+    MU_RUI_RULES_ROW_ITEMS    = 5, /* opens Item Switch */
+    MU_RUI_RULES_ROW_EXTRA    = 6  /* opens Additional Rules */
+};
+typedef struct MuRuiRules {
+    uint8_t valid;            /* 1 when populated */
+    uint8_t mode;             /* 0=Time, 1=Stock, 2=Coin, 3=Bonus */
+    uint8_t stock_count;      /* 1..99 */
+    uint8_t time_limit;       /* minutes 0..99 (0 = no limit) */
+    uint8_t handicap;         /* 0=Off, 1=Auto, 2=On */
+    uint8_t damage_ratio;     /* tenths: 5..20 (x0.5..x2.0) */
+    uint8_t stage_sel;        /* 0=On (pick), 1=Random, 2=Ordered, 3=Turns, 4=Loser */
+    uint8_t cursor_row;       /* enum MuRuiRulesRow */
+    uint8_t row_hidden_mask;  /* bit i: row i is not offered (Tournament hides the stage row) */
+    uint8_t handicap_auto_ok; /* 0 when Auto is skipped (entered from the CSS) */
+    uint8_t item_freq;        /* 0xFF=Off, 0..4 = Very Low..Very High */
+    uint8_t items_on_count;   /* items switched on in the Item Switch (0..64) */
+    uint8_t friendly_fire;    /* Additional Rules values, read-only */
+    uint8_t pause;
+    uint8_t score_display;
+    int8_t sd_penalty;
+    uint8_t stock_time_limit; /* minutes, 0 = none */
+    uint8_t anim_state;       /* screen's own state: 0 idle, 1/3 entering, 2/4 leaving */
+    uint8_t is_tournament;
+    uint8_t pad_rules;
+} MuRuiRules;
+
+/* v8 Name Entry block (mnnamenew.c; MU_RUI_SCREEN_NAME_ENTRY). */
+#define MU_RUI_NAME_KEYS     50   /* 10 columns x 5 rows */
+#define MU_RUI_NAME_SEL_BACK  0x32
+#define MU_RUI_NAME_SEL_HIRA  0x33
+#define MU_RUI_NAME_SEL_KATA  0x34
+#define MU_RUI_NAME_SEL_ABC   0x35
+#define MU_RUI_NAME_SEL_ERASE 0x36
+#define MU_RUI_NAME_SEL_RANDOM 0x37
+#define MU_RUI_NAME_SEL_OK    0x38 /* 0x38 and 0x39 both confirm */
+typedef struct MuRuiNameEntry {
+    uint8_t valid;            /* 1 when populated */
+    uint8_t mode;             /* 0=Hiragana, 1=Katakana, 2=English */
+    uint8_t cursor_pos;       /* 0..max_len-1: the slot the next glyph goes to */
+    uint8_t max_len;          /* 4 (vanilla) or 8 (Slippi connect code) */
+    uint8_t selection;        /* 0..49 a key, else MU_RUI_NAME_SEL_* */
+    uint8_t key_row;          /* 0..4 (top first) when selection < 50, else 0xFF */
+    uint8_t key_col;          /* 0..9 (left first) when selection < 50, else 0xFF */
+    uint8_t text_len;         /* glyphs entered (0..max_len) */
+    uint8_t variant_open;     /* 1 while the kana variant picker is up */
+    uint8_t variant_sel;      /* highlighted variant */
+    uint8_t code_mode;        /* 1 in Slippi connect-code entry */
+    uint8_t hash_key;         /* 1 when key 2 of the English map is '#' (Slippi) */
+    uint8_t port;             /* controlling port 0..3, 4 = any */
+    uint8_t saved_count;      /* names saved on the memory card (0..120) */
+    uint8_t saved_shown;      /* rows filled in saved_names (0..8) */
+    uint8_t pad_name;
+    uint8_t glyph_kana_mask;  /* bit i: text slot i holds a kana glyph (shown as '*' in text) */
+    uint8_t pad_name2[3];
+    char text[12];            /* ASCII (full-width folded), '*' for a kana glyph */
+    char saved_names[8][12];  /* first saved names in slot order, ASCII */
+} MuRuiNameEntry;
+
+/* English keyboard of the vanilla name entry, rows top first, columns left first (key index
+ * = (9 - col) * 5 + row). ' ' is a blank key. Slippi turns key 2 (row 2, col 9) into '#'. */
+static inline char mu_rui_name_key_char(int row, int col)
+{
+    static const char rows[5][11] = { "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ    ", "0123456789", "-+=!?@%&$." };
+    return (row >= 0 && row < 5 && col >= 0 && col < 10) ? rows[row][col] : ' ';
+}
+
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (6) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (8) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -643,6 +874,29 @@ typedef struct MuRedesignedUiSnapshot {
     /* v6 (live-3d L-B step 0): the camera callback's time on the simulation thread this frame, the
      * model's draws and the host's decode of their commands (budget line l3draw; 0 when nothing drew). */
     uint32_t live3d_draw_us;
+
+    /* v7 (Main Stage Phases A & B): vanilla CSS hit rects, SSS picker/timer, pause camera stick,
+     * post-match results, and ranked set / rank reveal / VS splash blocks. */
+    uint8_t css_rects_valid;           /* 1 when css_icon_rect/css_door_rect/css_door_zones/css_header_rect are live */
+    uint8_t css_items_enabled;         /* 1 if items are enabled in VS rules */
+    uint8_t match_pause_camera_active; /* P21: 1 while pauser holds main stick or C-stick past deadzone in pause */
+    int8_t sss_picker_port;            /* 0..3 whose stage pick it is, -1 if any/unknown */
+    int16_t sss_pick_seconds_left;     /* remaining pick timer in seconds, -1 when none */
+    uint8_t pad_v7[2];
+    char css_build_tag[24];            /* short ruleset/build tag e.g. "UCF 0.84" or "" */
+    float css_icon_rect[26][4];        /* [l, r, u, d] cursor-world hit rects for vanilla icons 0..24 + 25=Random */
+    float css_door_rect[4][4];         /* [l, r, u, d] cursor-world rects for doors 0..3 */
+    MuRuiCssDoorRects css_door_zones[4]; /* per-door subzone rects (door, toggle, team, tag, slider) */
+    float css_header_rect[3][4];       /* [l, r, u, d] for MU_RUI_CSS_HDR_RECT_{MODE,RULES,BACK} */
+    MuRuiResults results;              /* populated on MU_RUI_SCREEN_RESULTS */
+    MuRuiRankedSet ranked_set;         /* populated on RANKED_SETUP, RANK_REVEAL, VS_SPLASH */
+
+    /* v8 (Wave 2C): Rules and Name Entry screens, and the results tab input. Appended only. */
+    MuRuiRules rules;                  /* populated on MU_RUI_SCREEN_RULES */
+    MuRuiNameEntry name_entry;         /* populated on MU_RUI_SCREEN_NAME_ENTRY */
+    uint8_t results_l_presses;         /* free-running count of L press edges (any port) on the results screen */
+    uint8_t results_r_presses;         /* same for R; the host toggles its SUMMARY | ADVANCED tab on a change */
+    uint8_t pad_v8[2];
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus

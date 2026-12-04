@@ -3,8 +3,11 @@
 #include "redesigned_ui.h"
 #include "gx_core.h"
 #include "live_view.h"
+#include "live_fighter.h"
 #include "render_options.h"
 #include "user_texture.h"
+#include "host_skin.h"
+#include "test_env.h"   // MELEE_TEST_* reads go through the session policy
 
 #include <algorithm>
 #include <atomic>
@@ -17,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -31,7 +35,11 @@
 #include "ui_sources/redesigned/pause.inl"
 #include "ui_sources/redesigned/match.inl"
 #include "ui_sources/redesigned/prewarm.inl"
+#include "ui_sources/redesigned/toasts.inl"
 #include "ui_sources/redesigned/menus.inl"
+#include "ui_sources/redesigned/results.inl"
+#include "ui_sources/redesigned/ranked_splash.inl"
+#include "ui_sources/redesigned/rules_names.inl"
 
 namespace gx::redesigned_ui {
 namespace {
@@ -45,44 +53,107 @@ MuRedesignedUiSnapshot g_live_snap{};
 bool g_has_source_snap = false;
 uint64_t g_snap_generation = 0;
 std::string g_iso_path;
+uint64_t g_iso_gen = 0;
 std::string g_online_names[4];
+uint64_t g_names_gen = 0;
 DiscFileReader g_disc_reader;
 uint64_t g_disc_reader_gen = 0;
+NetTelemetry g_net_telemetry{};
+uint64_t g_net_gen = 0;
+CoachStats g_coach_stats{};   // under g_mutex
+
+// Draw-thread cached copies so draw() skips string/std::function copies unless dirty (Decision 18).
+uint64_t g_draw_iso_gen = ~0ull;
+uint64_t g_draw_reader_gen = ~0ull;
+uint64_t g_draw_names_gen = ~0ull;
+uint64_t g_draw_net_gen = ~0ull;
+std::string g_draw_names[4];
+NetTelemetry g_draw_net{};
 
 gx::redesigned::theme::Fonts g_fonts{};
 gx::redesigned::assets::DiscAssetBank g_assets;
 gx::redesigned::match::MatchState g_match;
 std::atomic<int> g_hud_layout{0};
+std::atomic<int> g_hud_size{0};   // HUD size: 0 Standard, 1 Compact (compact-HUD spec 6)
 std::atomic<bool> g_delta_chip{true};
+std::atomic<bool> g_colorblind_ports{false};
+std::atomic<bool> g_lens_fallback{false};
 std::atomic<bool> g_pause_on_screen{false};   // the match pause is drawn (pause_on_screen)
 gx::redesigned::menus::MenuAnimState g_menu_anim;
+gx::redesigned::results::ResultsState g_results;
+gx::redesigned::ranked::RankedAnimState g_ranked;
+gx::redesigned::rules_names::State g_rules_names;   // Rules / Name Entry (ABI v8)
 float g_clock = 0.0f;
 uint8_t g_cur_screen = MU_RUI_SCREEN_NONE;
 uint8_t g_prev_screen = MU_RUI_SCREEN_NONE;
 float g_screen_trans_t = 1.0f;
+float g_screen_sweep_age = 10.0f;
+std::atomic<LogSink> g_log_sink{nullptr};
+// The game published a snapshot of another schema (a stale game library): latched until a valid one
+// arrives. Meanwhile the game is told only ENABLED, so it keeps publishing (and can clear the latch)
+// but hides none of its own HUD or menus for an overlay that cannot draw them.
+std::atomic<bool> g_snap_mismatch{false};
 
-// Line height over em of a TrueType face (hhea ascent - descent, over head.unitsPerEm): the factor
-// between ImGui's pixel size and the em size the design names. 1 when the file cannot be read.
-float ttf_em_scale(const std::string& path) {
+uint32_t game_mask(uint32_t mask) {
+  return g_snap_mismatch.load(std::memory_order_relaxed) ? (mask & MU_RUI_FLAG_ENABLED) : mask;
+}
+
+// The fighter art prewarm, once per drawn frame after the screens drew (they poll their own art
+// first and so get the frame's upload budget first). It starts on any screen but the select and a
+// match, and never runs inside a match (the workers keep what they hold).
+void art_prewarm_frame(const MuRedesignedUiSnapshot& snap) {
+  static const bool killed = [] { const char* v = std::getenv("MELEE_RUI_NO_ART_PREWARM"); return v && *v == '1'; }();
+  if (killed || gx::redesigned::assets::hd_assets_sync()) return;   // tests: art_prewarm_step_for_test
+  if (snap.screen == MU_RUI_SCREEN_MATCH) return;
+  if (!g_assets.art_prewarm_info().started) {
+    if (snap.screen == MU_RUI_SCREEN_CSS) return;   // the select asks for its own art at once
+    if (!g_assets.start_art_prewarm(gx::redesigned::motion::full())) return;
+  }
+  if (!g_assets.pump_art_prewarm()) return;
+  if (LogSink sink = g_log_sink.load(std::memory_order_relaxed)) {
+    const ArtPrewarmInfo i = g_assets.art_prewarm_info();
+    char line[256];
+    std::snprintf(line, sizeof line,
+                  "redesigned ui: art prewarm done in %.2f s, select art ready in %.2f s (%d/%d busts, "
+                  "%d/%d door stills, %d stocks, %d idle sheets; %d rendered, the rest from the disk cache)",
+                  i.seconds, i.art_seconds, i.ready_busts, i.busts, i.ready_stills, i.stills, i.stocks, i.strips, i.rendered);
+    sink(line);
+  }
+}
+
+// Reads line-height/em (hhea ascent - descent / head.unitsPerEm) and cap-height/em (OS/2 sCapHeight
+// / head.unitsPerEm) in one pass over a TrueType file so load_fonts() populates both without probing
+// or baking a 100px glyph at draw time (Decision 18).
+struct TtfMetrics {
+  float em_scale = 1.0f;
+  float cap_ratio = 0.0f;
+};
+TtfMetrics read_ttf_metrics(const std::string& path) {
+  TtfMetrics m{};
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
   std::vector<unsigned char> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   auto u16 = [&](size_t o) { return o + 2 <= d.size() ? (int)((d[o] << 8) | d[o + 1]) : 0; };
   auto s16 = [&](size_t o) { const int v = u16(o); return v >= 0x8000 ? v - 0x10000 : v; };
   auto u32 = [&](size_t o) { return o + 4 <= d.size() ? ((size_t)d[o] << 24) | ((size_t)d[o + 1] << 16) | ((size_t)d[o + 2] << 8) | d[o + 3] : 0; };
-  if (d.size() < 12) return 1.0f;
+  if (d.size() < 12) return m;
   const int tables = u16(4);
-  size_t head = 0, hhea = 0;
+  size_t head = 0, hhea = 0, os2 = 0, os2_len = 0;
   for (int i = 0; i < tables; ++i) {
     const size_t rec = 12 + (size_t)i * 16;
     if (rec + 16 > d.size()) break;
     if (std::memcmp(&d[rec], "head", 4) == 0) head = u32(rec + 8);
     if (std::memcmp(&d[rec], "hhea", 4) == 0) hhea = u32(rec + 8);
+    if (std::memcmp(&d[rec], "OS/2", 4) == 0) { os2 = u32(rec + 8); os2_len = u32(rec + 12); }
   }
-  if (!head || !hhea) return 1.0f;
+  if (!head || !hhea) return m;
   const int upem = u16(head + 18);
   const int asc = s16(hhea + 4), desc = s16(hhea + 6);
-  if (upem <= 0 || asc - desc <= 0) return 1.0f;
-  return (float)(asc - desc) / (float)upem;
+  if (upem > 0 && asc - desc > 0) m.em_scale = (float)(asc - desc) / (float)upem;
+  if (upem > 0 && os2 && os2_len >= 90 && u16(os2) >= 2) {
+    const int cap = s16(os2 + 88);
+    if (cap > 0) m.cap_ratio = (float)cap / (float)upem;
+  }
+  return m;
 }
 
 // ---- Test hooks (tools/rui_capture.py) ----
@@ -94,7 +165,12 @@ float ttf_em_scale(const std::string& path) {
 //   stamina=150  timer=3725  hours=1  up=1  hide_pct=1  banner=game|time|sudden|complete|failure
 //   winner=0  wteam=1  set=1,1,3  pauser=-1  pflags=7  zretry=1  nick=1  fade=1
 //   hits=1:3@300,1:24@420   (port 1 takes +3 on the 300th match frame drawn, +24 on the 420th)
+//   splash=3:0,9:1          (the stage select is shown as the online VS Splash of these two fighters,
+//                            external kind:costume, left then right: its live fighters in a real run)
+//   toast=warn|TITLE|body|0@200/p2|TITLE||1@200   (notifications pushed on that match frame, in order:
+//                            tone signal|ok|warn|danger|frost|p1..p4, title, body, 1 = an A prompt)
 struct TestHit { int port = 0, delta = 0; uint32_t at = 0; };
+struct TestToast { std::string tone, title, body; bool prompt = false; uint32_t at = 0; bool done = false; };
 struct TestSnapOverride {
   bool any = false;
   int dmg[4] = {-1, -1, -1, -1}, stocks[4] = {-1, -1, -1, -1}, cpu[4] = {-1, -1, -1, -1}, teams[4] = {-9, -9, -9, -9};
@@ -102,7 +178,9 @@ struct TestSnapOverride {
   int nana = -1, stamina = 0, timer = -1, hours = -1, up = -1, hide_pct = -1, banner = -1, winner = -9, wteam = -9;
   int set_won[2] = {-1, -1}, set_best_of = -1, pauser = -9, pflags = -1, zretry = -1;
   int nick = -1, fade = -1;
+  int splash[2][2] = {{-1, 0}, {-1, 0}};
   std::vector<TestHit> hits;
+  std::vector<TestToast> toasts;
   uint32_t banner_start = 0;
   bool banner_seen = false;
   uint32_t match_frames = 0;   // match frames drawn since the override first applied
@@ -127,7 +205,7 @@ void int_list(const std::string& v, int (&out)[4]) {
 
 TestSnapOverride parse_test_override() {
   TestSnapOverride o;
-  const char* env = std::getenv("MELEE_TEST_RUI_SNAP");
+  const char* env = host::test_env::getenv("MELEE_TEST_RUI_SNAP");
   if (!env || !*env) return o;
   o.any = true;
   const std::string all(env);
@@ -160,6 +238,16 @@ TestSnapOverride parse_test_override() {
     else if (k == "pflags") o.pflags = iv;
     else if (k == "zretry") o.zretry = iv;
     else if (k == "nick") o.nick = iv;
+    else if (k == "splash") {
+      std::string items[4];
+      split_list(v, items);
+      for (int i = 0; i < 2; ++i) {
+        if (items[i].empty()) continue;
+        o.splash[i][0] = std::atoi(items[i].c_str());
+        const size_t c = items[i].find(':');
+        o.splash[i][1] = c == std::string::npos ? 0 : std::atoi(items[i].c_str() + c + 1);
+      }
+    }
     else if (k == "fade") o.fade = iv;
     else if (k == "hits") {
       size_t p = 0;
@@ -168,6 +256,32 @@ TestSnapOverride parse_test_override() {
         const std::string item = v.substr(p, c == std::string::npos ? std::string::npos : c - p);
         TestHit h;
         if (std::sscanf(item.c_str(), "%d:%d@%u", &h.port, &h.delta, &h.at) == 3 && h.port >= 0 && h.port < 4) o.hits.push_back(h);
+        if (c == std::string::npos) break;
+        p = c + 1;
+      }
+    }
+    else if (k == "toast") {
+      size_t p = 0;
+      while (p < v.size()) {
+        const size_t c = v.find('/', p);
+        const std::string item = v.substr(p, c == std::string::npos ? std::string::npos : c - p);
+        const size_t at = item.rfind('@');
+        TestToast t;
+        t.at = at == std::string::npos ? 0u : (uint32_t)std::atoi(item.c_str() + at + 1);
+        std::string fields[4];
+        const std::string body = item.substr(0, at);
+        size_t q = 0;
+        for (int i = 0; i < 4; ++i) {
+          const size_t bar = body.find('|', q);
+          fields[i] = body.substr(q, bar == std::string::npos ? std::string::npos : bar - q);
+          if (bar == std::string::npos) break;
+          q = bar + 1;
+        }
+        t.tone = fields[0];
+        t.title = fields[1];
+        t.body = fields[2];
+        t.prompt = fields[3] == "1";
+        o.toasts.push_back(t);
         if (c == std::string::npos) break;
         p = c + 1;
       }
@@ -188,8 +302,55 @@ TestSnapOverride parse_test_override() {
 }
 
 void apply_test_override(TestSnapOverride& o, MuRedesignedUiSnapshot& s) {
+  if (o.any && o.splash[0][0] >= 0 && o.splash[1][0] >= 0 && s.screen == MU_RUI_SCREEN_SSS) {
+    // The online VS Splash needs a matched online opponent; shown here over the stage select
+    MuRuiRankedSet& rs = s.ranked_set;
+    rs = MuRuiRankedSet{};
+    rs.valid = 1;
+    rs.player_count = 2;
+    rs.picked_stage_kind = 0x1F;
+    for (int i = 0; i < 2; ++i) {
+      MuRuiRankedPlayer& p = rs.players[i];
+      p.present = 1;
+      p.port = (uint8_t)i;
+      p.char_kind = (uint8_t)std::clamp(o.splash[i][0], 0, 25);
+      p.costume = (uint8_t)std::clamp(o.splash[i][1], 0, 5);
+      p.team = -1;
+      p.rating = std::numeric_limits<float>::quiet_NaN();
+      std::snprintf(p.name, sizeof p.name, "%s", i == 0 ? "PLAYER ONE" : "PLAYER TWO");
+      std::snprintf(p.code, sizeof p.code, "%s", i == 0 ? "ONE#1" : "TWO#2");
+    }
+    s.screen = MU_RUI_SCREEN_VS_SPLASH;
+    s.is_online = 1;
+    s.stage_kind = 0x1F;
+    s.active_flags |= MU_RUI_FLAG_VS_SPLASH;
+    return;
+  }
   if (!o.any || s.screen != MU_RUI_SCREEN_MATCH) return;
   ++o.match_frames;
+  for (TestToast& t : o.toasts) {
+    if (t.done || o.match_frames < t.at) continue;
+    t.done = true;
+    namespace ts = gx::redesigned::toasts;
+    ts::ToastSpec spec;
+    spec.title = t.title.c_str();
+    spec.body = t.body.empty() ? nullptr : t.body.c_str();
+    spec.has_prompt = t.prompt;
+    spec.prompt_label = t.prompt ? "JOIN" : nullptr;
+    char chip[8] = "";
+    if (t.tone.size() == 2 && t.tone[0] == 'p' && t.tone[1] >= '1' && t.tone[1] <= '4') {
+      spec.tone = ts::Tone::Port;
+      spec.port = t.tone[1] - '1';
+      std::snprintf(chip, sizeof chip, "P%c", t.tone[1]);
+    } else {
+      spec.tone = t.tone == "ok" ? ts::Tone::Ok : t.tone == "warn" ? ts::Tone::Warn : t.tone == "danger" ? ts::Tone::Danger
+                : t.tone == "frost" ? ts::Tone::Frost : ts::Tone::Signal;
+      std::snprintf(chip, sizeof chip, "%s", spec.tone == ts::Tone::Danger ? "ERROR" : "ONLINE");
+      if (spec.tone == ts::Tone::Danger) spec.duration_sec = 0.0f;
+    }
+    spec.chip = chip;
+    ts::push_global(spec);
+  }
   for (int i = 0; i < 4; ++i) {
     auto& hp = s.hud_players[i];
     if (!hp.present) continue;
@@ -236,18 +397,36 @@ void apply_test_override(TestSnapOverride& o, MuRedesignedUiSnapshot& s) {
 
 void update_screen_transition(uint8_t screen, float dt) {
   if (screen != g_cur_screen) {
-    g_prev_screen = g_cur_screen;
+    const uint8_t prev = g_cur_screen;
+    g_prev_screen = prev;
     g_cur_screen = screen;
     g_screen_trans_t = 0.0f;
-  } else if (g_screen_trans_t < 1.0f) {
-    g_screen_trans_t = std::min(1.0f, g_screen_trans_t + std::clamp(dt, 0.0f, 0.1f) * 5.5f);
+    // Trigger Main Stage void-blade sweep on menu-class screen switches (DIRECTION 4.4).
+    auto is_menu_class = [](uint8_t s) {
+      return s == MU_RUI_SCREEN_TITLE || s == MU_RUI_SCREEN_MAIN_MENU ||
+             s == MU_RUI_SCREEN_CSS || s == MU_RUI_SCREEN_SSS ||
+             s == MU_RUI_SCREEN_RESULTS || s == MU_RUI_SCREEN_RANKED_SETUP ||
+             s == MU_RUI_SCREEN_RANK_REVEAL || s == MU_RUI_SCREEN_VS_SPLASH ||
+             s == MU_RUI_SCREEN_LOADING || s == MU_RUI_SCREEN_RULES || s == MU_RUI_SCREEN_NAME_ENTRY;
+    };
+    g_screen_sweep_age = (is_menu_class(prev) && is_menu_class(screen)) ? 0.0f : 10.0f;
+  } else {
+    if (g_screen_trans_t < 1.0f) {
+      g_screen_trans_t = std::min(1.0f, g_screen_trans_t + std::clamp(dt, 0.0f, 0.1f) * 5.5f);
+    }
+    if (g_screen_sweep_age < 10.0f) {
+      g_screen_sweep_age += std::max(0.0f, dt);
+    }
   }
 }
 
 void prewarm_frame(const MuRedesignedUiSnapshot& snap, ImVec2 pic_min, ImVec2 pic_max) {
   gx::redesigned::hud::Presentation pres;
-  pres.layout = (gx::redesigned::hud::Layout)std::clamp(g_hud_layout.load(std::memory_order_relaxed), 0, 1);
+  pres.layout = (gx::redesigned::hud::Layout)std::clamp(g_hud_layout.load(std::memory_order_relaxed), 0, 2);
+  pres.size = (gx::redesigned::hud::Size)std::clamp(g_hud_size.load(std::memory_order_relaxed), 0, 1);
   pres.delta_chip = g_delta_chip.load(std::memory_order_relaxed);
+  pres.colorblind_ports = g_colorblind_ports.load(std::memory_order_relaxed);
+  pres.lens_fallback = g_lens_fallback.load(std::memory_order_relaxed);
   gx::redesigned::prewarm::frame(g_fonts, g_assets, snap, pic_min, pic_max, pres,
                                  g_replay_bar_h.load(std::memory_order_relaxed),
                                  g_widescreen_factor.load(std::memory_order_relaxed));
@@ -255,7 +434,8 @@ void prewarm_frame(const MuRedesignedUiSnapshot& snap, ImVec2 pic_min, ImVec2 pi
 
 void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
                           ImVec2 pic_min, ImVec2 pic_max, float clock_t, float dt,
-                          const std::string (&names)[4]) {
+                          const std::string (&names)[4], const NetTelemetry& net,
+                          ImVec2 win_min, ImVec2 win_max) {
   if (!dl || !snap.valid) return;
   const float w = pic_max.x - pic_min.x;
   const float h = pic_max.y - pic_min.y;
@@ -263,26 +443,45 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
 
   update_screen_transition(snap.screen, dt);
   if (snap.screen != MU_RUI_SCREEN_MATCH) g_match.active = false;   // the next match starts fresh
+  if (snap.screen != MU_RUI_SCREEN_TITLE) g_menu_anim.title_active = false;
+  if (snap.screen != MU_RUI_SCREEN_MAIN_MENU) g_menu_anim.menu_active = false;
+  if (snap.screen != MU_RUI_SCREEN_CSS) g_menu_anim.css_active = false;
+  if (snap.screen != MU_RUI_SCREEN_SSS) g_menu_anim.sss_active = false;
+  if (snap.screen != MU_RUI_SCREEN_LOADING) g_menu_anim.loading_active = false;
+  if (snap.screen != MU_RUI_SCREEN_RESULTS) g_results.active = false;
+  if (snap.screen != MU_RUI_SCREEN_RANKED_SETUP &&
+      snap.screen != MU_RUI_SCREEN_RANK_REVEAL &&
+      snap.screen != MU_RUI_SCREEN_VS_SPLASH) {
+    g_ranked.active_screen = MU_RUI_SCREEN_NONE;
+  }
+  if (snap.screen != MU_RUI_SCREEN_RULES && snap.screen != MU_RUI_SCREEN_NAME_ENTRY) {
+    gx::redesigned::rules_names::reset(g_rules_names);
+  }
 
-  // Responsive unit scale anchored to 720p height (legacy callers); new v2 screens also use
-  // theme::compute_swiss_grid(pic_min, pic_max) with 1080p scale unit `g.u`.
   const float u = std::clamp(std::min(h / 720.0f, w / 960.0f), 0.45f, 3.0f);
+  const int layout_idx = std::clamp(g_hud_layout.load(std::memory_order_relaxed), 0, 2);
+  const bool use_gutter_clip = (snap.screen == MU_RUI_SCREEN_MATCH &&
+                                layout_idx == (int)gx::redesigned::hud::Layout::Gutter &&
+                                (win_max.x - win_min.x) > w + 1.0f &&
+                                (win_max.y - win_min.y) >= h - 1.0f);
+  const ImVec2 clip_min = use_gutter_clip ? win_min : pic_min;
+  const ImVec2 clip_max = use_gutter_clip ? win_max : pic_max;
 
-  dl->PushClipRect(pic_min, pic_max, true);
+  dl->PushClipRect(clip_min, clip_max, true);
   switch (snap.screen) {
     case MU_RUI_SCREEN_TITLE:
       if (snap.active_flags & MU_RUI_FLAG_TITLE) {
-        gx::redesigned::menus::draw_title(dl, g_fonts, snap, pic_min, pic_max, u, clock_t);
+        gx::redesigned::menus::draw_title(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt);
       }
       break;
     case MU_RUI_SCREEN_MAIN_MENU:
       if (snap.active_flags & MU_RUI_FLAG_MENUS) {
-        gx::redesigned::menus::draw_main_menu(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt);
+        gx::redesigned::menus::draw_main_menu(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt, net);
       }
       break;
     case MU_RUI_SCREEN_CSS:
       if (snap.active_flags & MU_RUI_FLAG_CSS) {
-        gx::redesigned::menus::draw_css(dl, g_fonts, g_assets, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt);
+        gx::redesigned::menus::draw_css(dl, g_fonts, g_assets, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt, net);
       }
       break;
     case MU_RUI_SCREEN_SSS:
@@ -290,11 +489,51 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
         gx::redesigned::menus::draw_sss(dl, g_fonts, g_assets, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt);
       }
       break;
+    case MU_RUI_SCREEN_LOADING:
+      if (snap.active_flags & MU_RUI_FLAG_LOADING) {
+        gx::redesigned::menus::draw_loading(dl, g_fonts, g_assets, g_menu_anim, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_RESULTS:
+      if (snap.active_flags & MU_RUI_FLAG_RESULTS) {
+        gx::redesigned::results::draw_results(dl, g_fonts, g_assets, g_results, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_RANKED_SETUP:
+      if (snap.active_flags & MU_RUI_FLAG_RANKED_SETUP) {
+        gx::redesigned::ranked::draw_ranked_setup(dl, g_fonts, g_assets, g_ranked, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_RANK_REVEAL:
+      if (snap.active_flags & MU_RUI_FLAG_RANK_REVEAL) {
+        gx::redesigned::ranked::draw_rank_reveal(dl, g_fonts, g_assets, g_ranked, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_VS_SPLASH:
+      if (snap.active_flags & MU_RUI_FLAG_VS_SPLASH) {
+        gx::redesigned::ranked::draw_vs_splash(dl, g_fonts, g_assets, g_ranked, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_RULES:
+      if ((snap.active_flags & MU_RUI_FLAG_RULES) && snap.rules.valid) {
+        gx::redesigned::rules_names::draw_rules(dl, g_fonts, g_rules_names, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
+    case MU_RUI_SCREEN_NAME_ENTRY:
+      if ((snap.active_flags & MU_RUI_FLAG_NAME_ENTRY) && snap.name_entry.valid) {
+        gx::redesigned::rules_names::draw_name_entry(dl, g_fonts, g_rules_names, snap, pic_min, pic_max, clock_t, dt);
+      }
+      break;
     case MU_RUI_SCREEN_MATCH:
       if (snap.active_flags & (MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE)) {
         gx::redesigned::hud::Presentation pres;
-        pres.layout = (gx::redesigned::hud::Layout)std::clamp(g_hud_layout.load(std::memory_order_relaxed), 0, 1);
+        pres.layout = (gx::redesigned::hud::Layout)layout_idx;
+        pres.size = (gx::redesigned::hud::Size)std::clamp(g_hud_size.load(std::memory_order_relaxed), 0, 1);
         pres.delta_chip = g_delta_chip.load(std::memory_order_relaxed);
+        pres.colorblind_ports = g_colorblind_ports.load(std::memory_order_relaxed);
+        pres.lens_fallback = g_lens_fallback.load(std::memory_order_relaxed);
+        pres.window_min = win_min;
+        pres.window_max = win_max;
         gx::redesigned::match::draw_match_screen(dl, g_fonts, g_assets, g_match, snap, names, pic_min, pic_max, dt, pres,
                                                  g_replay_bar_h.load(std::memory_order_relaxed),
                                                  g_widescreen_factor.load(std::memory_order_relaxed));
@@ -303,6 +542,26 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
     default:
       break;
   }
+  if (snap.screen == MU_RUI_SCREEN_TITLE || snap.screen == MU_RUI_SCREEN_MAIN_MENU ||
+      snap.screen == MU_RUI_SCREEN_CSS || snap.screen == MU_RUI_SCREEN_SSS) {
+    gx::redesigned::menus::ms::draw_screen_sweep(dl, pic_min, pic_max, g_screen_sweep_age);
+  }
+  // Shared Main Stage toast stack (DIRECTION 6.14): top-right in menus/select, compact under timer in
+  // match. HUD size Compact (spec 5): one-line blades in the top-right corner in a match, at most two,
+  // and new ones wait while a match banner (READY, GO, GAME, ...) is on screen.
+  {
+    const gx::redesigned::theme::SwissGrid tg = gx::redesigned::theme::compute_swiss_grid(pic_min, pic_max);
+    namespace ts = gx::redesigned::toasts;
+    const bool in_match = snap.screen == MU_RUI_SCREEN_MATCH;
+    const bool compact = in_match && g_hud_size.load(std::memory_order_relaxed) == 1;
+    ts::Frame tf;
+    tf.mode = !in_match ? ts::Mode::Menu : compact ? ts::Mode::MatchCompact : ts::Mode::Match;
+    tf.hold_new = compact && snap.match_banner != MU_RUI_BANNER_NONE && !snap.match_paused;
+    tf.expand_persistent = !compact || snap.match_paused != 0;
+    ts::update_and_draw_global(dl, g_fonts, tg, dt, tf);
+    gx::host_skin::note_toasts_drawn();   // host alerts may now go to the stack (host_skin.h)
+    gx::host_skin::set_picture(pic_min, pic_max);
+  }
   dl->PopClipRect();
 }
 
@@ -310,7 +569,8 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
 
 void set_flags(uint32_t mask) {
   g_flags.store(mask, std::memory_order_relaxed);
-  gx::live_view::set_host_flags(mask);   // and the game's word (game_flags)
+  gx::host_skin::set_active((mask & MU_RUI_FLAG_ENABLED) != 0u);   // the host overlays' Main Stage skin
+  gx::live_view::set_host_flags(game_mask(mask));   // and the game's word (game_flags)
 }
 
 uint32_t flags() {
@@ -341,20 +601,26 @@ bool live_door_current(bool locked, const MuRuiCssLive& live, int char_kind, int
 // load (live-3d.md rule 5.13). The word is the seat's flags with the redraw bits and the give-up folded
 // in by the live views wherever they change (live_view.h).
 uint32_t game_flags() {
-  return gx::live_view::game_flags();
+  const uint32_t w = gx::live_view::game_flags();
+  return g_snap_mismatch.load(std::memory_order_relaxed) ? (w & MU_RUI_FLAG_ENABLED) : w;
 }
+
+bool snapshot_mismatch() { return g_snap_mismatch.load(std::memory_order_relaxed); }
 
 uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active) {
   if (!options.redesigned_ui || clean_replay_active) return 0u;
   uint32_t mask = MU_RUI_FLAG_ENABLED;
   if (options.redesigned_ui_hud)    mask |= MU_RUI_FLAG_HUD;
   if (options.redesigned_ui_pause)  mask |= MU_RUI_FLAG_PAUSE;
-  if (options.redesigned_ui_menus)  mask |= MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS;
-  if (options.redesigned_ui_select) mask |= MU_RUI_FLAG_CSS | MU_RUI_FLAG_SSS;
+  if (options.redesigned_ui_menus)  mask |= MU_RUI_FLAG_TITLE | MU_RUI_FLAG_MENUS |
+                                            MU_RUI_FLAG_RESULTS | MU_RUI_FLAG_RANKED_SETUP |
+                                            MU_RUI_FLAG_RANK_REVEAL | MU_RUI_FLAG_VS_SPLASH |
+                                            MU_RUI_FLAG_RULES | MU_RUI_FLAG_NAME_ENTRY;
+  if (options.redesigned_ui_select) mask |= MU_RUI_FLAG_CSS | MU_RUI_FLAG_SSS | MU_RUI_FLAG_LOADING;
   // The live 3D fighter (live-3d.md 7.1, 7.3): with the select, on a backend that resolves its copy,
   // unless switched off (ini, or MELEE_TEST_RUI_NO_LIVE3D=1 for the reference runs). The game adds the
   // session rules. Motion Reduced or Off holds the idle pose's first frame (DIRECTION 4.5).
-  static const bool no_live3d = [] { const char* v = std::getenv("MELEE_TEST_RUI_NO_LIVE3D"); return v && *v == '1'; }();
+  static const bool no_live3d = [] { const char* v = host::test_env::getenv("MELEE_TEST_RUI_NO_LIVE3D"); return v && *v == '1'; }();
   if (options.redesigned_ui_select && options.redesigned_ui_live3d && !no_live3d && gx::live_view::supported()) {
     mask |= MU_RUI_FLAG_LIVE3D;
     if (options.redesigned_ui_motion != 0) mask |= MU_RUI_FLAG_LIVE3D_STILL;
@@ -363,15 +629,35 @@ uint32_t effective_flags(const RenderOptions& options, bool clean_replay_active)
 }
 
 void publish_snapshot(const MuRedesignedUiSnapshot* snapshot) {
-  std::lock_guard<std::mutex> lock(g_mutex);
-  if (!snapshot) {
-    g_live_snap.valid = 0;
-    g_has_source_snap = false;
-    return;
+  // The game and the host share mu_redesigned_ui.h; a snapshot of another schema (a stale game
+  // library) has another size and layout, so it is dropped rather than read, and the game is told
+  // to keep its own screens (g_snap_mismatch) instead of hiding them for a blank overlay.
+  const bool mismatch = snapshot && snapshot->snapshot_version != MU_RUI_SNAPSHOT_VERSION;
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!snapshot || mismatch) {
+      g_live_snap.valid = 0;
+      g_has_source_snap = false;
+    } else {
+      g_live_snap = *snapshot;
+      g_has_source_snap = true;
+      ++g_snap_generation;
+    }
   }
-  g_live_snap = *snapshot;
-  g_has_source_snap = true;
-  ++g_snap_generation;
+  if (!snapshot) return;
+  if (g_snap_mismatch.exchange(mismatch, std::memory_order_relaxed) == mismatch) return;
+  gx::live_view::set_host_flags(game_mask(g_flags.load(std::memory_order_relaxed)));
+  if (!mismatch) return;
+  static std::atomic<bool> logged{false};
+  if (logged.exchange(true)) return;
+  if (LogSink sink = g_log_sink.load(std::memory_order_relaxed)) {
+    char line[200];
+    std::snprintf(line, sizeof line,
+                  "redesigned ui: the game's snapshot is version %u, this host reads %u (a stale game "
+                  "library?); the game keeps its own HUD and menus until they match",
+                  (unsigned)snapshot->snapshot_version, (unsigned)MU_RUI_SNAPSHOT_VERSION);
+    sink(line);
+  }
 }
 
 void reset_source_snapshot() {
@@ -385,6 +671,9 @@ void publish_fallback_frame(const Frame& frame) {
   // Fallback path for Static Recomp (which does not push MuRedesignedUiSnapshot directly).
   const uint32_t f = g_flags.load(std::memory_order_relaxed);
   if (!(f & MU_RUI_FLAG_ENABLED)) return;
+  // A game that publishes snapshots of another schema keeps its own HUD (g_snap_mismatch): no
+  // fallback HUD over it.
+  if (g_snap_mismatch.load(std::memory_order_relaxed)) return;
   std::lock_guard<std::mutex> lock(g_mutex);
   if (g_has_source_snap) return;
 
@@ -432,14 +721,23 @@ void publish_fallback_frame(const Frame& frame) {
 
 void set_online_names(const std::string names[4]) {
   std::lock_guard<std::mutex> lock(g_mutex);
+  bool changed = false;
   for (int i = 0; i < 4; ++i) {
-    g_online_names[i] = names ? names[i] : std::string();
+    const std::string& next = names ? names[i] : std::string();
+    if (g_online_names[i] != next) {
+      g_online_names[i] = next;
+      changed = true;
+    }
   }
+  if (changed) ++g_names_gen;
 }
 
 void set_iso_path(const std::string& iso_path) {
   std::lock_guard<std::mutex> lock(g_mutex);
-  g_iso_path = iso_path;
+  if (g_iso_path != iso_path) {
+    g_iso_path = iso_path;
+    ++g_iso_gen;
+  }
 }
 
 void set_disc_reader(DiscFileReader reader) {
@@ -464,9 +762,30 @@ float widescreen_factor() {
   return g_widescreen_factor.load(std::memory_order_relaxed);
 }
 
+void set_net_telemetry(const NetTelemetry& telemetry) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_net_telemetry = telemetry;
+  ++g_net_gen;
+}
+
+void set_coach_stats(const CoachStats& stats) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  g_coach_stats = stats;
+}
+
+CoachStats coach_stats() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_coach_stats;
+}
+
+NetTelemetry net_telemetry() {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  return g_net_telemetry;
+}
+
 bool pause_on_screen() { return g_pause_on_screen.load(std::memory_order_relaxed); }
 uint8_t previous_screen() { return g_prev_screen; }
-float screen_transition_t() { return gx::redesigned::theme::ease_out_cubic(g_screen_trans_t); }
+float screen_transition_t() { return gx::redesigned::motion::snap(g_screen_trans_t); }
 
 void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
   gx::redesigned::prewarm::forget();
@@ -482,6 +801,7 @@ void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono) {
   f.b500 = f.b600 = f.b700 = body;
   f.jb500 = f.jb700 = mono ? mono : body;
   g_fonts = f;
+  gx::host_skin::set_fonts(g_fonts);
 }
 
 bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* file)>& resolve) {
@@ -495,7 +815,11 @@ bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* 
     if (display) { cfg.OversampleH = 1; cfg.OversampleV = 1; }
     std::snprintf(cfg.Name, sizeof cfg.Name, "%s", file);
     ImFont* font = atlas->AddFontFromFileTTF(path.c_str(), 20.0f, &cfg);
-    if (font) gx::redesigned::theme::set_em_scale(font, ttf_em_scale(path));
+    if (font) {
+      const TtfMetrics m = read_ttf_metrics(path);
+      gx::redesigned::theme::set_em_scale(font, m.em_scale);
+      if (m.cap_ratio > 0.0f) gx::redesigned::theme::set_cap_ratio(font, m.cap_ratio);
+    }
     return font;
   };
   gx::redesigned::theme::Fonts f{};
@@ -522,19 +846,26 @@ bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* 
   gx::redesigned::theme::ink_reset(false);
   gx::redesigned::prewarm::forget();
   g_fonts = f;
+  gx::host_skin::set_fonts(g_fonts);
   return true;
 }
 
-void set_presentation(int hud_layout, int motion_mode, bool delta_chip) {
-  g_hud_layout.store(std::clamp(hud_layout, 0, 1), std::memory_order_relaxed);
+void set_presentation(int hud_layout, int motion_mode, bool delta_chip,
+                      bool colorblind_ports, bool lens_fallback, int hud_size) {
+  g_hud_layout.store(std::clamp(hud_layout, 0, 2), std::memory_order_relaxed);
+  g_hud_size.store(std::clamp(hud_size, 0, 1), std::memory_order_relaxed);
   g_delta_chip.store(delta_chip, std::memory_order_relaxed);
+  g_colorblind_ports.store(colorblind_ports, std::memory_order_relaxed);
+  g_lens_fallback.store(lens_fallback, std::memory_order_relaxed);
+  gx::redesigned::theme::set_colorblind_ports(colorblind_ports);
+  gx::redesigned::theme::set_backend_lens_fallback(lens_fallback);
   gx::redesigned::motion::set_mode((gx::redesigned::motion::Mode)std::clamp(motion_mode, 0, 2));
 }
 
 void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   // Tests (MELEE_TEST_RUI_FIXED_DT=1, tools/rui_capture.py): every drawn frame advances the
   // animations by exactly 1/60 s, so hidden --fast captures land on the same animation frame.
-  static const bool fixed_dt = [] { const char* v = std::getenv("MELEE_TEST_RUI_FIXED_DT"); return v && *v == '1'; }();
+  static const bool fixed_dt = [] { const char* v = host::test_env::getenv("MELEE_TEST_RUI_FIXED_DT"); return v && *v == '1'; }();
   if (fixed_dt) dt = 1.0f / 60.0f;
   g_assets.pump_retired();
   const uint32_t f = g_flags.load(std::memory_order_relaxed);
@@ -542,17 +873,38 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
 
   MuRedesignedUiSnapshot snap{};
   std::string iso;
-  std::string names[4];
+  bool iso_dirty = false;
   DiscFileReader reader;
   uint64_t reader_gen = 0;
+  bool reader_dirty = false;
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     snap = g_live_snap;
-    iso = g_iso_path;
-    reader = g_disc_reader;
-    reader_gen = g_disc_reader_gen;
-    for (int i = 0; i < 4; ++i) names[i] = g_online_names[i];
+    if (g_iso_gen != g_draw_iso_gen) {
+      iso = g_iso_path;
+      g_draw_iso_gen = g_iso_gen;
+      iso_dirty = true;
+    }
+    if (g_disc_reader_gen != g_draw_reader_gen) {
+      reader = g_disc_reader;
+      reader_gen = g_disc_reader_gen;
+      g_draw_reader_gen = g_disc_reader_gen;
+      reader_dirty = true;
+    }
+    if (g_names_gen != g_draw_names_gen) {
+      for (int i = 0; i < 4; ++i) g_draw_names[i] = g_online_names[i];
+      g_draw_names_gen = g_names_gen;
+    }
+    if (g_net_gen != g_draw_net_gen) {
+      g_draw_net = g_net_telemetry;
+      g_draw_net_gen = g_net_gen;
+    }
   }
+  // The disc sources go to the bank before any early return: their generations were taken above, so
+  // a frame that drew nothing (the game posts its first snapshot a few frames after the reader is
+  // set) would otherwise drop them for good and leave every picture on its stand-in.
+  if (iso_dirty) g_assets.set_iso(iso);
+  if (reader_dirty) g_assets.set_disc_reader(std::move(reader), reader_gen);
   if (!snap.valid) { g_pause_on_screen.store(false, std::memory_order_relaxed); return; }
   snap.active_flags = screen_flags(snap, f);
   static TestSnapOverride test_override = parse_test_override();
@@ -561,25 +913,32 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                               (snap.match_paused || snap.match_is_training_pause),
                           std::memory_order_relaxed);
 
-  g_assets.set_iso(iso);
-  g_assets.set_disc_reader(std::move(reader), reader_gen);
   g_clock += std::clamp(dt, 0.0f, 0.1f);
-  gx::redesigned::theme::ink_begin_frame(fixed_dt);
 
   ImDrawList* dl = ImGui::GetBackgroundDrawList();
-  // The live fighter's view is wanted only while the select shows it (draw_css asks for its size);
-  // anywhere else the backend lets the texture go.
-  if (snap.screen != MU_RUI_SCREEN_CSS || !(snap.active_flags & MU_RUI_FLAG_LIVE3D)) gx::live_view::request(0, 0, 0);
-  // MELEE_TEST_RUI_BUDGET=1: the overlay's CPU time and vertex count for every drawn frame
-  // (DIRECTION.md section 5), read back by tools/rui_capture.py.
-  static const bool budget = [] { const char* v = std::getenv("MELEE_TEST_RUI_BUDGET"); return v && *v == '1'; }();
+  // The live fighter's views are wanted only while the select shows them (draw_css asks for their
+  // sizes); anywhere else the backend lets all slot textures go.
+  if (snap.screen != MU_RUI_SCREEN_CSS || !(snap.active_flags & MU_RUI_FLAG_LIVE3D)) {
+    for (int slot = 0; slot < gx::live_view::kSlots; ++slot) gx::live_view::request(slot, 0, 0);
+  }
+  // MELEE_TEST_RUI_BUDGET=1: the overlay's CPU time (including the ink pass, F18) and vertex count
+  // for every drawn frame (DIRECTION.md section 5), read back by tools/rui_capture.py.
+  static const bool budget = [] { const char* v = host::test_env::getenv("MELEE_TEST_RUI_BUDGET"); return v && *v == '1'; }();
   const int vtx0 = dl->VtxBuffer.Size;
-  const auto t0 = std::chrono::steady_clock::now();
+  const auto t0 = budget ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+  gx::redesigned::theme::ink_begin_frame(fixed_dt);
+  const double ink_us = budget
+      ? std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count()
+      : 0.0;
   gx::redesigned::menus::live_door_debug() = {};   // draw_css fills it; a frame without the select shows nothing
-  render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, names);
+  const ImVec2 disp = ImGui::GetIO().DisplaySize;
+  const ImVec2 win_min(0.0f, 0.0f);
+  const ImVec2 win_max = (disp.x > 64.0f && disp.y > 64.0f) ? disp : picture_max;
+  render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, g_draw_names, g_draw_net, win_min, win_max);
   // Match glyphs are rasterised while the overlay is on another screen (DIRECTION.md 3.2, round 3);
   // inside the measured time, so its cost shows on the frames that pay it.
   prewarm_frame(snap, picture_min, picture_max);
+  art_prewarm_frame(snap);
   if (budget) {
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
     // One line per drawn frame: the simulation frame, what the overlay showed (the harness anchors
@@ -608,9 +967,9 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
     const gx::live_view::FrameCost l3cost = gx::live_view::frame_cost();
     const auto& l3 = gx::redesigned::menus::live_door_debug();
     const bool l3css = snap.screen == MU_RUI_SCREEN_CSS;
-    char line[640];
+    char line[704];
     std::snprintf(line, sizeof line,
-                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f vtx=%d fd=%d pw=%d pwg=%d"
+                 "rui-budget seq=%llu screen=%u banner=%u bf=%u paused=%u tp=%u t=%d off=%d dmg=%d,%d,%d,%d stk=%d,%d,%d,%d us=%.1f ink=%.1f inkq=%zu vtx=%d fd=%d pw=%d pwg=%d"
                  " l3sim=%u l3n=%d l3res=%.1f l3show=%d l3kind=%d l3st=%d l3age=%d l3rect=%.0f,%.0f,%.0f,%.0f l3vk=%d"
                  " l3draw=%u l3rt=%.1f l3gpu=%.1f l3tok=%d l3seq=%d l3anim=%d l3rtd=%d"
                  " l3simf=%.1f l3sub=%.1f l3dec=%.1f l3rtf=%.1f\n",
@@ -620,7 +979,8 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
                  h[0].present ? (int)h[0].damage : -1, h[1].present ? (int)h[1].damage : -1,
                  h[2].present ? (int)h[2].damage : -1, h[3].present ? (int)h[3].damage : -1,
                  h[0].present ? (int)h[0].stocks : -1, h[1].present ? (int)h[1].stocks : -1,
-                 h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us,
+                 h[2].present ? (int)h[2].stocks : -1, h[3].present ? (int)h[3].stocks : -1, us, ink_us,
+                 gx::redesigned::theme::ink_pending(),
                  dl->VtxBuffer.Size - vtx0, fade_mask, gx::redesigned::prewarm::stats().done ? 1 : 0,
                  gx::redesigned::prewarm::stats().glyphs, (unsigned)snap.live3d_sim_us, l3n, l3res,
                  l3css && l3.shown ? 1 : 0, l3css ? l3.kind : -1, l3css ? l3.state : 0,
@@ -634,9 +994,11 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
 }
 
 void shutdown() {
+  gx::redesigned::assets::stop_hd_workers();   // joined (bounded) before the state they touch goes
   gx::redesigned::prewarm::forget();
   g_assets.clear(true);
   gx::redesigned::theme::ink_reset(true);
+  gx::redesigned::theme::clear_font_metrics();
   gx::redesigned::match::reset(g_match);
   g_widescreen_factor.store(1.0f, std::memory_order_relaxed);
   std::lock_guard<std::mutex> lock(g_mutex);
@@ -646,11 +1008,99 @@ void shutdown() {
   g_cur_screen = MU_RUI_SCREEN_NONE;
   g_prev_screen = MU_RUI_SCREEN_NONE;
   g_screen_trans_t = 1.0f;
+  g_screen_sweep_age = 10.0f;
+  g_menu_anim = {};
+  gx::redesigned::results::reset(g_results);
+  gx::redesigned::ranked::reset(g_ranked);
+  gx::redesigned::rules_names::reset(g_rules_names);
+  gx::redesigned::toasts::clear_global();
+  g_draw_iso_gen = ~0ull;
+  g_draw_reader_gen = ~0ull;
+  g_draw_names_gen = ~0ull;
+  g_draw_net_gen = ~0ull;
+  g_draw_net = {};
+  for (int i = 0; i < 4; ++i) g_draw_names[i].clear();
+}
+
+int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* first_cut, size_t first_cut_size) {
+  namespace th = gx::redesigned::theme;
+  if (first_cut && first_cut_size) first_cut[0] = 0;
+  const th::SwissGrid g = th::compute_swiss_grid(picture_min, picture_max);
+  const float u = g.u;
+  // draw_css's door row: four doors across the select's width
+  const float cw = (g.safe_x1 - g.select_margin) - (g.safe_x0 + g.select_margin);
+  const float dgap = (g.is_narrow ? 16.0f : 20.0f) * u;
+  const float door_w = (cw - 3.0f * dgap) * 0.25f;
+  int cut = 0;
+  for (int k = 0; k < 26; ++k) {
+    const char* name = th::fighter_info(k).upper_name;
+    char out[40];
+    const th::Type t = gx::redesigned::menus::ms::door_name_type(g_fonts, u, g.is_narrow, door_w, name, out, sizeof out);
+    const float lean = t.slant ? th::cap_height(t.font, t.px) * th::kTanSlant : 0.0f;
+    // drawn from 22u in, with its (5, 5)u shadow and the slant's lean: inside the door's far edge
+    const float right = 22.0f * u + gx::redesigned::menus::ms::measure_type(t, out) + 5.0f * u + lean;
+    if (std::strcmp(out, name) != 0 || right > door_w) {
+      if (!cut && first_cut) std::snprintf(first_cut, first_cut_size, "%s -> %s", name, out);
+      ++cut;
+    }
+  }
+  return cut;
 }
 
 void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* draw_list,
                             ImVec2 picture_min, ImVec2 picture_max, float time_sec, float dt) {
   g_assets.pump_retired();
+  std::string iso;
+  DiscFileReader reader;
+  uint64_t reader_gen = 0;
+  NetTelemetry net{};
+  {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    iso = g_iso_path;
+    reader = g_disc_reader;
+    reader_gen = g_disc_reader_gen;
+    net = g_net_telemetry;
+  }
+  g_assets.set_iso(iso);
+  g_assets.set_disc_reader(std::move(reader), reader_gen);
+  gx::redesigned::theme::ink_begin_frame(true);
+  std::string empty_names[4];
+  const ImVec2 disp = ImGui::GetIO().DisplaySize;
+  const ImVec2 win_min(0.0f, 0.0f);
+  const ImVec2 win_max = (disp.x > 64.0f && disp.y > 64.0f) ? disp : picture_max;
+  render_snapshot_impl(snapshot, draw_list, picture_min, picture_max, time_sec, dt, empty_names, net, win_min, win_max);
+}
+
+void set_results_tab_for_test(int tab) { g_results.tab = tab == 1 ? 1 : 0; }
+
+bool plate_bounds_for_test(int port, ImVec2* min, ImVec2* max) {
+  if (port < 0 || port >= 4 || !g_match.active) return false;
+  const auto& ps = g_match.hud.plate[port];
+  if (!ps.seen) return false;
+  if (min) *min = ps.bounds_min;
+  if (max) *max = ps.bounds_max;
+  return true;
+}
+
+bool plate_anim_for_test(int port, int* damage, int* chip_total, float* hit_age, float* slash_age) {
+  if (port < 0 || port >= 4 || !g_match.active) return false;
+  const auto& ps = g_match.hud.plate[port];
+  if (!ps.seen) return false;
+  if (damage) *damage = ps.damage;
+  if (chip_total) *chip_total = ps.chip_total;
+  if (hit_age) *hit_age = ps.hit_age;
+  if (slash_age) *slash_age = ps.slash_age;
+  return true;
+}
+
+void reset_match_for_test() { gx::redesigned::match::reset(g_match); }
+int results_tab_for_test() { return g_results.tab; }
+
+void set_log_sink(LogSink sink) { g_log_sink.store(sink, std::memory_order_relaxed); }
+
+ArtPrewarmInfo art_prewarm_info() { return g_assets.art_prewarm_info(); }
+
+bool art_prewarm_step_for_test(bool strips) {
   std::string iso;
   DiscFileReader reader;
   uint64_t reader_gen = 0;
@@ -662,9 +1112,14 @@ void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* 
   }
   g_assets.set_iso(iso);
   g_assets.set_disc_reader(std::move(reader), reader_gen);
-  gx::redesigned::theme::ink_begin_frame(true);
-  std::string empty_names[4];
-  render_snapshot_impl(snapshot, draw_list, picture_min, picture_max, time_sec, dt, empty_names);
+  g_assets.pump_retired();
+  if (!g_assets.art_prewarm_info().started) g_assets.start_art_prewarm(strips);
+  g_assets.pump_art_prewarm();
+  return g_assets.art_prewarm_info().done;
+}
+
+float art_fade_alpha_for_test(double started, double now) {
+  return gx::redesigned::assets::art_fade_alpha(started, now, !gx::redesigned::motion::full());
 }
 
 bool prewarm_step_for_test(const MuRedesignedUiSnapshot& snapshot, ImVec2 picture_min, ImVec2 picture_max) {

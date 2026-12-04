@@ -74,13 +74,13 @@ constexpr float kHardShadow = 0.55f;
 }  // namespace tok
 
 // Player voices. Teams: red = P1, blue = P2, green = P4. A CPU outside teams is grey.
+// Routed through tables.inl's palette table so Colour-Blind Safe Port Palette (DIRECTION 6.13)
+// applies consistently across HUD, Pause, Select, Results, Ranked, and Toasts.
+inline bool colorblind_ports();
+inline uint32_t port_rgb_for_palette(int port, int team, bool is_cpu, bool deep, bool colorblind);
+
 inline uint32_t port_rgb(int port, int team, bool is_cpu, bool deep) {
-  static const uint32_t kBright[5] = {0xFF4757, 0x3F8CFF, 0xFFC53D, 0x35D07F, 0x9BA3BD};
-  static const uint32_t kDeep[5] = {0xB3152A, 0x1549B8, 0xA66F00, 0x0F7A45, 0x4A5068};
-  int idx = 4;
-  if (team >= 0) idx = team == 0 ? 0 : team == 1 ? 1 : team == 2 ? 3 : 4;
-  else if (!is_cpu && port >= 0 && port < 4) idx = port;
-  return deep ? kDeep[idx] : kBright[idx];
+  return port_rgb_for_palette(port, team, is_cpu, deep, colorblind_ports());
 }
 inline ImU32 port_bright(int port, int team = -1, bool is_cpu = false, float a = 1.0f) {
   return hex(port_rgb(port, team, is_cpu, false), a);
@@ -170,29 +170,34 @@ inline Plane keep_below(float y) { return Plane{0.0f, 1.0f, -y}; }   // screen y
 inline Plane keep_above(float y) { return Plane{0.0f, -1.0f, y}; }   // screen y <= y0
 
 struct ClipVert { ImVec2 p, uv; };
-// Sutherland-Hodgman against the active planes. Returns the vertex count (0: all outside).
+// Sutherland-Hodgman against the active planes (zero heap allocation). Returns the vertex count (0: all outside).
 inline int clip_convex(const ClipVert* in, int n, ClipVert* out, int cap) {
   const auto& planes = clip_planes();
-  thread_local std::vector<ClipVert> a, b;
-  a.assign(in, in + n);
+  constexpr int kMaxVerts = 24;
+  if (n <= 0 || n > kMaxVerts) return 0;
+  ClipVert buf_a[kMaxVerts], buf_b[kMaxVerts];
+  ClipVert* a = buf_a;
+  ClipVert* b = buf_b;
+  int an = n;
+  for (int i = 0; i < n; ++i) a[i] = in[i];
   for (const Plane& pl : planes) {
-    b.clear();
-    const int m = (int)a.size();
-    for (int i = 0; i < m; ++i) {
+    int bn = 0;
+    for (int i = 0; i < an; ++i) {
       const ClipVert& p = a[i];
-      const ClipVert& q = a[(i + 1) % m];
+      const ClipVert& q = a[(i + 1) % an];
       const float dp = pl.a * p.p.x + pl.b * p.p.y + pl.c, dq = pl.a * q.p.x + pl.b * q.p.y + pl.c;
-      if (dp >= 0.0f) b.push_back(p);
-      if ((dp >= 0.0f) != (dq >= 0.0f)) {
+      if (dp >= 0.0f && bn < kMaxVerts) b[bn++] = p;
+      if ((dp >= 0.0f) != (dq >= 0.0f) && bn < kMaxVerts) {
         const float t = dp / (dp - dq);
-        b.push_back(ClipVert{ImVec2(p.p.x + (q.p.x - p.p.x) * t, p.p.y + (q.p.y - p.p.y) * t),
-                             ImVec2(p.uv.x + (q.uv.x - p.uv.x) * t, p.uv.y + (q.uv.y - p.uv.y) * t)});
+        b[bn++] = ClipVert{ImVec2(p.p.x + (q.p.x - p.p.x) * t, p.p.y + (q.p.y - p.p.y) * t),
+                           ImVec2(p.uv.x + (q.uv.x - p.uv.x) * t, p.uv.y + (q.uv.y - p.uv.y) * t)};
       }
     }
-    a.swap(b);
-    if (a.size() < 3) return 0;
+    std::swap(a, b);
+    an = bn;
+    if (an < 3) return 0;
   }
-  const int k = std::min((int)a.size(), cap);
+  const int k = std::min(an, cap);
   for (int i = 0; i < k; ++i) out[i] = a[i];
   return k;
 }
@@ -258,13 +263,6 @@ struct SwissGrid {
   // Main Stage margins (3.3): menu-class side margin, select-screen side margin.
   float menu_margin = 64.0f;
   float select_margin = 110.0f;
-  // Pre-Main-Stage rails still used by menus.inl until P2/P3 move those screens to the margins above.
-  float rail_left = 0.0f;
-  float rail_right = 0.0f;
-  float rail_w = 0.0f;
-  float top_rail_y = 0.0f;
-  float bot_rail_y = 0.0f;
-  float footer_y = 0.0f;
 
   ImVec2 pt(float nx, float ny) const { return ImVec2(safe_x0 + nx * safe_w, pic_min.y + ny * H); }
   float x(float nx) const { return safe_x0 + nx * safe_w; }
@@ -294,17 +292,6 @@ inline SwissGrid compute_swiss_grid(ImVec2 pic_min, ImVec2 pic_max) {
   g.u = g.H / 1080.0f;
   g.menu_margin = (g.is_narrow ? 60.0f : 64.0f) * g.u;
   g.select_margin = (g.is_narrow ? 60.0f : 110.0f) * g.u;
-  float margin = 0.1235f;
-  if (g.aspect < 1.70f) {
-    const float t = std::clamp((1.70f - g.aspect) / (1.70f - 1.3333f), 0.0f, 1.0f);
-    margin = 0.1235f + (0.0600f - 0.1235f) * t;
-  }
-  g.rail_left = g.safe_x0 + margin * g.safe_w;
-  g.rail_right = g.safe_x0 + (1.0f - margin) * g.safe_w;
-  g.rail_w = g.rail_right - g.rail_left;
-  g.top_rail_y = pic_min.y + 0.110f * g.H;
-  g.bot_rail_y = pic_min.y + 0.891f * g.H;
-  g.footer_y = pic_min.y + 0.916f * g.H;
   return g;
 }
 
@@ -335,16 +322,51 @@ struct Fonts {
 inline ImFont* pick_font(ImFont* preferred) { return preferred ? preferred : ImGui::GetFont(); }
 
 // ImGui sizes a font by its line height (hhea ascent - descent); the spec, like CSS, sizes by the
-// em. Each bundled face registers its line-height/em ratio so a role's em size maps exactly.
-inline std::unordered_map<const ImFont*, float>& em_scale_table() {
-  static std::unordered_map<const ImFont*, float> t;
-  return t;
+// em. Each bundled face registers its line-height/em and cap-height/em ratios in a tiny flat table
+// (at most 9 bundled faces) so hot text calls never hit a hash map or re-probe the font atlas.
+struct FontMetricEntry {
+  const ImFont* font = nullptr;
+  float em_scale = 1.0f;
+  float cap_ratio = 0.0f;
+};
+struct FontMetricCache {
+  static constexpr int kMax = 32;
+  FontMetricEntry entries[kMax]{};
+  int count = 0;
+  FontMetricEntry* find(const ImFont* f) {
+    for (int i = 0; i < count; ++i)
+      if (entries[i].font == f) return &entries[i];
+    return nullptr;
+  }
+  FontMetricEntry* find_or_add(const ImFont* f) {
+    if (FontMetricEntry* e = find(f)) return e;
+    if (count >= kMax) return nullptr;
+    FontMetricEntry& e = entries[count++];
+    e = FontMetricEntry{f, 1.0f, 0.0f};
+    return &e;
+  }
+  void clear() { count = 0; }
+};
+inline FontMetricCache& font_metric_cache() {
+  static FontMetricCache c;
+  return c;
 }
-inline void set_em_scale(const ImFont* f, float s) { if (f && s > 0.5f && s < 2.0f) em_scale_table()[f] = s; }
+inline void clear_font_metrics() { font_metric_cache().clear(); }
+inline void set_em_scale(const ImFont* f, float s) {
+  if (!f || s <= 0.5f || s >= 2.0f) return;
+  if (FontMetricEntry* e = font_metric_cache().find_or_add(f)) e->em_scale = s;
+}
 inline float em_scale(const ImFont* f) {
-  auto& t = em_scale_table();
-  auto it = t.find(f);
-  return it == t.end() ? 1.0f : it->second;
+  if (const FontMetricEntry* e = font_metric_cache().find(f)) return e->em_scale;
+  return 1.0f;
+}
+inline void set_cap_ratio(const ImFont* f, float r) {
+  if (!f || r <= 0.3f || r >= 1.2f) return;
+  if (FontMetricEntry* e = font_metric_cache().find_or_add(f)) e->cap_ratio = r;
+}
+inline float cap_ratio(const ImFont* f) {
+  if (const FontMetricEntry* e = font_metric_cache().find(f)) return e->cap_ratio;
+  return 0.0f;
 }
 // ImGui pixel size for an em size in pixels.
 inline float font_px(ImFont* f, float em_px) { return std::round(em_px * em_scale(pick_font(f))); }
@@ -815,8 +837,12 @@ enum class Glyph { A, B, X, Y, Z, L, R, Start, C, Key, Stick, StickLR };
 inline Type capsule_caption(const Fonts& f, float u) {
   Type t;
   t.font = pick_font(f.b700);
-  const float ref_em = 100.0f;
-  const float ratio = cap_height(t.font, font_px(t.font, ref_em)) / ref_em;
+  float ratio = cap_ratio(t.font);
+  if (ratio <= 0.0f) {
+    const float ref_em = 100.0f;
+    ratio = cap_height(t.font, font_px(t.font, ref_em)) / ref_em;
+    if (!warm_probe()) set_cap_ratio(t.font, ratio);
+  }
   t.em = std::max(10.0f, std::ceil(12.0f * u / std::max(0.5f, ratio)));
   t.px = font_px(t.font, t.em);
   t.tracking = 0.06f * t.em;
@@ -986,7 +1012,6 @@ inline const char* port_label(int port, bool is_cpu) {
 }
 
 #include "tables.inl"
-#include "legacy_theme.inl"
 
 }  // namespace gx::redesigned::theme
 

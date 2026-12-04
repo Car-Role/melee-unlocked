@@ -37,6 +37,7 @@
 #define GI_PLAYER(i) (0x60 + (i) * 0x24)
 #define GP_CKIND 0x0
 #define GP_SLOT_TYPE 0x1
+#define GP_COSTUME 0x3
 #define GP_TEAM 0x9
 
 static const MuMatchState* load_ms(void)
@@ -203,6 +204,39 @@ void mu_slippi_splash_text(void)
     t->default_kerning = 1;
     t->pos_z = 0.0f;
     stage = (ms->game_info[GI_STAGE] << 8) | ms->game_info[GI_STAGE + 1];
+    /* Publish read-only VS Splash snapshot for Redesigned UI (DIRECTION.md 6.8). */
+    {
+        int rui_present[4] = { 0, 0, 0, 0 };
+        int rui_ckinds[4] = { -1, -1, -1, -1 };
+        int rui_costumes[4] = { 0, 0, 0, 0 };
+        int rui_teams[4] = { -1, -1, -1, -1 };
+        const char* rui_names[4] = { NULL, NULL, NULL, NULL };
+        const char* rui_codes[4] = { NULL, NULL, NULL, NULL };
+        int is_teams_v = gi_u8(ms, GI_IS_TEAMS) != 0 ? 1 : 0;
+        int frozen_v = (stage == 3 && ms->alt_stage_mode != 0) ? 1 : 0;
+        int game_num_v = 0, best_of_v = 0, sc0 = 0, sc1 = 0;
+        if (mu_slippi_state()->mode == MU_SLP_MODE_RANKED) {
+            const MuRankedSet* set_v = mu_ranked_set();
+            if (set_v != NULL && set_v->cur_game && set_v->max_games) {
+                game_num_v = (int) set_v->cur_game;
+                best_of_v = (int) set_v->max_games;
+                sc0 = (int) set_v->score[0];
+                sc1 = (int) set_v->score[1];
+            }
+        }
+        for (p = 0; p < 4; ++p) {
+            if (gi_u8(ms, GI_PLAYER(p) + GP_SLOT_TYPE) < 3) {
+                rui_present[p] = 1;
+                rui_ckinds[p] = gi_u8(ms, GI_PLAYER(p) + GP_CKIND);
+                rui_costumes[p] = gi_u8(ms, GI_PLAYER(p) + GP_COSTUME);
+                rui_teams[p] = is_teams_v ? gi_u8(ms, GI_PLAYER(p) + GP_TEAM) : -1;
+                rui_names[p] = ms->names[p];
+                rui_codes[p] = ms->codes[p];
+            }
+        }
+        mu_rui_note_vs_splash(is_teams_v, local, stage, frozen_v, game_num_v, best_of_v, sc0, sc1,
+                              rui_present, rui_ckinds, rui_costumes, rui_teams, rui_names, rui_codes);
+    }
     if (stage == 3 && ms->alt_stage_mode != 0) { /* CheckAltStageName */
         HSD_SisLib_803A6368(t, 89);              /* Frozen Pokemon Stadium */
         return;

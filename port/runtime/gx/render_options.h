@@ -109,11 +109,12 @@ struct RenderOptions {
   bool redesigned_ui_menus = true;
   bool redesigned_ui_select = true;
   // The live 3D fighter in the select's doors (docs/redesigned-ui/live-3d.md), with the select on.
-  // Phase L-A: no panel row yet; the ini line redesigned_ui_live3d 0 turns it off.
   bool redesigned_ui_live3d = true;
-  int redesigned_ui_hud_layout = 0;   // 0: centre console (1v1), 1: classic columns
+  int redesigned_ui_hud_layout = 1;   // 0: centre (1v1 plates together at the bottom centre), 1: columns (default), 2: 4:3 pillarboxed gutter
+  int redesigned_ui_hud_size = 0;     // 0: standard (default), 1: compact (two-row plates, smaller timer, one-line notifications top right)
   int redesigned_ui_motion = 0;       // 0: full, 1: reduced, 2: off
   bool redesigned_ui_delta_chip = true;
+  bool redesigned_ui_colorblind = false;  // Okabe-Ito high-contrast colour-blind safe port palette (DIRECTION 6.13)
   int settings_transparency = 0;  // percent of the settings layer's alpha removed, 0..65
   int stock_hud_scale = 100;       // percent of the original stock HUD root scale
   int damage_hud_scale = 100;      // percent of the original damage HUD root scale

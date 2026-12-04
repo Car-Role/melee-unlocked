@@ -174,11 +174,13 @@ def to_vs_css(s):
 
 def css_pick_both(s, mode, start=100):
     """P1 (pinned on Fox) and P2 (placed on Falco by MELEE_TEST_CSS_CHAR) both lock in."""
-    s.press("css", start, "A")
     if mode == "rui":   # the CSS_CHAR hand sits on the icon centre; the puck is the tip
+        f1 = s.move("css", start, -TIP[0], -TIP[1])
+        s.press("css", f1 + 2, "A")
         nxt = s.move("css", start, -TIP[0], -TIP[1], port=2)
         s.press("css", nxt + 2, "A", port=2)
     else:
+        s.press("css", start, "A")
         s.press("css", start, "A", port=2)
     return s
 
@@ -276,8 +278,7 @@ def route_css(mode, variant):
 
 def route_sss(mode, variant):
     s = to_vs_css(Script())
-    env = p1_pin(mode, "fox")
-    env["MELEE_TEST_CSS_CHAR"] = ("-," if mode == "rui" else "%d," % EXT["fox"]) + str(EXT["falco"])
+    env = {"MELEE_TEST_CSS_CHAR": "%d,%d" % (EXT["fox"], EXT["falco"])}
     css_pick_both(s, mode)
     s.press("css", 170, "START")
     # The stage select starts about 1 s after START; inputs below count from the select's own start
@@ -350,6 +351,12 @@ OVERRIDES = {
     "banner_game_team": "banner=game;wteam=1",
     "banner_time": "banner=time",
     "banner_go": "banner=go",
+    # HUD size: Standard / Compact pairs (the compact-HUD spec's mockup values, invented names).
+    "size_2p": "names=ACE,RIVAL;dmg=64,103;stocks=4,3;hits=1:15@290",
+    "size_4p": "dmg=13,143,7,79;stocks=4,2,4,1;hits=0:13@290",
+    "size_teams": "names=ACE,RIVAL,PUFF,SAGE;dmg=52,0,187,87;stocks=3,4,1,2;hits=3:9@290",
+    # In-match notifications pushed on the overlay's 200th match frame (tone|title|body|prompt@frame).
+    "size_toasts": "toast=p2|SAGE IS ONLINE||1@200/warn|CONNECTION UNSTABLE|142 ms|0@200",
 }
 MATRIX_DAMAGE = (0, 60, 120, 180)
 
@@ -371,8 +378,9 @@ def route_match(mode, variant):
     if base == "reduced":
         base, mods = "hud", mods | {"reduced"}
     s = to_vs_css(Script())
-    env = p1_pin(mode, "fox")
-    env["MELEE_TEST_CSS_CHAR"] = ("-," if mode == "rui" else "%d," % EXT["fox"]) + str(EXT["falco"])
+    # Both hands start on their fighters (MELEE_TEST_CSS_CHAR): the Redesigned roster's grid moved
+    # (three rows), so a pinned P1 hand from the old two-row geometry no longer lands on Fox.
+    env = {"MELEE_TEST_CSS_CHAR": "%d,%d" % (EXT["fox"], EXT["falco"])}
     env["MELEE_TEST_VS_STAGE"] = "31"            # Battlefield, no stage select
     args, snap = [], []
     start_at = 170
@@ -381,6 +389,8 @@ def route_match(mode, variant):
     for m in mods:
         if m.startswith("stg_"):   # any base on another stage: '+stg_ys'
             stage = STAGE_VARIANTS[m[4:]]
+    if stage is None and os.environ.get("RUI_CAPTURE_STAGE"):   # --stage: every match route
+        stage = STAGE_VARIANTS[os.environ["RUI_CAPTURE_STAGE"]]
     if stage is not None:
         env["MELEE_TEST_VS_STAGE"] = str(stage)
     if base == "teams":
@@ -390,7 +400,7 @@ def route_match(mode, variant):
     else:
         css_pick_both(s, mode)
     if base in ("four", "teams"):
-        args = ["--match", MATCH_FOUR]
+        args = ["--match", MATCH_FOUR.replace("31:", "%s:" % env["MELEE_TEST_VS_STAGE"], 1)]
     elif base.startswith("cpu4"):
         args = ["--match", MATCH_CPU4.replace("31:", "%s:" % env["MELEE_TEST_VS_STAGE"], 1)]
     elif base == "walkoff4" or (mx and mx.group(1) == "4"):
@@ -400,6 +410,10 @@ def route_match(mode, variant):
         snap.append("dmg=" + ",".join([mx.group(3)] * 4))
     if base == "columns" or "cols" in mods:
         env["RUI_SETTING_redesigned_ui_hud_layout"] = "1"
+    if "centre" in mods:
+        env["RUI_SETTING_redesigned_ui_hud_layout"] = "0"
+    if "compact" in mods:   # HUD size: Compact (every HUD shot gets a Compact twin)
+        env["RUI_SETTING_redesigned_ui_hud_size"] = "1"
     if "reduced" in mods:
         env["RUI_SETTING_redesigned_ui_motion"] = "1"
     if "off" in mods:
@@ -662,6 +676,16 @@ SHOTS += [
     ("banner", "game_team_ov", "match", "teams+ov:banner_game_team", "02:02", 320, "still", "GAME! won by the blue team (forced banner)"),
     ("banner", "game_fd_ov", "match", "fd+ov:banner_game_p1", "02:02", 320, "still", "GAME! on Final Destination (forced banner, P1)"),
 ]
+# HUD size (Standard / Compact, compact-HUD spec): each layout once per size.
+for _size, _mod in (("std", ""), ("compact", "+compact")):
+    SHOTS += [
+        ("size_%s" % _size, "2p_columns", "match", "hud+ov:size_2p" + _mod, "02:02", 320, "still", "HUD size %s: 1v1, Columns" % _size),
+        ("size_%s" % _size, "4p_columns", "match", "four+ov:size_4p" + _mod, "02:02", 320, "still", "HUD size %s: four players, Columns" % _size),
+        ("size_%s" % _size, "2p_centre", "match", "hud+centre+ov:size_2p" + _mod, "02:02", 320, "still", "HUD size %s: 1v1, Centre" % _size),
+        ("size_%s" % _size, "4p_teams", "match", "teams+ov:size_teams" + _mod, "02:02", 320, "still", "HUD size %s: teams" % _size),
+        ("size_%s" % _size, "toast_4p", "match", "four+ov:size_4p+ov:size_toasts" + _mod, "02:02", 320, "still", "HUD size %s: two notifications in a four-player match" % _size),
+        ("size_%s" % _size, "toast_2p", "match", "hud+ov:size_2p+ov:size_toasts" + _mod, "02:02", 320, "still", "HUD size %s: two notifications in a 1v1" % _size),
+    ]
 # The vanilla Training menu, one still per value of every row (review round 2, ruling 1). Run with
 # --rui off; the wording of the Redesigned Training pause is transcribed from these.
 for _raw, _n in TRAINING_VALUES.items():
@@ -1041,6 +1065,8 @@ def main():
                          "'slippi' (the Slippi 16:9 code, --widescreen)")
     ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
+    ap.add_argument("--stage", choices=sorted(STAGE_VARIANTS),
+                    help="play every match route on this stage instead of Battlefield (e.g. ys, dl, fod)")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--iso", type=Path)
     ap.add_argument("--jobs", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))
@@ -1059,6 +1085,8 @@ def main():
     if args.compare:
         compare(args.compare[0], args.compare[1], args.out)
         return 0
+    if args.stage:
+        os.environ["RUI_CAPTURE_STAGE"] = args.stage
     if not re.fullmatch(r"\d{3,5}x\d{3,5}", args.res):
         ap.error("--res must look like 1920x1080")
     exe = args.exe or next((p for p in EXE_CANDIDATES if p.is_file()), None)

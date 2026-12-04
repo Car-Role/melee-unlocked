@@ -19,6 +19,19 @@ inline void reset(MatchState& s) {
   s.active = false;
 }
 
+// More simulation frames than this between two drawn frames means the overlay was not drawing
+// (switched off, or the host showed something else: lab view, full-window settings, a spectate
+// view): the HUD's held values are stale.
+constexpr uint32_t kResyncFrames = 12;
+
+// Re-seeds the HUD from the next snapshot without animation: what changed while nothing was drawn
+// (damage, stocks, the clock) is the state to show, not hits, delta chips or stock slashes.
+inline void resync(MatchState& s) {
+  for (auto& p : s.hud.plate) p = hud::PlateState{};   // seen = false: update_plate seeds it quietly
+  s.hud.timer_last_sec = -1;
+  s.hud.timer_tick_age = 10.0f;
+}
+
 inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAssetBank& bank, MatchState& st,
                               const MuRedesignedUiSnapshot& snap, const std::string (&online)[4], ImVec2 pic_min,
                               ImVec2 pic_max, float dt, const hud::Presentation& pres, float lift_px, float ws_factor) {
@@ -26,6 +39,8 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   if (!st.active || snap.frame_counter < st.last_frame_counter) {
     reset(st);
     st.active = true;
+  } else if (snap.frame_counter - st.last_frame_counter > kResyncFrames) {
+    resync(st);
   }
   st.last_frame_counter = snap.frame_counter;
   dt = motion::clamp_dt(dt);
@@ -59,9 +74,9 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   // over-fighter chips, timer, plates, delta chips, banners, pause. A chip never covers the timer
   // or a plate, and the game's own lens picture is under all of it.
   if (hud_on) {
-    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, true);
-    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, false);
-    hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, frozen);
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, true, &bank, pres.lens_fallback, pres.colorblind_ports);
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, false, &bank, pres.lens_fallback, pres.colorblind_ports);
+    hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, frozen, pres.size == hud::Size::Compact);
     hud::draw_plates(dl, fonts, bank, st.hud, snap, online, g, pres, lift_px);
     hud::draw_delta_chips(dl, fonts, st.hud);
     if (!frozen) banners::draw(dl, fonts, st.banners, snap, g);

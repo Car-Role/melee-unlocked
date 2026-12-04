@@ -648,7 +648,8 @@ mu_boundary_fixture(fod_scenery "${D}/src/melee/gr/grizumi.c"
 # The select screens in a console session (docs/redesigned-ui/live-3d.md 5.10; review M1): the shipping
 # session rule, both screens' switches and the hit-box sync, with each session condition true in turn.
 mu_boundary_fixture(rui_session "${CMAKE_CURRENT_SOURCE_DIR}/shim/mu_redesigned_ui.c"
-  rui_test_session mu_rui_session_vanilla mu_rui_css_active mu_rui_sss_active rui_bounds_log mu_rui_sync_css_bounds)
+  rui_test_session mu_rui_session_vanilla mu_rui_css_active mu_rui_sss_active rui_bounds_log mu_rui_sync_css_bounds
+  rui_clampi rui_decode_sjis_name rui_rules_compose rui_name_compose rui_count_lr_edges)
 target_include_directories(mu_rui_session_test PRIVATE "${REPO}/port/runtime/abi")
 
 add_test(NAME native_collision_geometry

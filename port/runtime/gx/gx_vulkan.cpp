@@ -85,6 +85,8 @@ void vulkan_forget_failed_starts() {}
 #include "texture_pack.h"
 #include "imgui.h"
 #include "backends/imgui_impl_vulkan.h"
+#include "live_fighter_vulkan.h"   // the Redesigned UI's live GPU fighters (header-only)
+#include "stb/stb_image_write.h"
 #endif
 #include <algorithm>
 #include <array>
@@ -524,6 +526,7 @@ class VulkanBackend final : public Backend {
     if (!opts_.prewarm_only) { std::error_code ec; std::filesystem::remove(shader_cache_dir() / "startup.pending", ec); }
 #ifdef GX_PC_SETTINGS
     if (opts_.pc_settings) create_settings_ui();
+    live_fighters_start();
 #endif
     host::log("vulkan: %s, internal resolution EFB x%d (window %dx%d), %s", device_name_.c_str(), scale_, client_w_, client_h_,
               present_mode_ == VK_PRESENT_MODE_FIFO_KHR ? "vsync" : present_mode_ == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "immediate");
@@ -554,6 +557,9 @@ class VulkanBackend final : public Backend {
     fg_presenter_wait(); fg_presenter_stop();
 #endif
     vkDeviceWaitIdle(device_);
+#ifdef GX_PC_SETTINGS
+    live_fighters_stop(!host::process_ending());   // its threads end; its objects go before the overlay's
+#endif
     // The last save, on the saver thread, while the pipeline cache and the device still exist.
     cache_saver_.stop();
     log_pipeline_stats("session", cache_saver_.saved_bytes());
@@ -1749,6 +1755,7 @@ class VulkanBackend final : public Backend {
       pending_white_ = false;
     }
 #ifdef GX_PC_SETTINGS
+    live_fighters_begin(f.cmd);   // the live GPU fighters' textures, for the overlay about to be built
     if (settings_ui_ready()) {
       if (settings_textures_dirty()) drop_textures();
       settings_set_game_aspect(presented_aspect(opts_, client_w_, client_h_, frame_widenable_));
@@ -1762,6 +1769,7 @@ class VulkanBackend final : public Backend {
         if (opts_.vsync != old_vsync) swapchain_dirty_ = true;
       }
     }
+    live_fighters_render(f.cmd);   // into their own textures, before anything of the frame
 #endif
     // Alt+Enter, and coming back from Alt+Tab in exclusive fullscreen (Windows left it; it is
     // entered again), as the Direct3D renderers handle them.
@@ -3465,6 +3473,150 @@ class VulkanBackend final : public Backend {
   }
   SettingsState settings_state_;
   bool settings_ready_ = false;
+
+  // ---- The Redesigned UI's live GPU fighters (live_fighter.h, live_fighter_vulkan.h) ----
+  std::shared_ptr<gx::live_fighter::VulkanRenderer> live_fighter_;
+  bool live_fighter_backend_set_ = false;
+  VkImageView live_fighter_view_[gx::live_fighter::kSlots] = {};
+  VkDescriptorSet live_fighter_tex_[gx::live_fighter::kSlots] = {};   // the overlay's ImTextureID per slot
+  uint64_t live_fighter_log_frame_ = 0;
+  // Generations apart from the other backends' (live_fighter::set_backend): nothing prepared for one
+  // device is ever drawn by another.
+  static uint64_t next_live_generation() {
+    static std::atomic<uint64_t> g{3ull << 48};
+    return ++g;
+  }
+  static bool live_fighter_png(const char* path, int w, int h, const uint8_t* rgba) {
+    const bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+    host::log("live fighters: %s %s", ok ? "saved" : "could not save", path);
+    return ok;
+  }
+  void live_fighters_start() {
+    if (!settings_ready_ || !gx::live_fighter::enabled() || live_fighter_) return;
+    gx::live_fighter::VulkanContext c;
+    c.device = device_;
+    c.get_device_proc = vkGetDeviceProcAddr;
+    vkGetPhysicalDeviceMemoryProperties(physical_, &c.memory);
+    c.limits = limits_;
+    c.timestamp_bits = timestamp_bits_;
+    c.frames = kFrames;
+    // SPIR-V from the disk cache or DXC (spirv_for: one compile at a time, shared with the pipeline worker)
+    c.compile = [](const std::string& hlsl, bool vertex, const char* entry, std::string* error) {
+      try {
+        return spirv_for(hlsl, vertex, entry, false);
+      } catch (const std::exception& e) {
+        *error = e.what();
+        return std::vector<uint32_t>{};
+      }
+    };
+    live_fighter_ = std::make_shared<gx::live_fighter::VulkanRenderer>();
+    live_fighter_->log_ = [](const char* line) { host::log("%s", line); };
+    live_fighter_->start_init(c);   // shaders and pipelines on a thread: the sheets play until it is done
+  }
+  // The device is idle (or lost). `destroy`: every object goes (the overlay's descriptors too);
+  // without it (the process ends) only the threads are joined.
+  void live_fighters_stop(bool destroy) {
+    if (!live_fighter_) return;
+    gx::live_fighter::set_supported(false);
+    gx::live_fighter::set_backend(nullptr, next_live_generation());   // nothing prepared for this device is used again
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) gx::live_fighter::set_texture(i, 0, 0, 0);
+    if (destroy && settings_ready_) {
+      for (VkDescriptorSet& t : live_fighter_tex_) {
+        if (t) ImGui_ImplVulkan_RemoveTexture(t);
+        t = VK_NULL_HANDLE;
+      }
+    }
+    live_fighter_->shutdown(destroy);   // runs what was retired (the older descriptors) first
+    live_fighter_.reset();
+  }
+  void live_fighters_begin(VkCommandBuffer cmd) {
+    if (!live_fighter_) return;
+    if (!live_fighter_backend_set_ && live_fighter_->init_done()) {
+      live_fighter_backend_set_ = true;
+      if (live_fighter_->ready()) {
+        auto r = live_fighter_;
+        gx::live_fighter::set_backend([r](const gx::live_fighter::Asset& a) { return r->prepare(a); }, next_live_generation());
+        host::log("vulkan: live GPU fighters on (Redesigned UI doors and VS Splash; made in %.0f ms off the render thread)",
+                  live_fighter_->init_ms());
+      } else {
+        host::log("vulkan: live GPU fighters unavailable (%s %s); the idle sheets play instead", live_fighter_->error().c_str(),
+                  live_fighter_->shader_error().c_str());
+      }
+    }
+    const bool on = live_fighter_backend_set_ && live_fighter_->ready() && settings_ready_;
+    gx::live_fighter::set_supported(on);
+    gx::live_fighter::begin_frame();
+    if (!on) return;
+    live_fighter_->begin(cmd, slot_);   // this frame slot's fence was waited: what it kept alive goes
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) {
+      int w = 0, h = 0;
+      gx::live_fighter::wanted_size(i, &w, &h);
+      VkImageView view = VK_NULL_HANDLE;
+      if (w > 0 && h > 0) {
+        w = std::min(w, gx::live_fighter::kMaxSide);
+        h = std::min(h, gx::live_fighter::kMaxSide);
+        // A texture of the asked size, or none while one is made on a thread (the still portrait shows)
+        view = live_fighter_->request(cmd, i, w, h);
+      } else if (live_fighter_->has_target(i)) {
+        live_fighter_->drop_target(i);
+      }
+      const VkImageView kept = live_fighter_->target_view(i);   // the slot's texture, ready or not yet resized
+      if (kept != live_fighter_view_[i]) {
+        // The overlay's descriptor follows the slot's texture; the old one goes once no frame uses it
+        if (live_fighter_tex_[i]) {
+          const VkDescriptorSet old = live_fighter_tex_[i];
+          live_fighter_->retire([old] { ImGui_ImplVulkan_RemoveTexture(old); });
+        }
+        live_fighter_tex_[i] = kept ? ImGui_ImplVulkan_AddTexture(live_fighter_->sampler(), kept,
+                                                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+                                    : VK_NULL_HANDLE;
+        live_fighter_view_[i] = kept;
+      }
+      gx::live_fighter::set_texture(i, view ? (uint64_t)live_fighter_tex_[i] : 0, w, h);
+    }
+  }
+  void live_fighters_render(VkCommandBuffer cmd) {
+    if (!live_fighter_ || !live_fighter_backend_set_ || !live_fighter_->ready()) return;
+    gx::live_fighter::SlotDraw draws[gx::live_fighter::kSlots];
+    const int n = gx::live_fighter::take_draws(draws);
+    static const std::string dump_dir = [] {
+      const char* v = std::getenv("MELEE_RUI_LIVE_GPU_DUMP");
+      return std::string(v ? v : "");
+    }();
+    static std::unordered_set<uint64_t> dumped;
+    const double now = host::now_seconds();
+    for (int k = 0; k < n; ++k) {
+      gx::live_fighter::log_draw(draws[k], now);
+      if (!dump_dir.empty()) {
+        const uint64_t key = (uint64_t)draws[k].ckind << 40 | (uint64_t)draws[k].costume << 32 |
+                             (uint64_t)draws[k].w << 16 | (uint64_t)draws[k].h;
+        if (dumped.insert(key).second) {
+          char path[1024];
+          std::snprintf(path, sizeof path, "%s/live_%02d_c%d_%dx%d.png", dump_dir.c_str(), draws[k].ckind, draws[k].costume,
+                        draws[k].w, draws[k].h);
+          live_fighter_->dump_next(draws[k].slot, path, live_fighter_png);
+        }
+      }
+    }
+    live_fighter_->render(cmd, draws, n);
+    if (n > 0 && (!live_fighter_log_frame_ || frame_counter_ >= live_fighter_log_frame_)) {
+      // The budget line, every 600 frames that drew (averages over them; the first apart)
+      const bool first = !live_fighter_log_frame_;
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      if (first) {
+        host::log("live fighters: first frame %.1f us on the render thread (buffers copied to the GPU)", rt);
+      } else {
+        const gx::live_fighter::Stats st = gx::live_fighter::stats();
+        host::log("live fighters: %d drawn; over %d frames render thread %.1f us (worst %.1f), GPU %.1f us; %d assets "
+                  "(%d building, %llu built, %llu failed, last %.0f ms), %d targets",
+                  live_fighter_->slots_drawn(), nf, rt, rt_max, g, st.assets, st.building, (unsigned long long)st.builds,
+                  (unsigned long long)st.build_fails, st.build_ms_last, live_fighter_->targets_live());
+      }
+    }
+  }
   VkPipeline imgui_picture_pipeline_ = VK_NULL_HANDLE;   // the overlay for the preset's picture texture
   ImGui_ImplVulkan_PipelineInfo card_info_{};
   std::map<VkSampleCountFlagBits, VkPipeline> card_pipelines_;   // the overlay for the EFB, by sample count

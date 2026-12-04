@@ -24,21 +24,66 @@ struct PauseState {
   int pauser = -1;
   MuRedesignedUiSnapshot last{};   // the last paused snapshot, drawn while leaving
   mo::Spring training_cursor;      // the Training menu's highlight plate, in rows
+  // P21 (DIRECTION 6.11): blade hides while pauser rotates pause camera, restores 400 ms after release.
+  bool cam_active = false;
+  bool cam_hidden = false;
+  float cam_release_age = 10.0f;
+  float cam_slide_t = 0.0f;        // 0 = at rest, 1 = slid completely out
 };
 
 inline void reset(PauseState& s) { s = PauseState{}; }
 
 constexpr float kLeave = 0.100f;
+constexpr float kCamRestoreDelay = 0.400f;   // 400 ms after stick release (6.11)
 
 inline void update(PauseState& st, const MuRedesignedUiSnapshot& snap, bool owned, float dt) {
   if (owned) {
-    if (!st.was_paused) { st.age = 0.0f; st.was_paused = true; }
-    else st.age += dt;
+    if (!st.was_paused) {
+      st.age = 0.0f;
+      st.was_paused = true;
+      st.cam_active = false;
+      st.cam_hidden = false;
+      st.cam_release_age = 10.0f;
+      st.cam_slide_t = 0.0f;
+    } else {
+      st.age += dt;
+    }
     st.out_age = 10.0f;
     st.last = snap;
+
+    const bool cam_now = (snap.snapshot_version >= 7u && snap.match_pause_camera_active != 0 &&
+                          snap.match_is_training_pause == 0);
+    if (cam_now) {
+      st.cam_active = true;
+      st.cam_hidden = true;
+      st.cam_release_age = 0.0f;
+    } else {
+      if (st.cam_active) {
+        st.cam_active = false;
+        st.cam_release_age = 0.0f;
+      } else {
+        st.cam_release_age += dt;
+      }
+      if (st.cam_hidden && st.cam_release_age >= kCamRestoreDelay) {
+        st.cam_hidden = false;
+      }
+    }
+    const float kCamOut = mo::kBase * mo::kExitScale;   // base * 0.6 (108 ms)
+    const float kCamIn = mo::kBase;                     // base (180 ms)
+    if (mo::off()) {
+      st.cam_slide_t = st.cam_hidden ? 1.0f : 0.0f;
+    } else if (st.cam_hidden) {
+      st.cam_slide_t = std::min(1.0f, st.cam_slide_t + dt / kCamOut);
+    } else {
+      st.cam_slide_t = std::max(0.0f, st.cam_slide_t - dt / kCamIn);
+    }
   } else {
     if (st.was_paused) { st.was_paused = false; st.out_age = 0.0f; }
     else st.out_age += dt;
+    st.cam_active = false;
+    st.cam_hidden = false;
+    st.cam_release_age = 10.0f;
+    st.cam_slide_t = 0.0f;
   }
 }
 
@@ -49,9 +94,19 @@ inline float leave_alpha(const PauseState& st) {
   return 1.0f - mo::clamp01(st.out_age / kLeave);
 }
 
+// Visibility multiplier for the blade while the pause camera is rotating (P21).
+inline float cam_blade_alpha(const PauseState& st) {
+  if (mo::off()) return st.cam_hidden ? 0.0f : 1.0f;
+  if (mo::reduced()) return 1.0f - mo::clamp01(st.cam_slide_t);
+  return (st.cam_slide_t >= 0.999f) ? 0.0f : 1.0f;
+}
+
 inline void draw_scrim(ImDrawList* dl, const PauseState& st, const theme::SwissGrid& g) {
   float a = st.was_paused ? (mo::off() ? 1.0f : mo::clamp01(st.age / mo::kFast)) : leave_alpha(st);
   if (a <= 0.0f) return;
+  // Lighten scrim while rotating pause camera so the frozen stage is clear under the viewfinder.
+  a *= (1.0f - 0.65f * mo::clamp01(st.cam_slide_t));
+  if (a <= 0.005f) return;
   dl->AddRectFilled(g.pic_min, g.pic_max, tok::void_(tok::kScrimOverGame * a));
 }
 
@@ -131,7 +186,14 @@ inline float blade_slide(const PauseState& st, const theme::SwissGrid& g, const 
   const float rest_mid = (g.safe_x0 - g.pic_min.x) + K.edge_x(540.0f) * u;   // edge at mid-height, from the picture's left
   const float reach_in = 0.6f * rest_mid;
   const float reach_out = (g.safe_x0 - g.pic_min.x) + (K.bottom_x + 1080.0f * theme::kTanSlant + 160.0f) * u;
-  if (!leaving) return -reach_in * mo::enter(st.age, mo::kBase, mo::kSnap).travel;
+  if (!leaving) {
+    float slide = -reach_in * mo::enter(st.age, mo::kBase, mo::kSnap).travel;
+    if (st.cam_slide_t > 0.0f && mo::full()) {
+      const float k = st.cam_hidden ? mo::exit(st.cam_slide_t) : (1.0f - mo::snap(1.0f - st.cam_slide_t));
+      slide -= reach_out * k;
+    }
+    return slide;
+  }
   if (mo::full()) return -reach_out * mo::exit(mo::clamp01(st.out_age / kLeave));
   return 0.0f;
 }
@@ -308,18 +370,19 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
   const int pauser = training ? 0 : ((snap.match_pauser >= 0 && snap.match_pauser < 4) ? snap.match_pauser : -1);
   const int team = (pauser >= 0 && snap.match_is_teams) ? snap.hud_players[pauser].team : -1;
   // A CPU pauser keeps its port colour (3.1); with no pauser the edge and plate are paper.
-  const ImU32 pc = pauser >= 0 ? theme::port_bright(pauser, team, false) : tok::paper();
-  const ImU32 pdeep = pauser >= 0 ? theme::port_deep(pauser, team, false) : tok::void_(tok::kHardShadow);
+  const ImU32 pc = pauser >= 0 ? theme::port_bright_for(pauser, team, false) : tok::paper();
+  const ImU32 pdeep = pauser >= 0 ? theme::port_deep_for(pauser, team, false) : tok::void_(tok::kHardShadow);
   const bool leaving = !st.was_paused;
+  const float bvis = vis * cam_blade_alpha(st);
   const float slide = blade_slide(st, g, K);
   auto X = [&](float x_u) { return g.safe_x0 + x_u * u + slide; };
 
   if (back) {
-    draw_blade(dl, g, K, pc, vis, slide);
+    if (bvis > 0.005f) draw_blade(dl, g, K, pc, bvis, slide);
     return;
   }
 
-  {
+  if (bvis > 0.005f) {
     // Everything on the blade rides with it and is clipped to its current shape on every frame of
     // the open and the close (round 2, P12): nothing is drawn on the bare picture right of its edge.
     const float edge_bottom = g.safe_x0 + K.bottom_x * u + slide;
@@ -330,10 +393,10 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
     const mo::Entrance ev = leaving ? mo::Entrance{} : mo::enter_value(st.age, mo::kBase, mo::kSnap);
     const float lead = -22.0f * u * ev.travel;
     const float cx = X(K.content_x) + lead;
-    draw_heading(dl, f, snap, g, K, cx, vis, pc, pauser, training ? "TRAINING" : "PAUSED");
+    draw_heading(dl, f, snap, g, K, cx, bvis, pc, pauser, training ? "TRAINING" : "PAUSED");
 
     if (training) {
-      draw_training_rows(dl, f, st, snap, g, K, g.safe_x0 + K.content_x * u, vis, pc, pdeep, dt, slide);
+      draw_training_rows(dl, f, st, snap, g, K, g.safe_x0 + K.content_x * u, bvis, pc, pdeep, dt, slide);
     } else {
       // ---- Rows: only the actions the game allows, each with its own buttons ----
       enum Kind { Continue, Camera, ZRow, Quit };
@@ -351,7 +414,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
         const float row_top = g.uy(row_top_u), row_h = K.row_h * u, mid = g.uy(mid_u);
         const bool primary = rows[i] == Continue;
         const mo::Entrance e = leaving ? mo::Entrance{} : mo::enter(st.age, mo::kBase, mo::kSnap, mo::stagger(i));
-        const float ra = (primary || leaving || !mo::full()) ? vis : e.alpha * vis;
+        const float ra = (primary || leaving || !mo::full()) ? bvis : e.alpha * bvis;
         const float dx = primary ? lead : -22.0f * u * e.travel;
         const float rx = X(K.btn_right(mid_u)) + dx;   // the buttons' right ends, parallel to the edge
         const float gap = 6.0f * gu;
@@ -361,8 +424,8 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
           const float px0 = std::min(g.pic_min.x, 0.0f) - 150.0f * u + dx + slide;
           const float px1 = std::min(X(K.plate_x), X(K.edge_x(row_top_u + K.row_h) - 24.0f)) + dx;
           theme::blade(dl, ImVec2(px0 + 8.0f * u, row_top + 8.0f * u), ImVec2(px1 + 8.0f * u, row_top + row_h + 8.0f * u),
-                       theme::mul_alpha(pdeep, vis), mid + 8.0f * u);
-          theme::blade(dl, ImVec2(px0, row_top), ImVec2(px1, row_top + row_h), theme::mul_alpha(pc, vis), mid);
+                       theme::mul_alpha(pdeep, bvis), mid + 8.0f * u);
+          theme::blade(dl, ImVec2(px0, row_top), ImVec2(px1, row_top + row_h), theme::mul_alpha(pc, bvis), mid);
         }
         // Buttons right-aligned at rx, an optional label after them.
         auto glyph_row = [&](const theme::Glyph* gl, int count, const char* label) {

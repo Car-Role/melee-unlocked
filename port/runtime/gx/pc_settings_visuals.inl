@@ -164,6 +164,9 @@ static bool settings_page_shown(int active_tab, int page) {
 }
 
 static int g_settings_form_style = 0;
+static ImFont* g_settings_rui_heading_font = nullptr;
+static ImFont* g_settings_rui_body_font = nullptr;
+static ImFont* g_settings_rui_mono_font = nullptr;
 static ImFont* settings_heading_font();
 static ImU32 settings_accent(int appearance);
 
@@ -192,7 +195,8 @@ static void settings_section(const char* title) {
   const bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
   if (g_settings_form_style == 8) {
     gx::redesigned::settings_theme::draw_section_header(
-        draw, settings_heading_font(), at, width, height, title, open, hot, settings_accent(8));
+        draw, g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font(),
+        at, width, height, title, open, hot, settings_accent(8));
   } else {
     draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), hot ? IM_COL32(255, 255, 255, 22) : IM_COL32(255, 255, 255, 10), 5.0f);
     const float mid = at.y + height * 0.5f, s = ImGui::GetFontSize() * 0.32f;
@@ -237,10 +241,10 @@ static void settings_search_box() {
     ImGui::SetKeyboardFocusHere();
   ImGui::SetNextItemWidth(-1.0f);
   if (g_settings_form_style == 8) {
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.032f, 0.052f, 0.088f, 0.94f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.055f, 0.086f, 0.140f, 0.96f));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.062f, 0.098f, 0.160f, 0.98f));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.063f, 0.075f, 0.169f, 0.98f));        // ink-800
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0.094f, 0.110f, 0.239f, 1.0f));  // ink-700
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0.094f, 0.110f, 0.239f, 1.0f));   // ink-700
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(28.0f, 7.0f));
     ImGui::InputTextWithHint("##settings_search", "Search all settings (Ctrl+F)", g_search_text, sizeof g_search_text);
     const ImVec2 sa = ImGui::GetItemRectMin(), sb = ImGui::GetItemRectMax();
@@ -356,7 +360,7 @@ static ImU32 settings_accent_for(int appearance, int variant) {
     {IM_COL32(100,154,220,255),IM_COL32(173,183,195,255),IM_COL32(80,168,133,255),IM_COL32(220,157,73,255)},
     {IM_COL32(49,92,168,255),IM_COL32(92,111,137,255),IM_COL32(49,122,86,255),IM_COL32(154,97,49,255)},
     {IM_COL32(49,92,168,255),IM_COL32(92,111,137,255),IM_COL32(49,122,86,255),IM_COL32(154,97,49,255)},
-    {IM_COL32(230,52,68,255),IM_COL32(42,138,242,255),IM_COL32(34,211,153,255),IM_COL32(226,234,246,255)}};
+    {IM_COL32(255,214,10,255),IM_COL32(91,108,255,255),IM_COL32(46,230,166,255),IM_COL32(244,246,255,255)}};
   return palette[std::clamp(appearance,0,8)][std::clamp(variant,0,3)];
 }
 static ImU32 settings_accent(int appearance) {
@@ -390,6 +394,7 @@ static ImU32 settings_palette_tint(int appearance, ImU32 source) {
 struct SettingsAppearanceScope {
   bool old = false;
   bool rui = false;
+  bool rui_font = false;
   ImGuiStyle saved;
   explicit SettingsAppearanceScope(int appearance) {
     old = appearance == 7;
@@ -402,60 +407,68 @@ struct SettingsAppearanceScope {
       ImGui::PushFont(settings_old_font());
       return;
     }
+    if (rui && g_settings_rui_body_font) {
+      ImGui::PushFont(g_settings_rui_body_font);
+      rui_font = true;
+    }
     const ImVec4 accent = ImGui::ColorConvertU32ToFloat4(settings_accent(appearance));
     const ImVec4 muted = appearance == 0 ? ImVec4(0.17f,0.06f,0.14f,1) :
         appearance == 2 ? ImVec4(0.18f,0.21f,0.25f,1) :
-        appearance == 8 ? ImVec4(0.060f,0.092f,0.150f,0.92f) : ImVec4(0.10f,0.15f,0.22f,1);
-    // Keep white button/combo text razor-legible even on the light Obsidian Platinum palette.
+        appearance == 8 ? ImVec4(0.094f,0.110f,0.239f,1.0f) : ImVec4(0.10f,0.15f,0.22f,1);  // ink-700 for Main Stage
+    // Keep text razor-legible on bright Main Stage accents (Signal Yellow, Emerald, Paper).
     const float accent_luma = 0.299f * accent.x + 0.587f * accent.y + 0.114f * accent.z;
-    const ImVec4 rui_hot = (rui && accent_luma > 0.72f)
-                               ? ImVec4(accent.x * 0.34f, accent.y * 0.38f, accent.z * 0.44f, 0.98f)
-                               : ImVec4(accent.x * 0.80f, accent.y * 0.80f, accent.z * 0.80f, 0.96f);
-    const ImVec4 rui_act = (rui && accent_luma > 0.72f)
-                               ? ImVec4(accent.x * 0.44f, accent.y * 0.48f, accent.z * 0.55f, 1.0f)
+    const ImVec4 rui_hot = (rui && accent_luma > 0.54f)
+                               ? ImVec4(0.141f, 0.165f, 0.341f, 1.0f)  // ink-600
+                               : ImVec4(accent.x * 0.78f, accent.y * 0.78f, accent.z * 0.78f, 1.0f);
+    const ImVec4 rui_act = (rui && accent_luma > 0.54f)
+                               ? ImVec4(0.224f, 0.251f, 0.478f, 1.0f)  // ink-500
                                : accent;
-    ImGui::PushStyleColor(ImGuiCol_Button,muted);
+    ImGui::PushStyleColor(ImGuiCol_Button, rui ? ImVec4(0.063f, 0.075f, 0.169f, 1.0f) : muted);  // ink-800
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rui ? rui_hot : accent);
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, rui ? rui_act : accent);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg,muted);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, muted);
     ImGui::PushStyleColor(ImGuiCol_FrameBgHovered,
-                          rui ? ImVec4(0.095f + accent.x * 0.14f, 0.135f + accent.y * 0.14f, 0.210f + accent.z * 0.14f, 0.96f)
+                          rui ? ImVec4(0.141f, 0.165f, 0.341f, 1.0f)  // ink-600
                               : ImVec4(accent.x*.4f,accent.y*.4f,accent.z*.4f,1));
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, rui ? ImVec4(0.085f,0.125f,0.200f,0.98f) : muted);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab,accent);
-    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive,ImVec4(0.95f,0.96f,1,1));
-    ImGui::PushStyleColor(ImGuiCol_CheckMark,accent);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, rui ? ImVec4(0.141f, 0.165f, 0.341f, 1.0f) : muted);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, accent);
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0.957f, 0.965f, 1.0f, 1.0f));  // paper
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, accent);
     ImGui::PushStyleColor(ImGuiCol_Header,
-                          rui ? ImVec4(accent.x * 0.32f, accent.y * 0.32f, accent.z * 0.32f, 0.88f)
+                          rui ? ImVec4(0.094f, 0.110f, 0.239f, 1.0f)  // ink-700
                               : ImVec4(accent.x*.55f,accent.y*.55f,accent.z*.55f,1));
     ImGui::PushStyleColor(ImGuiCol_HeaderHovered, rui ? rui_hot : accent);
     ImGui::PushStyleColor(ImGuiCol_HeaderActive, rui ? rui_act : accent);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, rui ? ImVec4(0.036f,0.055f,0.092f,0.97f) : ImVec4(0.04f,0.055f,0.085f,0.99f));
-    ImGui::PushStyleColor(ImGuiCol_NavCursor,accent);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding,appearance==1?10.0f:appearance==2?0.0f:appearance==8?2.5f:4.0f);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, rui ? ImVec4(0.039f, 0.047f, 0.110f, 0.98f) : ImVec4(0.04f,0.055f,0.085f,0.99f));  // ink-900
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, accent);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, appearance==1?10.0f:(appearance==2||appearance==8)?0.0f:4.0f);
     if (rui) {
-      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.025f, 0.042f, 0.072f, 0.0f));
-      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(1.0f, 1.0f, 1.0f, 0.16f));
-      ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.025f, 0.040f, 0.070f, 0.45f));
-      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.75f, 0.82f, 0.90f, 0.28f));
-      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(accent.x, accent.y, accent.z, 0.78f));
-      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, accent);
-      ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.96f, 0.98f, 0.99f, 0.18f));
-      ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImVec4(accent.x, accent.y, accent.z, 0.35f));
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.039f, 0.047f, 0.110f, 0.0f));
+      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.224f, 0.251f, 0.478f, 1.0f));         // ink-500 (#39407A)
+      ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.039f, 0.047f, 0.110f, 0.85f));   // ink-900
+      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.224f, 0.251f, 0.478f, 1.0f));  // ink-500
+      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, accent);
+      ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, ImVec4(0.957f, 0.965f, 1.0f, 1.0f));
+      ImGui::PushStyleColor(ImGuiCol_Separator, ImVec4(0.224f, 0.251f, 0.478f, 1.0f));      // ink-500
+      ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, ImVec4(accent.x, accent.y, accent.z, 0.32f));
+      ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.957f, 0.965f, 1.0f, 1.0f));             // paper (#F4F6FF)
+      ImGui::PushStyleColor(ImGuiCol_TextDisabled, ImVec4(0.557f, 0.592f, 0.788f, 1.0f));   // haze (#8E97C9)
       ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 8.0f);
-      ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 4.0f);
-      ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 2.0f);
-      ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 3.0f);
+      ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 0.0f);
+      ImGui::PushStyleVar(ImGuiStyleVar_GrabRounding, 0.0f);
+      ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
       ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
+      ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 0.35f);  // DIRECTION 6.13: Disabled 35% opacity
     }
   }
   ~SettingsAppearanceScope() {
     if (old) { ImGui::PopFont(); ImGui::GetStyle() = saved; }
     else {
-      if (rui) { ImGui::PopStyleVar(6); ImGui::PopStyleColor(8); }
+      if (rui) { ImGui::PopStyleVar(7); ImGui::PopStyleColor(10); }
       ImGui::PopStyleVar();
       ImGui::PopStyleColor(14);
+      if (rui_font) ImGui::PopFont();
     }
   }
 };
@@ -716,31 +729,50 @@ static void settings_page_footer(SettingsState& state, int appearance) {
     return;
   }
   if (appearance == 8) {
+    namespace st = gx::redesigned::settings_theme;
+    namespace tok = gx::redesigned::theme::tok;
+    const ImU32 accent = settings_accent(8);
+    ImFont* head_f = g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font();
     const float top = p.y + s.y - 46.0f;
-    draw->AddLine(ImVec2(p.x + 20.0f, top - 7.0f), ImVec2(p.x + s.x - 20.0f, top - 7.0f),
-                  IM_COL32(246, 249, 252, 58), 1.0f);
-    ImGui::SetCursorScreenPos(ImVec2(p.x + 20.0f, top));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.5f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.065f, 0.098f, 0.160f, 0.94f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.135f, 0.195f, 0.300f, 0.98f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.190f, 0.270f, 0.400f, 1.0f));
-    if (ImGui::Button(yougame::stdio_bridge() ? "RETURN##rui_return" : "F1  RETURN##rui_return", ImVec2(138.0f, 32.0f)))
-      state.open = false;
-    ImGui::PopStyleColor(3);
-    ImGui::PopStyleVar();
+    draw->AddRectFilled(ImVec2(p.x + 1.0f, top - 8.0f), ImVec2(p.x + s.x - 1.0f, top - 7.0f), tok::ink500());
+
+    // Primary / secondary blade: F1 RETURN
+    const ImVec2 ret_a(p.x + 20.0f, top);
+    const ImVec2 ret_b(ret_a.x + 140.0f, top + 32.0f);
+    ImGui::SetCursorScreenPos(ret_a);
+    if (settings_shaped_hit_button("##rui_return", ImVec2(140.0f, 32.0f))) state.open = false;
+    st::draw_blade_button(draw, head_f, ret_a, ret_b,
+                          yougame::stdio_bridge() ? "RETURN" : "F1 RETURN", 1,
+                          ImGui::IsItemHovered(), ImGui::IsItemActive(),
+                          ImGui::IsItemFocused(), accent);
+
     if (s.x >= 560.0f) {
-      draw->AddText(ImGui::GetFont(), 12.5f, ImVec2(p.x + 174.0f, top + 9.0f),
-                    IM_COL32(204, 218, 236, 196), "L / R  TABS    |    B  RAIL / CLOSE");
+      ImFont* mf = g_settings_rui_mono_font ? g_settings_rui_mono_font : ImGui::GetFont();
+      draw->AddText(mf, 13.0f, ImVec2(p.x + 176.0f, top + 9.0f),
+                    tok::haze(), "L / R  TABS    |    B  RAIL / CLOSE");
     }
+
+    // Destructive danger blade: QUIT GAME
     const float menu_x = p.x + s.x - 48.0f;
-    settings_quit_button(state, ImVec2(menu_x - quit_w - 10.0f, top), ImVec2(quit_w, 32.0f));
+    const float q_w = std::max(108.0f, quit_w + 10.0f);
+    const ImVec2 qa(menu_x - q_w - 12.0f, top);
+    const ImVec2 qb(qa.x + q_w, top + 32.0f);
+    ImGui::SetCursorScreenPos(qa);
+    if (settings_shaped_hit_button("##rui_quit", ImVec2(q_w, 32.0f))) state.confirm = SettingsState::Confirm::Quit;
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Close Melee Unlocked (asks first)");
+    st::draw_blade_button(draw, head_f, qa, qb, "QUIT GAME", 2,
+                          ImGui::IsItemHovered(), ImGui::IsItemActive(),
+                          ImGui::IsItemFocused(), accent);
+
+    // Overflow actions plate ("...")
     ImGui::SetCursorScreenPos(ImVec2(menu_x, top));
     if (settings_hit_button("##page_more", ImVec2(32, 32))) ImGui::OpenPopup("##settings_actions");
     const bool more_hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
     draw->AddRectFilled(ImVec2(menu_x, top), ImVec2(menu_x + 32, top + 32),
-                        more_hot ? IM_COL32(255, 255, 255, 22) : IM_COL32(16, 24, 38, 180), 2.5f);
-    draw->AddRect(ImVec2(menu_x, top), ImVec2(menu_x + 32, top + 32), IM_COL32(255, 255, 255, 42), 2.5f);
-    draw->AddText(ImVec2(menu_x + 7, top + 6), IM_COL32(236, 242, 252, 255), "...");
+                        more_hot ? tok::ink700() : tok::ink800(), 0.0f);
+    draw->AddRect(ImVec2(menu_x, top), ImVec2(menu_x + 32, top + 32),
+                  more_hot ? accent : tok::ink500(), 0.0f, 0, 1.0f);
+    draw->AddText(ImVec2(menu_x + 8, top + 6), tok::paper(), "...");
     if (ImGui::BeginPopup("##settings_actions")) {
       ImGui::TextDisabled(state.dirty ? "Saving changes..." : state.saved ? "Settings saved" : "Changes save automatically");
       ImGui::Separator();
@@ -869,16 +901,16 @@ static void settings_field_label(const char* label) {
   if (ImGui::GetCurrentWindow()->DC.IsSameLine)
     ImGui::NewLine();
   if (g_settings_form_style == 8 && label[0] != '#') {
-    // Restraint: reserve accent vertical bars strictly for major section headers & focused controls.
+    namespace tok = gx::redesigned::theme::tok;
     const ImVec2 start = ImGui::GetCursorScreenPos();
     const float x = ImGui::GetCursorPosX(), width = ImGui::GetContentRegionAvail().x;
     ImDrawList* draw = ImGui::GetWindowDrawList();
     constexpr float label_h = 24.0f;
-    draw->AddRectFilled(start, ImVec2(start.x + width, start.y + label_h), IM_COL32(14, 22, 36, 120), 2.0f);
-    draw->AddLine(ImVec2(start.x, start.y + label_h), ImVec2(start.x + width, start.y + label_h),
-                  IM_COL32(246, 249, 252, 22), 1.0f);
-    draw->AddText(settings_heading_font(), 14.5f, ImVec2(start.x + 6.0f, start.y + 4.0f),
-                  IM_COL32(226, 234, 246, 240), label);
+    draw->AddRectFilled(start, ImVec2(start.x + width, start.y + label_h), tok::ink800(), 0.0f);
+    draw->AddRectFilled(ImVec2(start.x, start.y + label_h - 1.0f), ImVec2(start.x + width, start.y + label_h),
+                        tok::ink500());
+    draw->AddText(ImGui::GetFont(), std::max(16.0f, ImGui::GetFontSize()),
+                  ImVec2(start.x + 8.0f, start.y + 3.0f), tok::mist(), label);
     ImGui::SetCursorPos(ImVec2(x, ImGui::GetCursorPosY() + label_h + 5.0f));
     ImGui::SetNextItemWidth(width);
     return;
@@ -951,11 +983,12 @@ static bool settings_toggle_draw(const char* label, bool* value) {
     draw->AddLine(strip[0],strip[1],settings_palette_tint(0,IM_COL32(215,49,144,160)),1.0f);
     if (nav_frame) settings_nav_frame(draw,strip);
   } else if (g_settings_form_style == 8) {
-    draw->AddRectFilled(a, b, focused ? IM_COL32(18, 28, 46, 215) : IM_COL32(11, 18, 30, 195), 2.5f);
+    namespace tok = gx::redesigned::theme::tok;
+    draw->AddRectFilled(a, b, focused ? tok::ink700() : tok::ink800(), 0.0f);
+    draw->AddRectFilled(ImVec2(a.x, b.y - 1.0f), b, tok::ink500());
     if (focused) {
-      draw->AddRectFilled(a, ImVec2(a.x + 2.5f, b.y), settings_accent(8));
+      gx::redesigned::settings_theme::draw_focus_ring(draw, a, b, settings_accent(8));
     }
-    draw->AddLine(ImVec2(a.x, b.y), b, IM_COL32(246, 249, 252, focused ? 56 : 28), 1.0f);
   } else if (g_settings_form_style == 3 || g_settings_form_style == 4) {
     draw->AddRectFilled(a,b,g_settings_form_style==3?
                         IM_COL32(30,42,58,249):IM_COL32(12,28,47,218),
@@ -964,23 +997,26 @@ static bool settings_toggle_draw(const char* label, bool* value) {
   if (focused && g_settings_form_style != 8) draw->AddRectFilled(a, b, ImGui::GetColorU32(ImVec4(1,1,1,0.045f)), 5.0f);
   draw->AddText(ImGui::GetFont(), ImGui::GetFontSize(), ImVec2(a.x+(g_settings_form_style==0||g_settings_form_style>=3?12.0f:0.0f), a.y + 8.0f), ink,
                 label, nullptr, text_width);
-  const ImVec2 start(b.x - 48.0f, a.y + (height - 24.0f) * 0.5f);
-  const ImVec2 end(b.x - 2.0f, start.y + 24.0f);
   const ImU32 accent = settings_accent(g_settings_form_style);
-  draw->AddRectFilled(start, end, *value ? accent : IM_COL32(48, 59, 76, 255), 12.0f);
-  if (g_settings_form_style == 8) {
-    draw->AddRect(start, end, focused ? IM_COL32(246, 249, 252, 220) : IM_COL32(255, 255, 255, 42), 12.0f, 0, focused ? 1.5f : 1.0f);
-  } else if (focused) {
-    draw->AddRect(start, end, IM_COL32(229, 237, 251, 210), 12.0f, 0, 1.5f);
-  }
   const ImGuiID id = ImGui::GetID("position");
   float position = ImGui::GetStateStorage()->GetFloat(id, *value ? 1.0f : 0.0f);
   position += ((*value ? 1.0f : 0.0f) - position) * std::min(1.0f, ImGui::GetIO().DeltaTime * 18.0f);
   ImGui::GetStateStorage()->SetFloat(id, position);
-  const ImVec4 af = ImGui::ColorConvertU32ToFloat4(accent);
-  const bool light_accent = *value && g_settings_form_style == 8 && (0.299f * af.x + 0.587f * af.y + 0.114f * af.z > 0.72f);
-  draw->AddCircleFilled(ImVec2(start.x + 12.0f + position * 22.0f, start.y + 12.0f),
-                        8.5f, light_accent ? IM_COL32(12, 18, 30, 255) : IM_COL32(248, 250, 255, 255), 24);
+  if (g_settings_form_style == 8) {
+    // 6.13: 44x22 blade track (ink-700 off, signal on) with paper blade thumb.
+    const ImVec2 start(b.x - 52.0f, a.y + (height - 22.0f) * 0.5f);
+    const ImVec2 end(start.x + 44.0f, start.y + 22.0f);
+    gx::redesigned::settings_theme::draw_blade_toggle(draw, start, end, *value, position, focused, accent);
+  } else {
+    const ImVec2 start(b.x - 48.0f, a.y + (height - 24.0f) * 0.5f);
+    const ImVec2 end(b.x - 2.0f, start.y + 24.0f);
+    draw->AddRectFilled(start, end, *value ? accent : IM_COL32(48, 59, 76, 255), 12.0f);
+    if (focused) {
+      draw->AddRect(start, end, IM_COL32(229, 237, 251, 210), 12.0f, 0, 1.5f);
+    }
+    draw->AddCircleFilled(ImVec2(start.x + 12.0f + position * 22.0f, start.y + 12.0f),
+                          8.5f, IM_COL32(248, 250, 255, 255), 24);
+  }
   ImGui::PopID();
   return clicked;
 }
@@ -1034,6 +1070,32 @@ static bool settings_slider_draw(const char* label, int* value, int low, int hig
     const bool result=ImGui::SliderInt("##value",value,low,high,format,flags);
     settings_page::label_item(label);
     if (label[0] != '#') { ImGui::SameLine(0.0f,4.0f); ImGui::TextUnformatted(label); }
+    ImGui::PopID();
+    return result;
+  }
+  if (g_settings_form_style == 8) {
+    ImGui::PushID(label);
+    settings_field_label(label);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+    const bool result = ImGui::SliderInt("##value", value, low, high, "", flags);
+    settings_page::label_item(label);
+    const ImVec2 sa = ImGui::GetItemRectMin(), sb = ImGui::GetItemRectMax();
+    const bool s_hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+    const bool s_act = ImGui::IsItemActive();
+    ImGui::PopStyleColor(7);
+    const float frac = (high > low) ? (float)(*value - low) / (float)(high - low) : 0.0f;
+    char vbuf[64];
+    std::snprintf(vbuf, sizeof vbuf, format ? format : "%d", *value);
+    gx::redesigned::settings_theme::draw_blade_slider(
+        ImGui::GetWindowDrawList(),
+        g_settings_rui_heading_font ? g_settings_rui_heading_font : ImGui::GetFont(),
+        sa, sb, frac, vbuf, s_hot, s_act, settings_accent(8));
     ImGui::PopID();
     return result;
   }

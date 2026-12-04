@@ -26,15 +26,15 @@ struct Key {
   float w = 0.0f, h = 0.0f;
   const void* fonts = nullptr;
   uint64_t ink_gen = 0;
-  int layout = -1, motion = -1;
+  int layout = -1, motion = -1, size = -1;
   uint32_t flags = 0, prefs = 0;
-  float stock_scale = 0.0f, dmg_scale = 0.0f, ws = 0.0f, lift = 0.0f;
+  float stock_scale = 0.0f, dmg_scale = 0.0f;
   uint8_t chars[4] = {0xFF, 0xFF, 0xFF, 0xFF};
   uint8_t costumes[4] = {0, 0, 0, 0};
   bool operator==(const Key& o) const {
-    return w == o.w && h == o.h && fonts == o.fonts && ink_gen == o.ink_gen && layout == o.layout && motion == o.motion &&
-           flags == o.flags && prefs == o.prefs && stock_scale == o.stock_scale && dmg_scale == o.dmg_scale && ws == o.ws &&
-           lift == o.lift && std::memcmp(chars, o.chars, 4) == 0 && std::memcmp(costumes, o.costumes, 4) == 0;
+    return w == o.w && h == o.h && fonts == o.fonts && ink_gen == o.ink_gen && layout == o.layout && motion == o.motion && size == o.size &&
+           flags == o.flags && prefs == o.prefs && stock_scale == o.stock_scale && dmg_scale == o.dmg_scale &&
+           std::memcmp(chars, o.chars, 4) == 0 && std::memcmp(costumes, o.costumes, 4) == 0;
   }
 };
 
@@ -183,12 +183,13 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
       s.match_banner = MU_RUI_BANNER_TIME;
       s.timer_seconds = 0;
       break;
-    case 9:   // SUDDEN DEATH (stamina-like 300% start), COMPLETE, FAILURE
+    case 9:   // SUDDEN DEATH (stamina-like 300% start), COMPLETE, FAILURE (F16: 2 iterations so Full motion reveals text)
     case 10:
     case 11:
       two(300, 300);
       s.match_banner = idx == 9 ? MU_RUI_BANNER_SUDDEN_DEATH : idx == 10 ? MU_RUI_BANNER_COMPLETE : MU_RUI_BANNER_FAILURE;
-      s.match_banner_frame = 20;
+      s.match_banner_frame = (uint8_t)(it == 0 ? 1 : 20);
+      more = (it == 0);
       break;
     case 12:   // pause by P1, every row
       two(52, 117);
@@ -258,6 +259,9 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
 }
 
 inline void reset(State& S, const Key& k) {
+  // F17 (DIRECTION 3.2 round 4): keep already-rasterised bakes held across re-keys (e.g. a CSS
+  // character lock-in or rule change) unless resolution, font set, or ink cache generation changed.
+  const bool drop_keep = !S.keyed || S.key.w != k.w || S.key.h != k.h || S.key.fonts != k.fonts || S.key.ink_gen != k.ink_gen;
   S.key = k;
   S.keyed = true;
   S.pass = S.step = 0;
@@ -268,8 +272,10 @@ inline void reset(State& S, const Key& k) {
   S.head = 0;
   S.seen.clear();
   S.alphabet.clear();
-  S.keep.clear();
-  S.keep_keys.clear();
+  if (drop_keep) {
+    S.keep.clear();
+    S.keep_keys.clear();
+  }
   match::reset(S.scratch);
   S.stats = Stats{};
 }
@@ -358,6 +364,8 @@ inline void warm_slice(State& S) {
 inline void frame(const theme::Fonts& fonts, assets::DiscAssetBank& bank, const MuRedesignedUiSnapshot& live,
                   ImVec2 pic_min, ImVec2 pic_max, const hud::Presentation& pres, float lift, float ws) {
   State& S = state();
+  // The HD workers leave the art prewarm's queues alone while a match is on screen (assets.inl).
+  assets::HdAssetWorker::set_background_paused(live.screen == MU_RUI_SCREEN_MATCH);
   if (!(live.active_flags & (MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE)) || !fonts.bc800) return;
   if (live.screen == MU_RUI_SCREEN_CSS) {
     // The fighters whose stock icons the plates will draw: a port's character once it is locked in
@@ -377,13 +385,12 @@ inline void frame(const theme::Fonts& fonts, assets::DiscAssetBank& bank, const 
   k.fonts = fonts.bc800;
   k.ink_gen = theme::ink_generation();
   k.layout = (int)pres.layout;
+  k.size = (int)pres.size;   // Compact draws other sizes (80u digits, 22u icons, the 50u timer)
   k.motion = (int)motion::mode();
   k.flags = live.active_flags & (MU_RUI_FLAG_HUD | MU_RUI_FLAG_PAUSE);
   k.prefs = live.hud_pref_flags;
   k.stock_scale = live.hud_stock_scale;
   k.dmg_scale = live.hud_damage_scale;
-  k.ws = ws;
-  k.lift = lift;
   std::memcpy(k.chars, S.chars, 4);
   std::memcpy(k.costumes, S.costumes, 4);
   if (!S.keyed || !(k == S.key)) {
@@ -394,16 +401,23 @@ inline void frame(const theme::Fonts& fonts, assets::DiscAssetBank& bank, const 
   if (S.done) return;
   ++S.stats.frames;
   if (S.head < S.queue.size()) { warm_slice(S); return; }
-  if (S.last_pass) { S.done = S.stats.done = true; return; }
+  if (S.last_pass) {
+    if (theme::ink_pending() == 0) S.done = S.stats.done = true;
+    return;
+  }
   probe_state(S, S.step, fonts, bank, live, pic_min, pic_max, pres, lift, ws);
   if (++S.step >= kStates) {
     S.step = 0;
     ++S.pass;
     S.stats.passes = S.pass;
-    // A pass that found nothing new: everything it draws is warm. Otherwise one more pass, since
-    // text measured with real glyphs can fit differently from the probe's estimates.
-    if (!S.found) S.done = S.stats.done = true;
-    else if (S.pass >= kMaxPasses) S.last_pass = true;
+    // A pass that found nothing new: everything it draws is warm (once the ink queue drains too).
+    // Otherwise one more pass, since text measured with real glyphs can fit differently from the probe's estimates.
+    if (!S.found) {
+      if (theme::ink_pending() == 0) S.done = S.stats.done = true;
+      else S.last_pass = true;
+    } else if (S.pass >= kMaxPasses) {
+      S.last_pass = true;
+    }
     S.found = false;
   }
 }
@@ -416,6 +430,8 @@ inline void forget() {
   S.dl.reset();
   S.queue.clear();
   S.head = 0;
+  S.keep.clear();
+  S.keep_keys.clear();
 }
 
 }  // namespace gx::redesigned::prewarm

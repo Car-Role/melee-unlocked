@@ -102,6 +102,7 @@ static constexpr bool kShowFasterSoundEffects = true;
 #include "mod_scan.h"
 #include "lab_view.h"
 #include "redesigned_ui.h"
+#include "host_skin.h"
 #include "ui_sources/redesigned/settings_theme.inl"
 #include "training_overlay.h"
 #include "net_overlay.h"
@@ -2448,9 +2449,11 @@ void load_pc_settings(RenderOptions& options, int& volume) {
       else if (key == "redesigned_ui_menus") options.redesigned_ui_menus = value != "0";
       else if (key == "redesigned_ui_select") options.redesigned_ui_select = value != "0";
       else if (key == "redesigned_ui_live3d") options.redesigned_ui_live3d = value != "0";
-      else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 1);
+      else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 2);
+      else if (key == "redesigned_ui_hud_size") options.redesigned_ui_hud_size = std::clamp(std::atoi(value.c_str()), 0, 1);
       else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
       else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
+      else if (key == "redesigned_ui_colorblind") options.redesigned_ui_colorblind = value == "1";
       continue;
     }
     try {
@@ -3823,6 +3826,19 @@ void settings_context_create(void* window, bool open_at_startup) {
 #endif
   // The Redesigned UI's bundled faces (Barlow Condensed, Barlow, JetBrains Mono; SIL OFL 1.1, in
   // ui_sources/redesigned/assets/fonts). Without them, the system's condensed sans stands in.
+  g_settings_rui_heading_font = nullptr;
+  g_settings_rui_body_font = nullptr;
+  g_settings_rui_mono_font = nullptr;
+  {
+    auto try_rui_font = [&](const char* file, float px) -> ImFont* {
+      const std::string p = ui_source_asset_path("redesigned", (std::string("fonts/") + file).c_str());
+      if (p.empty() || !std::filesystem::exists(std::filesystem::u8path(p))) return nullptr;
+      return io.Fonts->AddFontFromFileTTF(p.c_str(), px);
+    };
+    g_settings_rui_heading_font = try_rui_font("BarlowCondensed-Bold.ttf", 24.0f);
+    g_settings_rui_body_font = try_rui_font("Barlow-Medium.ttf", 16.5f);  // DIRECTION 6.13: >= 16px body
+    g_settings_rui_mono_font = try_rui_font("JetBrainsMono-Medium.ttf", 13.0f);
+  }
   if (!gx::redesigned_ui::load_fonts(io.Fonts, [](const char* file) {
         return ui_source_asset_path("redesigned", (std::string("fonts/") + file).c_str());
       })) {
@@ -3944,8 +3960,9 @@ struct PcSettingsUI::Impl {
   uint32_t card_next = 0;
   bool card_failed = false;
   // Views of textures the backend owns (the live 3D fighter's door views, live_view.h): one heap slot
-  // per key, kept for the overlay's life and rewritten when the backend's texture changes.
-  std::array<int, 8> external{-1, -1, -1, -1, -1, -1, -1, -1};
+  // per key, kept for the overlay's life and rewritten when the backend's texture changes. Keys 0..3
+  // the live views, 4..11 the live GPU fighters (two per slot, flipped between when its texture changes).
+  std::array<int, 12> external{-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 };
 
 void PcSettingsUI::set_hdr_paper_white(float nits) { g_settings_hdr_nits = nits; }
@@ -4805,12 +4822,48 @@ static void draw_search_keep(RenderOptions& options, const slippi::native_practi
   }
 }
 
+// The "Match found" toast was pushed during this Handoff (UI thread).
+static bool g_match_found_toast = false;
+// Called every frame, whether or not the practice overlays draw, so a phase change with the
+// settings open still takes the persistent toast down.
+static void retire_match_found_toast(const slippi::native_practice::Snapshot& practice) {
+  if (practice.phase == slippi::native_practice::Phase::Handoff || !g_match_found_toast) return;
+  gx::host_skin::dismiss_toast(gx::host_skin::kToastMatchFound);
+  g_match_found_toast = false;
+}
+
 static void draw_native_practice(SettingsState& state, RenderOptions& options,
                                  const slippi::native_practice::Snapshot& practice,
                                  const host::PadState& pad, bool have_pad) {
   using slippi::native_practice::Phase;
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
   draw_search_keep(options, practice);
+
+  // Redesigned UI (DIRECTION.md 6.14): "Match found" is a Main Stage toast, held while the match
+  // connects, with one UI cue (the menu-sound select blip) as it arrives.
+  // The toast stays until the phase moves on; the card below stands in whenever it is not actually
+  // on screen (the stack stopped drawing, or newer toasts pushed it off).
+  bool& match_found_toast = g_match_found_toast;
+  if (practice.phase == Phase::Handoff) {
+    if (gx::host_skin::toasts_live() && !gx::host_skin::toast_showing(gx::host_skin::kToastMatchFound)) {
+      const std::string body = practice.opponent.empty() ? std::string("Connecting...") : "vs " + practice.opponent + "  \xC2\xB7  Connecting...";
+      gx::host_skin::Toast t;
+      t.tone = gx::host_skin::Tone::Ok;
+      t.chip = "ONLINE";
+      t.title = "MATCH FOUND";
+      t.body = body.c_str();
+      t.seconds = 0.0f;   // until the phase moves on (dismissed below)
+      t.dedup = gx::host_skin::kToastMatchFound;
+      const bool first = !match_found_toast;
+      if (gx::host_skin::toast(t)) {
+        match_found_toast = true;
+        if (first) host::audio_ui_sound(2);   // one cue per match, not per re-push
+      }
+    }
+    if (match_found_toast && gx::host_skin::toast_showing(gx::host_skin::kToastMatchFound)) return;
+  } else {
+    retire_match_found_toast(practice);
+  }
 
   if (practice.phase == Phase::Handoff) {
     practice_card_begin("##native_match_found", ImVec2(screen.x * 0.5f, screen.y * 0.5f), ImVec2(0.5f, 0.5f), false);
@@ -5416,8 +5469,10 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nredesigned_ui_select " << (options.redesigned_ui_select ? 1 : 0)
        << "\nredesigned_ui_live3d " << (options.redesigned_ui_live3d ? 1 : 0)
        << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
+       << "\nredesigned_ui_hud_size " << options.redesigned_ui_hud_size
        << "\nredesigned_ui_motion " << options.redesigned_ui_motion
        << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
+       << "\nredesigned_ui_colorblind " << (options.redesigned_ui_colorblind ? 1 : 0)
        << "\nstockhudscale " << options.stock_hud_scale
        << "\ndamagehudscale " << options.damage_hud_scale
        << "\nplayernicknames " << (options.show_player_nicknames ? 1 : 0)
@@ -6768,11 +6823,19 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     float gw = screen.x, gh = gw / std::max(aspect, 0.1f);
     if (gh > screen.y) { gh = screen.y; gw = gh * aspect; }
     const float gx0 = (screen.x - gw) * 0.5f, gy0 = (screen.y - gh) * 0.5f;
-    const uint32_t rui_flags = gx::redesigned_ui::effective_flags(options, clean_replay);
+    // The lab view and a spectator's window never draw the overlay (below), so the game is not told to
+    // hide its own HUD, pause and screens for it: only the master switch stays (the host overlays'
+    // skin). Full-window settings keep the flags: they cover the picture only for a while.
+    const bool rui_never_drawn = lab_on || host::options.spectate;
+    const uint32_t rui_flags = gx::redesigned_ui::effective_flags(options, clean_replay) &
+                               (rui_never_drawn ? MU_RUI_FLAG_ENABLED : ~0u);
     gx::redesigned_ui::set_flags(rui_flags);
     gx::redesigned_ui::set_presentation(options.redesigned_ui_hud_layout, options.redesigned_ui_motion,
-                                        options.redesigned_ui_delta_chip);
+                                        options.redesigned_ui_delta_chip, options.redesigned_ui_colorblind,
+                                        state.running_vulkan, options.redesigned_ui_hud_size);
     gx::redesigned_ui::set_iso_path(host::options.iso);
+    // The overlay's rare events (the fighter art prewarm completing) go to the host log
+    gx::redesigned_ui::set_log_sink([](const char* line) { host::log("%s", line); });
     // P2-6: report active replay bar intrusion into the game picture so Match HUD lifts cleanly above it.
     float replay_hud_lift = 0.0f;
     if (!host::options.spectate && replay_bar::active() && !replay_bar::all_hidden()) {
@@ -6788,7 +6851,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     }
     gx::redesigned_ui::set_replay_bar_height(replay_hud_lift);
     gx::redesigned_ui::set_widescreen_factor(true_widescreen_active() ? true_widescreen_factor() : 1.0f);
-    const bool rui_active_viewport = !state.fill_window && !lab_on && !host::options.spectate;
+    const bool rui_active_viewport = !state.fill_window && !rui_never_drawn;
     if (rui_active_viewport) {
       gx::redesigned_ui::draw(ImVec2(gx0, gy0), ImVec2(gx0 + gw, gy0 + gh), ImGui::GetIO().DeltaTime);
     }
@@ -7167,14 +7230,23 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       const float alpha_scale = 1.0f - (float)std::clamp(options.settings_transparency, 0, 65) / 100.0f;
       const ImU32 accent = settings_accent(8);
       gx::redesigned::settings_theme::draw_panel_backdrop(draw, p, ImVec2(p.x + s.x, p.y + s.y), alpha_scale, accent);
-      gx::redesigned::settings_theme::draw_header(draw, settings_heading_font(), g_settings_body_font,
-                                                  p, s.x, rui_tabs[std::clamp(state.active_tab, 0, 7)], accent);
+      gx::redesigned::settings_theme::draw_header(
+          draw,
+          g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font(),
+          g_settings_rui_body_font ? g_settings_rui_body_font : g_settings_body_font,
+          p, s.x, rui_tabs[std::clamp(state.active_tab, 0, 7)], accent, g_settings_rui_mono_font);
       ImGui::SetCursorScreenPos(ImVec2(p.x + s.x - 42.0f, p.y + 18.0f));
       if (settings_close_hit("##close_redesigned", ImVec2(28.0f, 28.0f))) state.open = false;
-      draw->AddLine(ImVec2(p.x + s.x - 34.0f, p.y + 26.0f), ImVec2(p.x + s.x - 22.0f, p.y + 38.0f),
-                    IM_COL32(226, 234, 246, 230), 1.8f);
-      draw->AddLine(ImVec2(p.x + s.x - 22.0f, p.y + 26.0f), ImVec2(p.x + s.x - 34.0f, p.y + 38.0f),
-                    IM_COL32(226, 234, 246, 230), 1.8f);
+      const bool close_hot = ImGui::IsItemHovered();
+      if (close_hot) {
+        draw->AddRectFilled(ImVec2(p.x + s.x - 42.0f, p.y + 18.0f), ImVec2(p.x + s.x - 14.0f, p.y + 46.0f),
+                            gx::redesigned::theme::tok::ink700(), 0.0f);
+        draw->AddRect(ImVec2(p.x + s.x - 42.0f, p.y + 18.0f), ImVec2(p.x + s.x - 14.0f, p.y + 46.0f),
+                      accent, 0.0f, 0, 1.0f);
+      }
+      const ImU32 xcol = close_hot ? accent : gx::redesigned::theme::tok::paper();
+      draw->AddLine(ImVec2(p.x + s.x - 34.0f, p.y + 26.0f), ImVec2(p.x + s.x - 22.0f, p.y + 38.0f), xcol, 1.8f);
+      draw->AddLine(ImVec2(p.x + s.x - 22.0f, p.y + 26.0f), ImVec2(p.x + s.x - 34.0f, p.y + 38.0f), xcol, 1.8f);
     }
     if (dashboard_detail_theme) {
       ImDrawList* draw = ImGui::GetWindowDrawList();
@@ -7346,9 +7418,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     } else if (redesigned_detail_theme) {
       static constexpr const char* rui_nav_labels[] = {
           "Video", "Audio", "Game", "Controls", "Overlays", "Customize", "Gecko Codes", "Mods"};
-      const float nav_width = 182.0f;
+      const float nav_width = 186.0f;
       const ImU32 accent = settings_accent(8);
-      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.024f, 0.039f, 0.071f, 0.94f));
+      ImFont* nav_font = g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font();
+      ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.039f, 0.047f, 0.110f, 0.97f));  // ink-900
       ImGui::BeginChild("##settings_navigation_rui", ImVec2(nav_width, -62), false);
       rui_nav_focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
       ImDrawList* nav_dl = ImGui::GetWindowDrawList();
@@ -7356,10 +7429,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       gx::redesigned::settings_theme::draw_nav_rail_divider(
           nav_dl, nav_pos.x + nav_sz.x - 1.0f, nav_pos.y + 4.0f, nav_pos.y + nav_sz.y - 4.0f);
       float target_cy = -1.0f;
-      float cursor_x = nav_pos.x + 11.0f;
+      float cursor_x = nav_pos.x + 8.0f;
       for (int i = 0; i < 8; ++i) {
         ImGui::PushID(i);
-        const bool clicked = settings_hit_button("##rui_nav", ImVec2(nav_width - 10.0f, 40.0f));
+        const bool clicked = settings_hit_button("##rui_nav", ImVec2(nav_width - 12.0f, 40.0f));
         if (i == state.active_tab) ImGui::SetItemDefaultFocus();
         if (rui_focus_nav_req && i == state.active_tab) {
           ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
@@ -7375,16 +7448,16 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         const bool selected = (state.active_tab == i);
         if (selected) {
           target_cy = (na.y + nb.y) * 0.5f;
-          cursor_x = na.x + 11.0f;
+          cursor_x = na.x + 8.0f;
         }
-        gx::redesigned::settings_theme::draw_nav_item(nav_dl, settings_heading_font(), na, nb,
+        gx::redesigned::settings_theme::draw_nav_item(nav_dl, nav_font, na, nb,
                                                       rui_nav_labels[i], selected, hovered, accent,
                                                       /*draw_tri=*/false, rui_nav_focused);
         ImGui::PopID();
       }
       if (target_cy >= 0.0f) {
-        if (rui_cursor_y < 0.0f) rui_cursor_y = target_cy;
-        else rui_cursor_y = gx::redesigned::theme::smooth_damp(rui_cursor_y, target_cy, 26.0f, ImGui::GetIO().DeltaTime);
+        if (rui_cursor_y < 0.0f || gx::redesigned::motion::off()) rui_cursor_y = target_cy;
+        else rui_cursor_y += (target_cy - rui_cursor_y) * std::min(1.0f, ImGui::GetIO().DeltaTime * 26.0f);
         gx::redesigned::settings_theme::draw_nav_cursor(nav_dl, cursor_x, rui_cursor_y, accent, rui_nav_focused);
       }
       ImGui::EndChild();
@@ -9620,11 +9693,18 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         changed |= settings_toggle("Title & Main Menus", &options.redesigned_ui_menus);
         changed |= settings_toggle("Character & Stage Select", &options.redesigned_ui_select);
         {
-          const char* layouts[] = {"Centre console", "Classic columns"};
-          if (settings_combo("HUD layout", &options.redesigned_ui_hud_layout, layouts, 2)) changed = true;
+          const char* layouts[] = {"Centre", "Columns", "4:3 Gutter"};
+          if (settings_combo("HUD layout", &options.redesigned_ui_hud_layout, layouts, 3)) changed = true;
           if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Centre console puts both percents together at the bottom centre in 1v1.\n"
-                              "Classic columns keeps one column per port, as in the original game.");
+            ImGui::SetTooltip("Columns (default) spreads the players across the bottom, one column per port as in the\n"
+                              "original game; a 1v1 uses the two outer columns so the middle stays clear.\n"
+                              "Centre puts both percents together at the bottom centre in 1v1.\n"
+                              "4:3 Gutter places vertical player cards in the side gutters when playing 4:3 inside a 16:9+ window.");
+          const char* hud_sizes[] = {"Standard", "Compact"};
+          if (settings_combo("HUD size", &options.redesigned_ui_hud_size, hud_sizes, 2)) changed = true;
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Compact: slimmer player plates, a smaller timer and one-line notifications in the top-right corner,\n"
+                              "so more of the stage shows.");
           const char* motions[] = {"Full", "Reduced", "Off"};
           if (settings_combo("Motion", &options.redesigned_ui_motion, motions, 3)) changed = true;
           if (ImGui::IsItemHovered())
@@ -9632,6 +9712,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                               "Off: everything changes instantly.");
           changed |= settings_toggle("Damage delta chip", &options.redesigned_ui_delta_chip);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows \"+14\" above a player's percent when they take a hit.");
+          changed |= settings_toggle("Colour-blind port palette", &options.redesigned_ui_colorblind);
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Uses a high-contrast colour-blind safe palette (Okabe-Ito) for P1-P4 and teams.");
+          changed |= settings_toggle("Live 3D fighters in Character Select", &options.redesigned_ui_live3d);
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Draws animated in-engine 3D fighters inside Character Select doors when supported.\n"
+                              "Automatically falls back to HD 3D portraits in Friends rooms, console sessions, and replays.");
         }
         ImGui::EndDisabled();
         if (options.overlay_style != 8 && !state.legacy_presentation) {
@@ -9670,7 +9757,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
             "Controller-first radial category navigation",
             "Wide category tabs with live settings pages",
             "Compact settings layout",
-            "Minimalist obsidian-slate glass matching the Redesigned UI refresh"};
+            "Main Stage flat indigo & signal-yellow theme matching the Redesigned UI"};
         static constexpr int appearance_gallery_styles[] = {0, 1, 2, 3, 4, 5, 8};
         const auto gallery_idx_for = [&](int style) -> int {
           for (int k = 0; k < 7; ++k) if (appearance_gallery_styles[k] == style) return k;
@@ -13090,6 +13177,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     static int n = 0;
     if (n++ % 600 == 0) host::log("search banner test: overlay frame %d (fill %d open %d menu %d)", n, state.fill_window, state.open, state.menu_open);
   }
+  retire_match_found_toast(practice);
   if (!state.fill_window && !state.open && !state.menu_open)
     draw_native_practice(state, options, practice, pad, have_pad);
   if (!state.fill_window && !state.open && !state.menu_open && replay_control::active() && !gx::clean_replay_active())
@@ -13513,7 +13601,7 @@ void PcSettingsUI::draw(ID3D12GraphicsCommandList* list) {
   if (!data) return;
   // Tests (MELEE_TEST_CAPTURE_GAME_ONLY=1): the presented picture without anything of ours over it,
   // so a capture shows what the game itself drew (live-3d.md phase L-A criterion 9).
-  static const bool game_only = [] { const char* v = std::getenv("MELEE_TEST_CAPTURE_GAME_ONLY"); return v && *v == '1'; }();
+  static const bool game_only = [] { const char* v = host::test_env::getenv("MELEE_TEST_CAPTURE_GAME_ONLY"); return v && *v == '1'; }();
   if (game_only) return;
   ID3D12DescriptorHeap* heap = impl_->heap.Get(); list->SetDescriptorHeaps(1, &heap);
   ImGui_ImplDX12_RenderDrawData(data, list);

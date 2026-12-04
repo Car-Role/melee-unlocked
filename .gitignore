@@ -69,3 +69,9 @@ build-*/
 
 # Screenshot harness output (tools/rui_capture.py)
 /captures/
+
+# Debug artefacts the host and tools drop at the repo root
+*.dmp
+/melee_port_crash.*
+/*.ppm
+/settings-view.txt

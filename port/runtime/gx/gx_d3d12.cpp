@@ -85,11 +85,15 @@ static_assert(MU_RTX_PASS_PARTICLES == 1, "remix_effect_draw (gx_core.h) tests t
 #include "window.h"   // fullscreen toggling lives on the window, not the settings panel
 #include "gecko_data.h"
 #include "live_view.h"   // header-only; the views themselves need the overlay (GX_PC_SETTINGS)
+#include "live_fighter_d3d12.h"   // the Redesigned UI's live GPU fighters (header-only; GX_PC_SETTINGS)
+#include "stb/stb_image_write.h"
 #ifdef GX_PC_SETTINGS
 #include "pc_settings.h"
 #include "arena_panel.h"
 #include "coming_soon_overlay.h"
 #include "lab_view.h"
+#else
+namespace gx { class PcSettingsUI; }   // live_fighter_ui_ below; builds without the overlay (gpu_resource_test)
 #endif
 
 #pragma comment(lib, "d3d12.lib")
@@ -463,6 +467,14 @@ class D3D12Backend : public Backend {
     // must not inherit them or the claim that it resolves them.
     gx::live_view::set_supported(false);
     for (int i = 0; i < gx::live_view::kSlots; ++i) gx::live_view::set_texture(i, 0, 0, 0);
+#ifdef GX_PC_SETTINGS
+    if (live_fighter_) {
+      gx::live_fighter::set_supported(false);
+      static std::atomic<uint64_t> gone{1ull << 40};
+      gx::live_fighter::set_backend(nullptr, ++gone);   // nothing prepared for this device is used again
+      for (int i = 0; i < gx::live_fighter::kSlots; ++i) gx::live_fighter::set_texture(i, 0, 0, 0);
+    }
+#endif
     fg_presenter_wait(); fg_presenter_stop();
     wait_gpu(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: gpu idle / settings destroy");
     user_shader::d3d12_release();   // the GPU is idle: the preset's resources can go before the device
@@ -857,6 +869,29 @@ class D3D12Backend : public Backend {
   void read_live_timers();
   bool live_supported() const;
   void live_views_begin(const Frame& frame);
+  // The Redesigned UI's live GPU fighters (live_fighter.h): their textures before the overlay is
+  // built, their drawing before it is drawn.
+  std::shared_ptr<gx::live_fighter::D3D12Renderer> live_fighter_;
+  bool live_fighter_tried_ = false;
+  PcSettingsUI* live_fighter_ui_[gx::live_fighter::kSlots] = {};
+  uint64_t live_fighter_tex_[gx::live_fighter::kSlots] = {};
+  int live_fighter_key_[gx::live_fighter::kSlots] = {};               // which of the slot's two overlay keys (4 + i, 8 + i)
+  uint64_t live_fighter_swap_frame_[gx::live_fighter::kSlots] = {};   // the frame it last flipped
+  uint64_t live_fighter_log_frame_ = 0;
+  // The first-appearance check: this frame's target work (live_fighters_begin) and how many targets
+  // it made, logged with the draw's own cost when the two pass 1 ms (MELEE_RUI_LIVE_GPU_DEBUG: always)
+  double live_fighter_begin_us_ = 0.0;
+  int live_fighter_made_ = 0;
+  int live_fighter_slow_lines_ = 0;
+  void live_fighters_begin();
+  void live_fighters_render();
+  // The overlay (PcSettingsUI) was made anew (an HDR switch): the views registered with the old one
+  // (live views, live fighters) are registered again with the new one on their next frame. The new
+  // overlay is often made at the old one's address, so a pointer compare cannot tell (review 5).
+  void forget_overlay_textures() {
+    for (auto& s : live_) { s.ui = nullptr; s.texture_id = 0; }
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) { live_fighter_ui_[i] = nullptr; live_fighter_tex_[i] = 0; }
+  }
   void live_view_resolve(const EfbCopy& copy);
   void present_efb(const EfbCopy& copy, const DxrScene* dxr_scene = nullptr);
   void clear_efb(const EfbCopy& copy);
@@ -5025,6 +5060,148 @@ void D3D12Backend::live_views_begin(const Frame& frame) {
 #endif
 }
 
+#ifdef GX_PC_SETTINGS
+static bool live_fighter_png(const char* path, int w, int h, const uint8_t* rgba) {
+  const bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+  host::log("live fighters: %s %s", ok ? "saved" : "could not save", path);
+  return ok;
+}
+#endif
+
+void D3D12Backend::live_fighters_begin() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_tried_ && settings_ui_ && gx::live_fighter::enabled()) {
+    live_fighter_tried_ = true;
+    auto r = std::make_shared<gx::live_fighter::D3D12Renderer>();
+    r->log_ = [](const char* line) { host::log("%s", line); };
+    if (r->init(device_.Get(), FRAME_SLOTS)) {
+      live_fighter_ = r;
+      static std::atomic<uint64_t> generation{0};
+      // The worker makes each fighter's buffers right after building it (the renderer and its device
+      // stay alive through the lambda while it does)
+      gx::live_fighter::set_backend([r](const gx::live_fighter::Asset& a) { return r->prepare(a); }, ++generation);
+      host::log("d3d12: live GPU fighters on (Redesigned UI doors and VS Splash)");
+    } else {
+      host::log("d3d12: live GPU fighters unavailable (%s %s); the idle sheets play instead", r->error().c_str(),
+                r->shader_error().c_str());
+    }
+  }
+  const bool on = live_fighter_ && live_fighter_->ready() && settings_ui_;
+  gx::live_fighter::set_supported(on);
+  gx::live_fighter::begin_frame();
+  live_fighter_begin_us_ = 0.0;
+  live_fighter_made_ = 0;
+  if (!live_fighter_) return;
+  struct BeginTimer {
+    double* out;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~BeginTimer() { *out = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); }
+  } begin_timer{&live_fighter_begin_us_};
+  for (int i = 0; i < gx::live_fighter::kSlots; ++i) {
+    int w = 0, h = 0;
+    gx::live_fighter::wanted_size(i, &w, &h);
+    if (!on || w <= 0 || h <= 0) {
+      // Not asked for this frame: the targets stay a while (the next fighter in this door draws at
+      // once); gone at once when the overlay cannot show them
+      if (!on) live_fighter_->retire_target(i);
+      else live_fighter_->idle_target(i);
+      gx::live_fighter::set_texture(i, 0, 0, 0);
+      if (!on) live_fighter_tex_[i] = 0;
+      continue;
+    }
+    w = std::min(w, gx::live_fighter::kMaxSide);
+    h = std::min(h, gx::live_fighter::kMaxSide);
+    // Targets of a new size (a first fighter in this door, a window resize) are made on the
+    // renderer's background thread; the still portrait shows meanwhile. They are put in place, and
+    // the overlay's view flips to this slot's other heap key, only when the key being flipped to was
+    // last read by a frame that is done (the frame FRAME_SLOTS back has passed its slot's fence by
+    // the time this runs), so no view a frame in flight reads is ever rewritten and nothing waits.
+    const bool may_install = frame_counter_ >= live_fighter_swap_frame_[i] + FRAME_SLOTS;
+    bool installed = false;
+    ID3D12Resource* res = live_fighter_->request_target(i, w, h, may_install, &installed);
+    if (!res) {
+      gx::live_fighter::set_texture(i, 0, 0, 0);   // being made (or no room in video memory): the still portrait
+      continue;
+    }
+    if (installed) {
+      ++live_fighter_made_;
+      live_fighter_key_[i] ^= 1;
+      live_fighter_swap_frame_[i] = frame_counter_;
+      live_fighter_tex_[i] = 0;
+    }
+    if (live_fighter_ui_[i] != settings_ui_.get() || !live_fighter_tex_[i]) {
+      live_fighter_tex_[i] = settings_ui_->external_texture(4 + 4 * live_fighter_key_[i] + i, res);
+      live_fighter_ui_[i] = live_fighter_tex_[i] ? settings_ui_.get() : nullptr;
+    }
+    gx::live_fighter::set_texture(i, live_fighter_tex_[i], w, h);
+  }
+#endif
+}
+
+void D3D12Backend::live_fighters_render() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_) return;
+  gx::live_fighter::SlotDraw draws[gx::live_fighter::kSlots];
+  const int n = gx::live_fighter::take_draws(draws);
+  static const std::string dump_dir = [] {
+    const char* v = std::getenv("MELEE_RUI_LIVE_GPU_DUMP");
+    return std::string(v ? v : "");
+  }();
+  static std::unordered_set<uint64_t> dumped;
+  const double now = host::now_seconds();
+  for (int k = 0; k < n; ++k) {
+    gx::live_fighter::log_draw(draws[k], now);
+    if (!dump_dir.empty()) {
+      const uint64_t key = (uint64_t)draws[k].ckind << 40 | (uint64_t)draws[k].costume << 32 |
+                           (uint64_t)draws[k].w << 16 | (uint64_t)draws[k].h;
+      if (dumped.insert(key).second) {
+        char path[1024];
+        std::snprintf(path, sizeof path, "%s/live_%02d_c%d_%dx%d.png", dump_dir.c_str(), draws[k].ckind,
+                      draws[k].costume, draws[k].w, draws[k].h);
+        live_fighter_->dump_next(draws[k].slot, path, live_fighter_png);
+        host::log("live fighters: saving slot %d to %s", draws[k].slot, path);
+      }
+    }
+  }
+  const uint64_t uploads0 = live_fighter_->uploads();
+  live_fighter_->render(list_.Get(), draws, n, slot_, timer_freq_);
+  {
+    static const bool debug = std::getenv("MELEE_RUI_LIVE_GPU_DEBUG") != nullptr;
+    const double rt = n > 0 ? live_fighter_->render_us() : 0.0;
+    const int uploads = (int)(live_fighter_->uploads() - uploads0);
+    const bool eventful = uploads > 0 || live_fighter_made_ > 0;
+    if ((live_fighter_begin_us_ + rt > 1000.0 || (debug && eventful)) && live_fighter_slow_lines_ < 200) {
+      ++live_fighter_slow_lines_;
+      host::log("live fighters: frame %llu %.0f us (targets %.0f us, %d put in place; draw %.0f us: %d drawn, %d first)",
+                (unsigned long long)frame_counter_, live_fighter_begin_us_ + rt, live_fighter_begin_us_, live_fighter_made_,
+                rt, n, uploads);
+    }
+  }
+  if (n > 0) {
+    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), sampler_heap_.Get()};
+    list_->SetDescriptorHeaps(2, heaps);
+    // The budget line, every 600 frames that drew (averages over them; the first, with its upload, apart)
+    if (!live_fighter_log_frame_) {
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      host::log("live fighters: first frame %.1f us on the render thread", rt);
+    } else if (frame_counter_ >= live_fighter_log_frame_) {
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      const gx::live_fighter::Stats st = gx::live_fighter::stats();
+      host::log("live fighters: %d drawn; over %d frames render thread %.1f us (worst %.1f), GPU %.1f us; %d assets "
+                "(%d building, %llu built, %llu failed, last %.0f ms), %d targets",
+                live_fighter_->slots_drawn(), nf, rt, rt_max, g, st.assets, st.building, (unsigned long long)st.builds,
+                (unsigned long long)st.build_fails, st.build_ms_last, live_fighter_->targets_live());
+    }
+  }
+#endif
+}
+
 void D3D12Backend::live_view_resolve(const EfbCopy& c) {
   LiveSlot& s = live_[c.live_slot];
   if (!s.tex || !live_pso_ || !live_supported()) return;
@@ -5850,6 +6027,7 @@ void D3D12Backend::update_hdr() {
       wait_gpu();
       settings_ui_.reset();
       settings_ui_ = std::make_unique<PcSettingsUI>(hwnd_, device_.Get(), queue_.Get(), opts_, (int)backbuffer_format_);
+      forget_overlay_textures();
       host::log("d3d12: overlay rebuilt for a test (%d more)", rebuilds);
     }
   }
@@ -5896,6 +6074,7 @@ void D3D12Backend::update_hdr() {
   if (settings_ui_) {
     settings_ui_.reset();
     settings_ui_ = std::make_unique<PcSettingsUI>(hwnd_, device_.Get(), queue_.Get(), opts_, (int)backbuffer_format_);
+    forget_overlay_textures();
   }
 #endif
   if (fg_applied_ > 0) fg_applied_ = -1;   // frame generation picks up the new format at the next present
@@ -6191,6 +6370,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   if (settings_ui_) { settings_set_game_aspect(output_aspect()); settings_set_hud_snapshot(frame); }
   arena_panel::set_under_hand(settings_ui_ && frame.under_hand_command >= 0, 640.0f * (float)scale_);   // drawn in the command loop
   live_views_begin(frame);   // before the overlay is built: it decides from these views
+  live_fighters_begin();     // the live GPU fighters' textures, for the overlay about to be built
   Stopwatch ui_sw;
   if (settings_ui_ && settings_ui_->begin(opts_)) {
     apply_fullscreen_mode();
@@ -6308,6 +6488,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), sampler_heap_.Get()};
   list_->SetDescriptorHeaps(2, heaps);
   if (timer_heap_) list_->EndQuery(timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, slot_ * TIMERS_PER_SLOT + 4);   // frame start, for the "gpu:" line
+  live_fighters_render();   // into their own textures, before anything of the frame; leaves the heaps as set above
   {
     const double started = host::now_seconds();
     slot_cpu_start_[slot_] = started; slot_moment_[slot_] = pending_moment_; slot_shown_[slot_] = false;

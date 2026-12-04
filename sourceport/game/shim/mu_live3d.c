@@ -185,6 +185,7 @@ typedef struct L3Slot {
 
 static struct {
     int env_read;
+    int inproc_optin;      /* frozen/opt-in: 1 only with MELEE_RUI_INPROC_LIVE3D=1 or a live3d test env */
     int log_on;
     int fail;
     int framing_set;
@@ -254,6 +255,17 @@ static void l3_read_env(void)
     }
     v = mu_test_getenv("MELEE_TEST_LIVE3D_DRAW_REPEAT");
     l3.draw_repeat = v != NULL && v[0] >= '1' && v[0] <= '4' ? v[0] - '0' : 1;
+    /* In-process live3d is frozen/opt-in only (Phase C: host-side animated 3D fighters carry
+     * 0.000 ms sim cost). Keep all existing live3d_probe.py test switches working intact. */
+    v = mu_test_getenv("MELEE_RUI_INPROC_LIVE3D");
+    l3.inproc_optin = (v != NULL && v[0] == '1') ||
+                      mu_test_getenv("MELEE_TEST_LIVE3D_LOG") != NULL ||
+                      mu_test_getenv("MELEE_TEST_RUI_LIVE3D_FAIL") != NULL ||
+                      mu_test_getenv("MELEE_TEST_LIVE3D_FRAME") != NULL ||
+                      mu_test_getenv("MELEE_TEST_LIVE3D_DRAW_REPEAT") != NULL ||
+                      mu_test_getenv("MELEE_TEST_LIVE3D_HEAPHASH") != NULL ||
+                      mu_test_getenv("MELEE_TEST_LIVE3D_SESSION_AT") != NULL ||
+                      mu_test_getenv("MELEE_TEST_RUI_LIVE3D_MATTE") != NULL;
 }
 
 /* The select's frames this visit: the test switch MELEE_TEST_LIVE3D_SESSION_AT=N, which lives with the
@@ -276,7 +288,7 @@ static int l3_session_ok(void)
 static int l3_flags_ok(void)
 {
     const unsigned int f = mu_rui_flags();
-    return (f & MU_RUI_FLAG_LIVE3D) != 0 && mu_rui_css_active();
+    return l3.inproc_optin && (f & MU_RUI_FLAG_LIVE3D) != 0 && mu_rui_css_active();
 }
 
 static void l3_log(const char* fmt, ...);

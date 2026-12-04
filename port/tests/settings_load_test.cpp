@@ -231,6 +231,37 @@ int main() {
     gx::load_pc_settings(reloaded, volume);
     CHECK(reloaded.vsync == enabled);
   }
+  // Redesigned UI HUD size (compact-HUD spec 6): Standard by default, Compact survives a save and a
+  // restart, and a value from a later version is clamped to the known range.
+  CHECK(reloaded.redesigned_ui_hud_size == 0);
+  for (int size : {1, 0}) {
+    options.redesigned_ui_hud_size = size;
+    CHECK(gx::save_pc_settings(options, volume));
+    reloaded = gx::RenderOptions{};
+    reloaded.settings_path = path.string();
+    gx::load_pc_settings(reloaded, volume);
+    CHECK(reloaded.redesigned_ui_hud_size == size);
+  }
+  {
+    const fs::path clamp_path = test_dir() / "melee_unlocked_settings_hud_size_test.ini";
+    { std::ofstream f(clamp_path); f << "redesigned_ui_hud_size 7\n"; }
+    gx::RenderOptions clamped;
+    clamped.settings_path = clamp_path.string();
+    int v = 0;
+    gx::load_pc_settings(clamped, v);
+    CHECK(clamped.redesigned_ui_hud_size == 1);
+    { std::ofstream f(clamp_path); f << "redesigned_ui_hud_size -3\n"; }
+    clamped = gx::RenderOptions{};
+    clamped.settings_path = clamp_path.string();
+    gx::load_pc_settings(clamped, v);
+    CHECK(clamped.redesigned_ui_hud_size == 0);
+    std::error_code ec;
+    fs::remove(clamp_path, ec);
+    // Loading sets process-wide state (texture packs, bindings): load the main file again.
+    gx::RenderOptions again;
+    again.settings_path = path.string();
+    gx::load_pc_settings(again, v);
+  }
   // The volume a player set survives a save and a restart. It came back at full volume before.
   CHECK(gx::save_pc_settings(options, 35));
   int restarted = 70;

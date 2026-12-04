@@ -26,6 +26,9 @@ uint32_t flags();
 // flags() plus what the game asks of the live fighter's views this frame (MU_RUI_FLAG_LIVE3D_REDRAW0
 // << slot for a still model the host holds no current picture of). This is what the game reads.
 uint32_t game_flags();
+// True while the game's last snapshot was of another schema (MU_RUI_SNAPSHOT_VERSION): game_flags()
+// then carries only MU_RUI_FLAG_ENABLED, so the game keeps its own HUD and menus.
+bool snapshot_mismatch();
 
 // The flags the overlay draws a snapshot with: the host's, less the select screens' own when the game
 // says it runs the vanilla screen there (snapshot vanilla_suppressed 0: MEX, lobby, console session).
@@ -51,12 +54,81 @@ void publish_fallback_frame(const Frame& frame);
 // Supplies optional player names (e.g. online tags) for the 4 match HUD ports.
 void set_online_names(const std::string names[4]);
 
+// Host-side live netplay telemetry for Online Menu Player Card, Matchmaking Console, Online CSS,
+// and in-match status strip (DIRECTION.md 6.4, 6.6, 6.15, 7). Pure display; never affects sync.
+enum class NetStability : uint8_t {
+  Good = 0,
+  Warn = 1,
+  Unstable = 2,
+};
+
+struct NetTelemetry {
+  bool valid = false;
+  int ping_ms = -1;
+  int input_delay_frames = -1;
+  int rollback_frames = 0;
+  NetStability stability = NetStability::Good;
+  int sets_won_today = -1;
+  int sets_lost_today = -1;
+  float rank_progress = -1.0f;       // [0..1] progress to next tier (< 0 when unknown)
+  float last_rating_delta = 0.0f;    // last set RP/rating delta
+  bool has_last_rating_delta = false;
+  int queue_elapsed_sec = -1;        // >= 0 formats "IN M:SS"
+  int opp_ping_ms = -1;
+  float opp_rating = 0.0f;
+  bool has_opp_rating = false;
+  std::string region;                // e.g. "NA EAST"
+  std::string rank_floor_label;      // e.g. "GOLD II · 1598"
+  std::string rank_ceil_label;       // e.g. "GOLD III · 1668"
+  std::string opp_rank_label;        // e.g. "PLATINUM I"
+  std::string opp_code;              // e.g. "NOVA#404"
+};
+
+void set_net_telemetry(const NetTelemetry& telemetry);
+NetTelemetry net_telemetry();
+
+// Replay Coach counts per port (host/replay_coach.h: the frame data the game measured) for the Results
+// screen's ADVANCED tab (DIRECTION.md 6.12). Host-fed, pure display; `valid` false shows placeholders.
+struct CoachStats {
+  bool valid = false;
+  int lcancel_hit[4] = {}, lcancel_total[4] = {};   // aerial landings L-cancelled in time / all
+  int tech_hit[4] = {}, tech_total[4] = {};         // techs made / tech chances
+  int unsafe[4] = {}, punished[4] = {};             // unsafe hits on shield / of those, punished
+};
+void set_coach_stats(const CoachStats& stats);
+CoachStats coach_stats();
+
 // Configures the Melee NTSC 1.02 ISO path so fighter portraits, stock icons, and stage
 // previews can be decoded directly from the player's own disc at runtime (standalone fallback).
 void set_iso_path(const std::string& iso_path);
 
 // Registers a host VFS/RVZ/mod disc-file reader callback (preferred over direct ISO fopen).
 void set_disc_reader(DiscFileReader reader);
+
+// Optional log line sink (one line, no trailing newline) the host registers: the overlay reports
+// rare events through it (the fighter art prewarm completing). nullptr: nothing is logged.
+using LogSink = void (*)(const char* line);
+void set_log_sink(LogSink sink);
+
+// The fighter art prewarm (assets.inl DiscAssetBank): once per disc source, while the overlay is on
+// a screen other than the select or a match, every roster bust, door still (costume 0) and stock
+// icon is requested in the background so the select opens with its art ready.
+// MELEE_RUI_NO_ART_PREWARM=1 turns it off; synchronous test runs (MELEE_TEST_RUI_HD_SYNC=1) leave
+// it to art_prewarm_step_for_test.
+struct ArtPrewarmInfo {
+  bool started = false;
+  bool done = false;
+  int busts = 0, stills = 0, stocks = 0, strips = 0;   // planned, by kind (strips: idle sheets)
+  int total = 0;          // planned requests
+  int issued = 0;         // requests made so far
+  int pending = 0;        // requests whose art is still on a worker or waiting for an upload
+  int rendered = 0;       // 3D renders made (the rest came from the disk cache or overrides)
+  int ready_busts = 0;    // at completion: busts and stills holding their HD art
+  int ready_stills = 0;
+  double art_seconds = 0.0;   // start to every bust and still ready (the stocks and sheets may go on)
+  double seconds = 0.0;       // start to completion
+};
+ArtPrewarmInfo art_prewarm_info();
 
 // Reports current replay scrubber bar height in pixels so bottom HUD lifts cleanly above it.
 void set_replay_bar_height(float height_px);
@@ -84,8 +156,11 @@ bool load_fonts(ImFontAtlas* atlas, const std::function<std::string(const char* 
 void set_fonts(ImFont* display, ImFont* heading, ImFont* body, ImFont* mono);
 
 // Presentation settings from F1 Settings > Customize > Redesigned UI: HUD layout (0 centre console,
-// 1 classic columns), Motion (0 full, 1 reduced, 2 off), and the damage delta chip.
-void set_presentation(int hud_layout, int motion_mode, bool delta_chip);
+// 1 classic columns, 2 4:3 pillarbox gutter), Motion (0 full, 1 reduced, 2 off), damage delta chip,
+// colour-blind safe port palette, off-screen lens stock-disc fallback, and HUD size (0 Standard,
+// 1 Compact: two-row plates, a smaller timer and one-line notifications in the top-right corner).
+void set_presentation(int hud_layout, int motion_mode, bool delta_chip,
+                      bool colorblind_ports = false, bool lens_fallback = false, int hud_size = 0);
 
 // Draws the active Redesigned UI layer into the background ImGui draw list inside
 // [picture_min, picture_max]. Safe to call every frame (no-op when disabled or inactive).
@@ -100,6 +175,27 @@ void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* 
 // One step of the match glyph prewarm, as draw() runs it on a frame outside a match; true once the
 // prewarm has nothing left to do (DIRECTION.md 3.2, round 3).
 bool prewarm_step_for_test(const MuRedesignedUiSnapshot& snapshot, ImVec2 picture_min, ImVec2 picture_max);
+// Starts the art prewarm when it has not started (in any mode; `strips`: also the idle sheets, never
+// in a synchronous run) and runs one frame's step of it. True once it has completed.
+bool art_prewarm_step_for_test(bool strips);
+// The cross-fade alpha art that became ready at `started` has at `now` under the current Motion
+// setting (0 -> 1 over 150 ms with Motion Full; 1 at once with Reduced or Off).
+float art_fade_alpha_for_test(double started, double now);
+// Selects the Results screen's SUMMARY (0) or ADVANCED (1) tab while it is active, for previews.
+void set_results_tab_for_test(int tab);
+// The screen bounds the last match frame gave a port's plate (HUD fade, pause brackets); false when
+// that port has no plate in the current match.
+bool plate_bounds_for_test(int port, ImVec2* min, ImVec2* max);
+// A port's plate animation state after the last match frame: the damage it holds, the delta chip's
+// total, and the time since the last hit and the last stock slash (10 s when none). False when that
+// port has no plate.
+bool plate_anim_for_test(int port, int* damage, int* chip_total, float* hit_age, float* slash_age);
+// Starts the next match frame from a fresh match state (plates, banners, pause).
+void reset_match_for_test();
+int results_tab_for_test();   // the tab the last results frame drew (0 SUMMARY, 1 ADVANCED)
+// The character select's four doors on this picture: how many fighters' door names would not show
+// whole (cut with an ellipsis, or wider than the door); the first such name to `first_cut`.
+int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* first_cut, size_t first_cut_size);
 
 }  // namespace redesigned_ui
 }  // namespace gx

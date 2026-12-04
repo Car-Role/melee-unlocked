@@ -18,11 +18,11 @@ namespace gx::redesigned::assets {
 // Off with MELEE_TEST_RUI_NO_UPSCALE=1 (before/after captures). MELEE_TEST_RUI_UPSCALE_SYNC=1 runs
 // the work on the calling thread so a headless render shows the result on its first frame.
 inline bool upscale_enabled() {
-  static const bool on = [] { const char* v = std::getenv("MELEE_TEST_RUI_NO_UPSCALE"); return !(v && *v == '1'); }();
+  static const bool on = [] { const char* v = host::test_env::getenv("MELEE_TEST_RUI_NO_UPSCALE"); return !(v && *v == '1'); }();
   return on;
 }
 inline bool upscale_sync() {
-  static const bool on = [] { const char* v = std::getenv("MELEE_TEST_RUI_UPSCALE_SYNC"); return v && *v == '1'; }();
+  static const bool on = [] { const char* v = host::test_env::getenv("MELEE_TEST_RUI_UPSCALE_SYNC"); return v && *v == '1'; }();
   return on;
 }
 
