@@ -5441,6 +5441,7 @@ uint32_t h_triples_flags() {
 void h_pad_read_extra(MuPadStatus out[2]) {
   host::PadState pads[2];
   host::input_poll_extra(pads);
+  host::offline_delay::apply_extra(pads);   // the offline input delay, as ports 1-4 have it
   for (int i = 0; i < 2; ++i) {
     out[i].button = pads[i].button;
     out[i].stick_x = pads[i].stick_x; out[i].stick_y = pads[i].stick_y;
@@ -6008,8 +6009,11 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
     return;
   }
   // Triples (5 or 6 players online) is not recorded yet: its Game End record comes alone, with six
-  // placements (mu_replay.c mu_replay_triples_game_end), for the Friends lobby's result.
-  if (!g_replay && command == 0x39 && size == 8 && !g_replay_stream.active()) {
+  // placements (mu_replay.c mu_replay_triples_game_end), for the Friends lobby's result. Eight bytes is
+  // that record alone (a recorded match's has six): an earlier match's stream stays active, ended, for the
+  // rest of the session, and testing it here dropped the result of every Triples match after a recorded
+  // one, leaving the room's match open (Rooms then refuses each new start: pick match_active, 12-04).
+  if (!g_replay && command == 0x39 && size == 8) {
     int winner = -1;
     if (payload[0] == 2)
       for (int slot = 0; slot < 6; ++slot) if (payload[2 + slot] == 0) {
