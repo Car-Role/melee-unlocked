@@ -368,6 +368,9 @@ struct FriendsLobby {
   std::shared_ptr<yougame::lobby::Control> control;
   std::shared_ptr<std::atomic<bool>> inviting = std::make_shared<std::atomic<bool>>(false);
   std::shared_ptr<std::atomic<bool>> invite_stop;
+  // The invite found no friend picker (a game started from the launcher has none): the select then shows this
+  // player's code to share (player report 12-04: "clicking on invite doesn't work").
+  std::shared_ptr<std::atomic<bool>> invite_no_picker = std::make_shared<std::atomic<bool>>(false);
 } g_friends_lobby;
 // Bumps each time a lobby is armed or disarmed (READ's view.arm): a select that opened on another
 // arming never sends LEAVE, so it can't close the lobby an accepted invite just armed.
@@ -4261,6 +4264,12 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
                                                                                          : "Could not open Doubles";
       host::log("doubles: the home did not open (%s)", g_forced_error.c_str());
     }
+    if (lobby.invite_no_picker->exchange(false)) {
+      const yougame::Identity id = yougame::identity();
+      ++lobby.note_seq;
+      lobby.note = id.ok && !id.code.empty() ? "Share your code: " + id.code : std::string("Friends join with your code");
+      host::log("friends lobby: no friend picker here; the select shows this player's code to share");
+    }
     const lb::Control::View cv = lobby.armed && lobby.control ? lobby.control->view() : lb::Control::View{};
     // A stale started view may survive cleanup until the search thread adopts the parked room.
     // Keep its refusal note until actual gameplay begins.
@@ -4371,11 +4380,13 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         lobby.invite_stop = std::make_shared<std::atomic<bool>>(false);
         const bool doubles = lobby.profile == lb::Profile::Doubles;   // the picker's invite names the Doubles home
         const int seats = lobby.control->view().state.size;           // a six-seat room invites up to five
-        std::thread([room, doubles, seats, inviting = lobby.inviting, stop = lobby.invite_stop] {
+        std::thread([room, doubles, seats, inviting = lobby.inviting, stop = lobby.invite_stop, none = lobby.invite_no_picker] {
           try {
             if (doubles) yougame::doubles_invite(room, [stop] { return stop->load(); });
             else yougame::lobby_invite(room, [stop] { return stop->load(); }, seats);
-          } catch (...) {}   // logged there
+          } catch (const std::exception& e) {   // logged there
+            if (std::string(e.what()) == "Enter a connect code") none->store(true);
+          } catch (...) {}
           inviting->store(false);
         }).detach();
         ok = true;

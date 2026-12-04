@@ -6180,7 +6180,12 @@ Match find_match(const Search& search_in, const std::function<bool()>& cancel_re
     } else if (room->socket->closed()) {
       const auto seats_full = [&] { return friends_mode && room->socket->room_full(); };
       if (seats_full()) return fail_room_full(room_code);
-      if (!room->socket->recoverable()) return fail("Lost the connection to the YouGame room", !direct);
+      // The game's own room socket (no launcher broker) reconnects too: a dropped connection (receive error, no close
+      // frame from the room) ended the Friends room for everyone at once (player reports 12-04, 1.0.59: "The lobby
+      // closed" a minute or two after connecting, receive error 12030 on every seat). A close the room sent stays final.
+      if (!room->socket->recoverable() && !room->socket->own_dropped())
+        return fail("Lost the connection to the YouGame room", !direct);
+      host::log("yougame: room socket dropped; reconnecting to the room");
       const uint64_t until = now_ms() + 15000;
       bool reopened = false;
       if (now_ms() - pass_at > 240000) renew_ticket(until);   // as the queue: no 401 on an old ticket first
