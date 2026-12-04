@@ -12,6 +12,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 import argparse
 import http.server
 import json
+import os
 import secrets
 import sys
 import threading
@@ -160,8 +161,10 @@ def main():
     ap.add_argument('--site', required=True)
     ap.add_argument('--players', type=int, default=2)
     a = ap.parse_args()
+    # FAKE_BRIDGE_NAMES=a,b,...: those players' account names (the part before @), e.g. a long one for the HUD's name plate
+    names = [n for n in os.environ.get('FAKE_BRIDGE_NAMES', '').split(',')]
     for i in range(a.players):
-        p = Player(a.site, f'user{i + 1}@example.test')
+        p = Player(a.site, f'{names[i] if i < len(names) and names[i] else "user" + str(i + 1)}@example.test')
         PLAYERS.append(p)
         print(f'BRIDGE {serve(p)} {p.token} {p.name} {p.code}', flush=True)
     sys.stdin.read()
