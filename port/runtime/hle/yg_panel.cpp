@@ -258,14 +258,15 @@ Image panel(const Model& m) {
   if (!m.known) text(c, "Connecting to YouGame...", L + 4, Y(62), 19, kDim);
   else if (m.friends.empty()) text(c, "No friends online right now.", L + 4, Y(62), 19, kDim);
   const float cols[3] = {X(85), X(225), X(364)};
-  for (int i = 0; i < (int)m.friends.size() && i < 3; ++i) {
+  for (int i = 0; i < (int)m.friends.size() && i < 3 && !carousel_on(m); ++i) {
     const Friend& f = m.friends[i];
     const bool menus = f.where == "Menus" || f.where.empty();
     const RGBA where_col = f.in_match ? kAmber : menus ? kMenus : kGreen;
     const float w = X(60), h = Y(52), x = cols[i] - w / 2, y = Y(44);
     fill_box(c, x - 2, y - 2, w + 4, h + 4, 5, rgb(0x1A1433));
     face(c, f.main, x, y + (h - w * 56.0f / 64.0f) / 2, w, f.name);
-    line_box(c, x - 3, y - 3, w + 6, h + 6, 6, 2.5f, where_col);
+    const bool picked = m.area == 1 && i == carousel_front(m);   // the cursor on this face: the menu's gold
+    line_box(c, x - 3, y - 3, w + 6, h + 6, 6, picked ? 3.5f : 2.5f, picked ? kGold : where_col);
     const std::string n = fit(f.name, 17.5f, X(130)), wh = fit(f.where.empty() ? std::string("Menus") : f.where, 14.5f, X(135));
     text(c, n, cols[i] - text_w(n, 17.5f) / 2, Y(99), 17.5f, kWhite);
     text(c, wh, cols[i] - text_w(wh, 14.5f) / 2, Y(119), 14.5f, where_col);
@@ -361,6 +362,134 @@ Image panel(const Model& m) {
 }
 
 
+bool carousel_on(const Model& m) { return m.friends.size() > 3; }
+int carousel_front(const Model& m) {
+  const int n = (int)m.friends.size();
+  if (n == 0) return -1;
+  const int f = (int)std::lround(m.spin);
+  return ((f % n) + n) % n;
+}
+
+namespace {
+// A 3x3 projective map from the unit square's corners to four points (and its inverse by solving), for the cards.
+struct Homography { double h[9]; };
+bool solve8(double a[8][9]) {
+  for (int c = 0; c < 8; ++c) {
+    int p = c;
+    for (int r = c + 1; r < 8; ++r) if (std::fabs(a[r][c]) > std::fabs(a[p][c])) p = r;
+    if (std::fabs(a[p][c]) < 1e-12) return false;
+    for (int k = 0; k < 9; ++k) std::swap(a[c][k], a[p][k]);
+    for (int r = 0; r < 8; ++r) {
+      if (r == c) continue;
+      const double f = a[r][c] / a[c][c];
+      for (int k = c; k < 9; ++k) a[r][k] -= f * a[c][k];
+    }
+  }
+  return true;
+}
+// Maps output (x, y) to source (u, v) with u, v in 0..1: from the projected corners (top-left, top-right, bottom-right, bottom-left).
+bool inverse_map(const float px[4][2], Homography* out) {
+  const double src[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+  double a[8][9];
+  for (int i = 0; i < 4; ++i) {
+    const double x = px[i][0], y = px[i][1], u = src[i][0], v = src[i][1];
+    double r1[9] = {x, y, 1, 0, 0, 0, -u * x, -u * y, u}, r2[9] = {0, 0, 0, x, y, 1, -v * x, -v * y, v};
+    for (int k = 0; k < 9; ++k) { a[2 * i][k] = r1[k]; a[2 * i + 1][k] = r2[k]; }
+  }
+  if (!solve8(a)) return false;
+  for (int k = 0; k < 8; ++k) out->h[k] = a[k][8] / a[k][k];
+  out->h[8] = 1;
+  return true;
+}
+}  // namespace
+
+Image carousel(const Model& m) {
+  if (!menu_label_art::font_ready() || !carousel_on(m)) return {};
+  const int n = (int)m.friends.size();
+  Canvas c(492, 116);
+  // C2, the Ring: cards on a circle of radius 192 facing out, 33 degrees apart, a camera 460 away; the far ones dim and
+  // turn away; a soft reflection under each. Endless: every friend is at its nearest place to the front.
+  const float cx = 246, cy = 33, f = 460, radius = 192, step = 33.0f * 3.14159265f / 180.0f;
+  const float cw = 62, chh = 56;   // a card: the select icon (64:56) in its frame
+  struct Card { float off; int i; };
+  std::vector<Card> cards;
+  for (int i = 0; i < n; ++i) {
+    float d = std::fmod((float)i - m.spin, (float)n);
+    if (d < -n / 2.0f) d += n;
+    if (d >= n / 2.0f) d -= n;
+    if (std::fabs(d) <= 2.6f) cards.push_back({d, i});
+  }
+  std::sort(cards.begin(), cards.end(), [](const Card& a, const Card& b) { return std::fabs(a.off) > std::fabs(b.off); });   // far first
+  for (const Card& k : cards) {
+    const Friend& fr = m.friends[k.i];
+    const bool menus = fr.where == "Menus" || fr.where.empty();
+    const RGBA frame = fr.in_match ? kAmber : menus ? kMenus : kGreen;
+    // the card face, flat: frame and icon
+    Canvas card(70, 64);
+    fill_box(card, 0, 0, 70, 64, 6, rgb(0x1A1433));
+    face(card, fr.main, 4, 4 + (56 - 62.0f * 56 / 64) / 2, 62, fr.name);
+    line_box(card, 0.5f, 0.5f, 69, 63, 6, 2.5f, (m.area == 1 && std::fabs(k.off) < 0.5f) ? kGold : frame);
+    const float th = k.off * step, bright = std::max(0.25f, 0.45f + 0.55f * std::cos(th));
+    float pts[4][2];
+    const float hx = cw / 2 + 4, hy = chh / 2 + 4;
+    const float corners[4][2] = {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
+    for (int q = 0; q < 4; ++q) {
+      const float lx = corners[q][0], ly = corners[q][1];
+      const float x = radius * std::sin(th) + lx * std::cos(th), z = radius * (std::cos(th) - 1) + lx * std::sin(-th) * -1.0f * -1.0f;
+      const float zz = radius * (std::cos(th) - 1) - lx * std::sin(th);
+      (void)z;
+      const float kk = f / (f - zz);
+      pts[q][0] = cx + x * kk; pts[q][1] = cy + ly * kk;
+    }
+    Homography hm;
+    if (!inverse_map(pts, &hm)) continue;
+    float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
+    for (auto& p : pts) { minx = std::min(minx, p[0]); maxx = std::max(maxx, p[0]); miny = std::min(miny, p[1]); maxy = std::max(maxy, p[1]); }
+    auto sample = [&](float u, float v, RGBA* o) {
+      if (u < 0 || v < 0 || u >= 1 || v >= 1) return false;
+      const int sx = std::min(69, (int)(u * 70)), sy = std::min(63, (int)(v * 64));
+      *o = card.px[(size_t)sy * 70 + sx];
+      return o->a > 0;
+    };
+    // the reflection first (under the card), then the card
+    for (int pass = 0; pass < 2; ++pass) {
+      const float y0 = pass == 0 ? maxy : miny, y1 = pass == 0 ? std::min((float)c.h, maxy + (maxy - miny) * 0.45f) : maxy;
+      for (int py = std::max(0, (int)y0); py < std::min(c.h, (int)std::ceil(y1)); ++py)
+        for (int qx = std::max(0, (int)minx); qx < std::min(c.w, (int)std::ceil(maxx)); ++qx) {
+          const double x = qx + 0.5, y = pass == 0 ? 2 * maxy - (py + 0.5) : py + 0.5;
+          const double w = hm.h[6] * x + hm.h[7] * y + hm.h[8];
+          const double u = (hm.h[0] * x + hm.h[1] * y + hm.h[2]) / w, v = (hm.h[3] * x + hm.h[4] * y + hm.h[5]) / w;
+          RGBA s;
+          if (!sample((float)u, (float)v, &s)) continue;
+          s.r *= bright; s.g *= bright; s.b *= bright;
+          if (pass == 0) { const float fade = 1 - (py - maxy) / std::max(1.0f, (maxy - miny) * 0.45f); s.a *= 0.22f * std::max(0.0f, fade); }
+          c.blend(qx, py, RGBA{s.r, s.g, s.b, 1}, s.a);
+        }
+    }
+  }
+  // the friend in front: their name and where they are, sliding a little with the turn
+  const int front = carousel_front(m);
+  if (front >= 0) {
+    const Friend& fr = m.friends[front];
+    const float frac = m.spin - std::lround(m.spin), fade = std::max(0.0f, 1 - std::fabs(frac) * 2.2f);
+    const bool menus = fr.where == "Menus" || fr.where.empty();
+    const RGBA wc = fr.in_match ? kAmber : menus ? kMenus : kGreen;
+    const std::string nm = fit(fr.name, 17.5f, 200), wh = fit(fr.where.empty() ? std::string("Menus") : fr.where, 14.5f, 220);
+    text(c, nm, cx - text_w(nm, 17.5f) / 2 - frac * 18, 72, 17.5f, RGBA{1, 1, 1, fade});
+    text(c, wh, cx - text_w(wh, 14.5f) / 2 - frac * 26, 93, 14.5f, RGBA{wc.r, wc.g, wc.b, fade});
+  }
+  // the arrows at the row's ends: L or R, the stick or the wheel turn it
+  for (int side = 0; side < 2; ++side) {
+    const float ax = side ? 470 : 14, ay = cy;
+    for (int py = (int)ay - 8; py <= (int)ay + 8; ++py)
+      for (int qx = (int)ax - 1; qx <= (int)ax + 10; ++qx) {
+        const float t = side ? 1 - (qx - ax) / 10.0f : (qx - ax) / 10.0f;   // 0 at the point: left points left, right points right
+        if (std::fabs(py - ay) <= t * 8) c.blend(qx, py, kPill, 1.0f);
+      }
+  }
+  return to_gx(c);
+}
+
 Image top_line(const Model& m) {
   if (!menu_label_art::font_ready() || !m.known) return {};
   Canvas c(448, 40);
@@ -400,7 +529,8 @@ void read_view(const std::string& text_json, Model* m) {
   m->online = j.value("online", 0);
   m->friends.clear(); m->rooms.clear(); m->party.clear();
   for (const auto& f : j.value("friends", nlohmann::json::array()))
-    if (f.is_object()) m->friends.push_back({f.value("name", std::string()), f.value("where", std::string()), f.value("main", -1), f.value("in_match", false)});
+    if (f.is_object()) m->friends.push_back({f.value("name", std::string()), f.value("where", std::string()), f.value("code", std::string()),
+                                             f.value("room", std::string()), f.value("main", -1), f.value("in_match", false)});
   for (const auto& r : j.value("rooms", nlohmann::json::array())) {
     if (!r.is_object()) continue;
     Room room;

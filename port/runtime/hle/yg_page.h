@@ -16,6 +16,18 @@ int focus_set(int focus);
 int focus_step(int step);
 int focus();
 int rooms_shown();                  // rooms in the tab
+// The cursor's area (0 the menu's rows, 1 the friends, 2 the rooms) and the moves inside the panel (yg_panel C2 carousel):
+// enter (X) goes to the friends when there are any, else the rooms; up and down between them; left and right turn the
+// carousel (endless). Returns the area now.
+int area();
+int panel_enter();
+int panel_up();
+int panel_down();
+void panel_turn(int step);
+uint32_t carousel_serial();         // changes whenever the carousel picture does (each frame while it turns)
+// A on the friend in front: their game first (joining the room they are in, whose host puts you in at the next match;
+// a match in progress is watched once YouGame lets rooms be watched), else their own room by their code.
+bool join_friend();
 bool join_focus();                  // A on a room: the typed-code route into it (slippi::online::join_friends_typed)
 void closed();                      // the page went away: the worker stops asking
 }  // namespace yg_page

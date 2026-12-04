@@ -4820,12 +4820,14 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
         switch (payload[0]) {
           case 0x70: {
             const uint32_t s = yg_page::poll();
+            const uint32_t cs = yg_page::carousel_serial();
             q = {1, (uint8_t)(s >> 24), (uint8_t)(s >> 16), (uint8_t)(s >> 8), (uint8_t)s, (uint8_t)(int8_t)yg_page::focus(),
-                 (uint8_t)std::min(255, yg_page::rooms_shown())};
+                 (uint8_t)std::min(255, yg_page::rooms_shown()), (uint8_t)yg_page::area(),
+                 (uint8_t)(cs >> 24), (uint8_t)(cs >> 16), (uint8_t)(cs >> 8), (uint8_t)cs};
             break;
           }
           case 0x71: {
-            const yg_panel::Image& im = yg_page::image(payload_len >= 2 ? payload[1] : 0);
+            const yg_panel::Image& im = yg_page::image(payload_len >= 2 ? payload[1] : 0);   // 3: the carousel
             if (im.gx.empty()) break;
             q = {(uint8_t)(im.w >> 8), (uint8_t)im.w, (uint8_t)(im.h >> 8), (uint8_t)im.h};
             q.insert(q.end(), im.gx.begin(), im.gx.end());
@@ -4834,11 +4836,16 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           case 0x72: yg_page::tab(payload_len >= 2 && payload[1] != 0xFF ? payload[1] : -1); break;
           case 0x73: {
             const int op = payload_len >= 2 ? payload[1] : 0;
-            const int f = op == 0 ? yg_page::focus_set(-1) : op == 1 ? yg_page::focus_step(-1) : op == 2 ? yg_page::focus_step(1) : yg_page::focus_set(0);
-            q.assign(1, (uint8_t)(int8_t)f);
+            // 0 back to the rows, 1 up, 2 down, 3 into the panel (X), 4 left, 5 right (the carousel). Reply: focus, area.
+            if (op == 0) yg_page::focus_set(-1);
+            else if (op == 1) yg_page::panel_up();
+            else if (op == 2) yg_page::panel_down();
+            else if (op == 3) yg_page::panel_enter();
+            else if (op == 4 || op == 5) yg_page::panel_turn(op == 4 ? -1 : 1);
+            q = {(uint8_t)(int8_t)yg_page::focus(), (uint8_t)yg_page::area()};
             break;
           }
-          case 0x74: q.assign(1, yg_page::join_focus() ? 1 : 0); break;
+          case 0x74: q.assign(1, (yg_page::area() == 1 ? yg_page::join_friend() : yg_page::join_focus()) ? 1 : 0); break;
           case 0x75: yg_page::closed(); break;
         }
         return true;

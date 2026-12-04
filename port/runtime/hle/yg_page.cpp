@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <mutex>
 #include <thread>
@@ -23,6 +24,10 @@ std::string g_view;                 // the last muLobbyView answer
 std::string g_chat_key;             // what the chat lines were when the images were made
 bool g_dirty = true;
 std::atomic<bool> g_worker{false};
+float g_spin_v = 0;                 // the carousel's speed (the spring)
+float g_spin_target = 0;
+uint32_t g_car_serial = 0;
+yg_panel::Image g_car;
 std::atomic<int64_t> g_asked_ms{0};
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -85,18 +90,86 @@ uint32_t poll() {
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
     g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
     g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) ? yg_panel::Image{} : yg_panel::party_chip(g_model);
+    g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
+    if (++g_car_serial == 0) g_car_serial = 1;
     if (++g_serial == 0) g_serial = 1;
+  }
+  // The carousel's spring (critically damped, a 60 Hz step): a turn glides and settles on a friend.
+  if (yg_panel::carousel_on(g_model) && (std::fabs(g_spin_target - g_model.spin) > 0.002f || std::fabs(g_spin_v) > 0.002f)) {
+    const float w = 14.0f, dt = 1.0f / 60.0f;
+    g_spin_v += (w * w * (g_spin_target - g_model.spin) - 2 * w * g_spin_v) * dt;
+    g_model.spin += g_spin_v * dt;
+    if (std::fabs(g_spin_target - g_model.spin) <= 0.002f && std::fabs(g_spin_v) <= 0.002f) { g_model.spin = g_spin_target; g_spin_v = 0; }
+    g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
+    if (++g_car_serial == 0) g_car_serial = 1;
   }
   return g_serial;
 }
-const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which >= 0 && which < 3 ? g_img[which] : none; }
+uint32_t carousel_serial() { std::lock_guard<std::mutex> lock(g_mx); return g_car.gx.empty() ? 0 : g_car_serial; }
+int area() { std::lock_guard<std::mutex> lock(g_mx); return g_model.area; }
+int panel_enter() {
+  std::lock_guard<std::mutex> lock(g_mx);
+  const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+  g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 0;
+  g_model.focus = g_model.area == 2 ? 0 : -1;
+  g_dirty = true;
+  return g_model.area;
+}
+int panel_up() {
+  std::lock_guard<std::mutex> lock(g_mx);
+  if (g_model.area == 2 && g_model.focus > 0) --g_model.focus;
+  else if (g_model.area == 2 && !g_model.friends.empty()) { g_model.area = 1; g_model.focus = -1; }
+  g_dirty = true;
+  return g_model.area;
+}
+int panel_down() {
+  std::lock_guard<std::mutex> lock(g_mx);
+  const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+  if (g_model.area == 1 && rooms > 0) { g_model.area = 2; g_model.focus = 0; }
+  else if (g_model.area == 2 && g_model.focus + 1 < rooms) ++g_model.focus;
+  g_dirty = true;
+  return g_model.area;
+}
+void panel_turn(int step) {
+  std::lock_guard<std::mutex> lock(g_mx);
+  if (g_model.area != 1 || g_model.friends.empty()) return;
+  if (yg_panel::carousel_on(g_model)) g_spin_target += (float)step;   // endless: the spin wraps, never stops at an end
+  else g_model.spin = g_spin_target = (float)std::max(0, std::min((int)g_model.friends.size() - 1, (int)std::lround(g_model.spin) + step));   // the faces: one of three
+  g_dirty = true;
+}
+bool join_friend() {
+  std::string room, code, name, where;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    if (g_model.area != 1 || g_model.friends.empty()) return false;
+    // without the carousel (three or fewer) the front is the first; with it, the one in front
+    const int i = yg_panel::carousel_front(g_model);   // the friend in front, or the face picked among three
+    if (i < 0) return false;
+    const yg_panel::Friend& f = g_model.friends[i];
+    room = f.room; code = f.code; name = f.name; where = f.where;
+  }
+  // Owner 12-04: their game first (the room they are in: its host puts you in at the next match, a match in progress
+  // is watched once YouGame turns on watching rooms), else their own room by their code, else by their name.
+  const std::string target = !room.empty() ? room : !code.empty() ? code : name;
+  if (target.empty()) return false;
+  host::log("yougame page (beta): joining %s (%s): %s", name.c_str(), where.c_str(), target.c_str());
+  return slippi::online::join_friends_typed(target);
+}
+const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which == 3 ? g_car : which >= 0 && which < 3 ? g_img[which] : none; }
 void tab(int to) {
   std::lock_guard<std::mutex> lock(g_mx);
   const int t = to < 0 ? 1 - g_model.tab : (to ? 1 : 0);
-  if (t != g_model.tab) { g_model.tab = t; g_model.focus = -1; g_dirty = true; }
+  if (t != g_model.tab) {
+    g_model.tab = t; g_dirty = true;
+    // in the room list it stays there, on the tab's first room (or the friends when the tab has none)
+    const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+    if (g_model.area == 2) { g_model.focus = rooms > 0 ? 0 : -1; if (!rooms) g_model.area = g_model.friends.empty() ? 0 : 1; }
+    else g_model.focus = -1;
+  }
 }
 int focus_set(int f) {
   std::lock_guard<std::mutex> lock(g_mx);
+  if (f < 0) g_model.area = 0;
   const int n = (int)yg_panel::tab_rooms(g_model).size();
   const int v = n == 0 ? -1 : std::max(-1, std::min(f, n - 1));
   if (v != g_model.focus) { g_model.focus = v; g_dirty = true; }

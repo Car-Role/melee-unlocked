@@ -1920,7 +1920,8 @@ std::string lobby_view_json() {
     std::wstring where = p.in_match ? L"In a match" : !p.searching.empty() ? L"Searching " + p.searching : L"Menus";
     if (!p.party.empty())   // the room they host (the board names it by its host's code)
       for (const auto& r : d.rooms) if (r.code == p.party || r.host == p.name) { where = r.name; break; }
-    friends.push_back({{"name", narrow(p.name)}, {"main", p.main}, {"where", narrow(where)}, {"in_match", p.in_match}});
+    friends.push_back({{"name", narrow(p.name)}, {"main", p.main}, {"where", narrow(where)}, {"in_match", p.in_match},
+                       {"code", narrow(p.code)}, {"room", narrow(p.party)}});
   }
   for (const auto& r : d.rooms) {
     const std::wstring mode = r.native_mode == L"squad" ? L"Squad Strike" : r.size == 6 && r.mode == 1 ? L"3v3" : r.mode == 1 ? L"Teams" : r.mode == 2 ? L"FFA" : L"1v1";
