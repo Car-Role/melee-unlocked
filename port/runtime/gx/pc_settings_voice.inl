@@ -156,6 +156,8 @@ static bool settings_voice_chat() {
                         "Players on 1.0.48 or older get at most 96 kbps from you.");
   }
   if (settings_toggle("Save voice chat in replays", &v.record_replays)) changed = true;
+  if (settings_toggle("Voice icon over a talking player", &v.talk_icons)) changed = true;
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("In a match, a speaker shows over each player's fighter while they talk (you too while you send).");
   if (ImGui::IsItemHovered())
     ImGui::SetTooltip("Your replays keep the match's voice chat (a .voice file beside the replay), and it plays\n"
                       "with the replay. Only on your PC; delete the .voice file to remove it.");

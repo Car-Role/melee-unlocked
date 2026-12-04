@@ -35,6 +35,7 @@ struct Settings {
   int mute_key = 0x74;         // the key that flips `muted` while the game has focus (VK_F5), 0 = none
   bool record_replays = false; // save the match's voice chat beside its replay (<replay>.voice), played back with it
   int quality = 320;           // kbps sent (owner 11-30: near lossless by default): 320 256 192 128 96 64 32
+  bool talk_icons = true;      // a voice icon over a talking player's fighter in a match (owner 12-04: always, unless off)
 };
 void configure(const Settings& settings);   // any thread
 Settings settings();

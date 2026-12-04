@@ -263,6 +263,7 @@ bool load_setting(const std::string& key, const std::string& value) {
   else if (key == "voice_mute_key") s.mute_key = n;
   else if (key == "voice_record_replays") s.record_replays = n != 0;
   else if (key == "voice_quality") s.quality = n;
+  else if (key == "voice_talk_icons") s.talk_icons = n != 0;
   else return true;   // a later build's key: ours, ignored
   configure(s);
   return true;
@@ -275,7 +276,8 @@ std::string saved_settings() {
          std::to_string(s.range) + "\nvoice_placement " + std::to_string(s.placement) + "\nvoice_key " +
          std::to_string(s.key) + "\nvoice_dpad_down " + std::to_string(s.dpad_down ? 1 : 0) +
          "\nvoice_muted " + std::to_string(s.muted ? 1 : 0) + "\nvoice_mute_key " + std::to_string(s.mute_key) +
-         "\nvoice_record_replays " + std::to_string(s.record_replays ? 1 : 0) + "\nvoice_quality " + std::to_string(s.quality);
+         "\nvoice_record_replays " + std::to_string(s.record_replays ? 1 : 0) + "\nvoice_quality " + std::to_string(s.quality) +
+         "\nvoice_talk_icons " + std::to_string(s.talk_icons ? 1 : 0);
 }
 
 void receive(int player, uint16_t sequence, uint8_t flags, const uint8_t* opus, size_t size) {

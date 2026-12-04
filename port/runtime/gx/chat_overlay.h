@@ -24,5 +24,8 @@ struct Frame {
   struct Tag { bool on = false; float x = 0, y = 0; } tags[4];
 };
 void frame(const Frame& f);
+// In a match: a speaker over each fighter whose player is talking (voice chat), beside their chat bubble when one shows
+// (owner 12-04: always, unless Settings > Voice > Voice icon over a talking player is off).
+void voice_icons(const Frame& f);
 
 }  // namespace chat_overlay

@@ -11,6 +11,7 @@
 #include "../host/cosmetic_mods.h"
 #include "../host/host.h"
 #include "../host/test_env.h"
+#include "../host/voice.h"
 #include "yougame_link.h"
 
 #include "imgui.h"
@@ -762,6 +763,48 @@ void bubbles(const chat::View& v, const Frame& f, float u, float px) {
 float sheik_lift(const Frame& f) {
   const int p1 = host::g_css_p1_fighter.load(std::memory_order_relaxed);
   return f.css && (p1 == 18 || p1 == 19) ? 81.0f : 0.0f;
+}
+
+// The talk icon (owner 12-04): Melee's navy plate with a white rim (the speech bubble's look, PB3), a speaker and two
+// arcs that pulse while the voice plays; a small point under it toward the fighter.
+void voice_icons(const Frame& f) {
+  // Hidden test runs: MELEE_TEST_VOICE_TALK=<port bits> shows those ports talking, with no voice session.
+  static const int test_talk = [] { const char* v = host::test_env::getenv("MELEE_TEST_VOICE_TALK"); return v ? std::atoi(v) : 0; }();
+  if (!f.in_match || (!test_talk && !host::voice::session_active()) || !host::voice::settings().talk_icons) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  const float u = gh / 1080.0f;
+  const chat::View v = chat::view();
+  const int self = host::voice::local_player();
+  for (int p = 0; p < 4; ++p) {
+    const bool talking = (test_talk >> p) & 1 ? true : p == self ? host::voice::sending() : host::voice::talking(p);
+    if (!talking || !f.tags[p].on) continue;
+    // a chat bubble over this fighter now (the newest line under 3 s): the icon goes to its left
+    bool bubble = false;
+    for (size_t k = v.lines.size(); k-- > 0;) { if (v.lines[k].age >= 3.0f) break; if (!v.lines[k].system && v.lines[k].port == p) { bubble = true; break; } }
+    // readable (owner 12-04): 56 px at 1080p, above the fighter's P tag (its plate reaches about 50 px over its point)
+    const float s = 56 * u, cx0 = f.game_x0 + f.tags[p].x / 640.0f * gw, top0 = f.game_y0 + f.tags[p].y / 480.0f * gh - 62 * u - s;
+    const float cx = std::clamp(cx0 - (bubble ? 70 * u : 0), f.game_x0 + s, f.game_x1 - s), top = std::clamp(top0 - (bubble ? 4 * u : 0), f.game_y0 + 8 * u, f.game_y0 + 740 * u);
+    const float x0 = cx - s / 2, y0 = top;
+    dl()->AddRectFilled(ImVec2(x0 - 2 * u, y0 - 2 * u), ImVec2(x0 + s + 2 * u, y0 + s + 2 * u), IM_COL32(255, 255, 255, 240), 8 * u);
+    dl()->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + s, y0 + s), IM_COL32(18, 26, 60, 245), IM_COL32(18, 26, 60, 245), IM_COL32(6, 9, 26, 250), IM_COL32(6, 9, 26, 250));
+    dl()->AddTriangleFilled(ImVec2(cx - 7 * u, y0 + s + 1 * u), ImVec2(cx + 7 * u, y0 + s + 1 * u), ImVec2(cx, y0 + s + 10 * u), IM_COL32(255, 255, 255, 240));
+    const ImU32 green = IM_COL32(110, 235, 140, 255), white = IM_COL32(255, 255, 255, 255);
+    // the speaker: a box and its cone
+    const float sx = x0 + s * 0.2f, sy = y0 + s * 0.5f;
+    dl()->AddRectFilled(ImVec2(sx, sy - s * 0.11f), ImVec2(sx + s * 0.13f, sy + s * 0.11f), white);
+    const ImVec2 cone[4] = {ImVec2(sx + s * 0.13f, sy - s * 0.11f), ImVec2(sx + s * 0.34f, sy - s * 0.27f), ImVec2(sx + s * 0.34f, sy + s * 0.27f), ImVec2(sx + s * 0.13f, sy + s * 0.11f)};
+    dl()->AddConvexPolyFilled(cone, 4, white);
+    // two arcs that pulse with the clock
+    const float pulse = 0.55f + 0.45f * std::sin((float)f.time * 9.0f);
+    for (int k = 0; k < 2; ++k) {
+      const float r = s * (0.18f + 0.13f * k);
+      const int a = (int)(255 * (k == 0 ? 1.0f : pulse));
+      dl()->PathArcTo(ImVec2(sx + s * 0.36f, sy), r, -0.9f, 0.9f, 12);
+      dl()->PathStroke(IM_COL32(110, 235, 140, a), 0, 4.5f * u);
+    }
+    (void)green;
+  }
 }
 
 void frame(const Frame& f) {

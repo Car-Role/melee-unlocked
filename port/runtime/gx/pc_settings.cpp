@@ -5300,6 +5300,7 @@ static void draw_chat(RenderOptions& options) {
     f.tags[i].y = p.tag_y;
   }
   chat_overlay::frame(f);
+  chat_overlay::voice_icons(f);   // owner 12-04: a speaker over a talking player, unless turned off
 }
 #endif
 
