@@ -1808,6 +1808,7 @@ std::string yougame_restart_older(const launcher::yougame::Allowed& older, const
 }
 bool g_yg_again = false;     // the sign-in window opens because YouGame ended the earlier sign-in
 bool g_yg_reopen = false;    // ...once the game that is running has closed
+bool g_yg_asked_by_game = false;   // the sign-in window open now was the running game's ask (a YouGame row, signed out)
 // This build's version as the YouGame app's channel hears it in a hello (as set_build names it).
 std::string yougame_build_version() {
   return g_active_version.empty() ? std::string(MELEE_PORT_VERSION) : g_active_version.substr(0, g_active_version.find('-'));
@@ -1912,6 +1913,7 @@ void yougame_open_connect_from_game() {
   if (GetTickCount64() - g_yg_closed_at < 1500) return;
   if (g_yg_connecting.exchange(true)) { if (g_yg_start_check) g_yg_connect_queued = true; else launcher::yougame::web::raise_sign_in(); return; }
   if (g_tab == 0) InvalidateRect(g_main, nullptr, FALSE);   // "YouGame: connecting..."
+  g_yg_asked_by_game = g_playing;
   yougame_sign_in_thread(false);
 }
 // Play with an account the YouGame app gave while YouGame does not list this build: the app's searches would be
@@ -2468,7 +2470,9 @@ bool own_sign_in_first(const char* what) {
 }
 void start_game() {
   if (own_sign_in_first("Play")) return;
-  if (test_scripted()) {   // test runs: what Play would start, logged instead of started
+  // test runs: what Play would start, logged instead of started (MELEE_LAUNCHER_TEST_REAL_START: started, for a check
+  // of what happens around a running game, with a stand-in game program)
+  if (test_scripted() && !std::getenv("MELEE_LAUNCHER_TEST_REAL_START")) {
     if (pick_on_disc()) {   // the disc mod switched On, as PLAY would start it
       test_action(("start_game mod " + g_mod_launch_kind + " on " + g_mod_launch_engine + ": " + g_mod_launch_iso).c_str());
       g_mod_launch_iso.clear(); g_mod_launch_key.clear(); g_mod_launch_engine.clear(); g_mod_launch_kind.clear(); return;
@@ -3604,7 +3608,17 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       g_playing = false; g_start_pressed_until = 0;
       launcher::skin::repaint();
       guess_main_from_replays();   // the picture follows the character just played (until you pick your mains)
-      if (g_yg_reopen && !launcher::yougame::account().signed_in) { g_yg_reopen = false; g_yg_again = true; yougame_connect(); g_yg_again = false; }
+      // A player report (12-04): "Play unranked" in the launcher while signed out went on to Slippi Unranked, and on
+      // quitting the game YouGame's sign-in window was there behind the launcher. Nothing opens by itself when the game
+      // closes: a sign-in the game asked for and the player never used closes with it, and a saved sign-in that ended
+      // during the game waits on the YouGame line (Connect), as the start check leaves it.
+      if (g_yg_asked_by_game && !launcher::yougame::account().signed_in) {
+        log_line("yougame: the sign-in the game asked for was not used; it closes with the game");
+        launcher::yougame::web::close_sign_in();
+      }
+      g_yg_asked_by_game = false;
+      if (g_yg_reopen && !launcher::yougame::account().signed_in)
+        log_line("yougame: the saved sign-in ended during the game; Connect on the YouGame line signs in again");
       g_yg_reopen = false;
       // The game closed to play a Gecko code only the Static Recomp runs (host::request_engine_switch):
       // that engine is picked, as a click on its GAME BUILD segment would, and started now.
