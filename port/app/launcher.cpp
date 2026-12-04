@@ -1907,6 +1907,33 @@ void yougame_connect() {
   // and the sign-in window is never owned by this one (launcher_yougame_web.h).
   yougame_sign_in_thread(true);   // a signed-in YouGame app first (asked; started only when YouGame lists this build)
 }
+// muLobbyView (the lobby beta, owner 12-04): this launcher's lobby for the game's YouGame page (NF4), from the same feed
+// the launcher's own pages draw. Friends with where they are, the public rooms (a friend's marked), your room's party.
+std::string lobby_view_json() {
+  launcher::yglobby::game_wants_view();
+  const auto d = launcher::yglobby::current();
+  nlohmann::json friends = nlohmann::json::array(), rooms = nlohmann::json::array(), party = nlohmann::json::array();
+  std::vector<std::wstring> friend_names;
+  for (const auto& p : d.players) {
+    if (!p.friend_ || p.you) continue;
+    friend_names.push_back(p.name);
+    std::wstring where = p.in_match ? L"In a match" : !p.searching.empty() ? L"Searching " + p.searching : L"Menus";
+    if (!p.party.empty())   // the room they host (the board names it by its host's code)
+      for (const auto& r : d.rooms) if (r.code == p.party || r.host == p.name) { where = r.name; break; }
+    friends.push_back({{"name", narrow(p.name)}, {"main", p.main}, {"where", narrow(where)}, {"in_match", p.in_match}});
+  }
+  for (const auto& r : d.rooms) {
+    const std::wstring mode = r.native_mode == L"squad" ? L"Squad Strike" : r.size == 6 && r.mode == 1 ? L"3v3" : r.mode == 1 ? L"Teams" : r.mode == 2 ? L"FFA" : L"1v1";
+    const bool by_friend = std::find(friend_names.begin(), friend_names.end(), r.host) != friend_names.end();
+    rooms.push_back({{"name", narrow(r.name)}, {"code", narrow(r.code)}, {"host", narrow(r.host)}, {"mode", narrow(mode)},
+                     {"rules", narrow(r.rules)}, {"players", r.players}, {"size", r.size}, {"in_game", r.in_game},
+                     {"members", r.members}, {"friend", by_friend}});
+  }
+  const auto lobby = launcher::yglobby::game_lobby();
+  if (lobby.active) for (const auto& m : lobby.members) party.push_back({{"name", m.name}, {"ready", m.ready}});
+  return nlohmann::json{{"known", d.known}, {"online", d.online}, {"friends", friends}, {"rooms", rooms}, {"party", party},
+                        {"party_size", lobby.active ? lobby.capacity : 0}}.dump();
+}
 // The game's YouGame row was pressed while the launcher is not signed in to YouGame (muOpenConnect, posted from the
 // bridge's thread): Connect's own sign-in starts, or its window comes to the front when it is already open. Unlike
 // the Connect button it never offers Disconnect: a launcher that is signed in has nothing to do here.
@@ -3136,6 +3163,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       launcher::yougame::set_restart_older(yougame_restart_older);
       launcher::yougame::set_open_connect([] { PostMessageW(g_main, WM_APP_YOUGAME_OPEN_CONNECT, 0, 0); });
       launcher::yougame::set_resolve([](const std::string& typed, bool* lobby) { return launcher::yglobby::resolve_online_name(typed, lobby); });
+      launcher::yougame::set_lobby_view(lobby_view_json);   // the lobby beta's YouGame page in the game
       if (!vanilla_active())
         std::thread([exe = source_exe_dir() + "\\melee_source.exe", dll = source_exe_dir() + "\\melee_game.dll",
                      version = g_active_version.empty() ? std::string(MELEE_PORT_VERSION) : g_active_version.substr(0, g_active_version.find('-'))] {
