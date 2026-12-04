@@ -1053,6 +1053,8 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].lobby_rules = has_caps4 && (caps4 & MU_BUILD_CAPS4_LOBBY_RULES) != 0;
         // Voice: a fourth-byte build in a YouGame match only. A YouGame 1xx or older build never sets this bit.
         remote_build_[pidx].voice = has_caps4 && (caps4 & MU_BUILD_CAPS4_VOICE) != 0;   // any mode (owner 12-03)
+        // the lobby's doors (owner 12-04): their port is the remote index skipping ours, as the remote pads go
+        host::voice::set_voice_on((int)pidx >= (int)player_idx_ ? (int)pidx + 1 : (int)pidx, remote_build_[pidx].voice);
         if (sent_voice_.load() && !remote_build_[pidx].voice)
           host::log("voice: opponent %u has voice chat off (or a build without it): no voice with them", (unsigned)pidx + 1);
         // The other way round, said on screen once (Bud 12-03: "voice doesn't work on unranked"): voice is a

@@ -5301,6 +5301,7 @@ static void draw_chat(RenderOptions& options) {
   }
   chat_overlay::frame(f);
   chat_overlay::voice_icons(f);   // owner 12-04: a speaker over a talking player, unless turned off
+  chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
 }
 #endif
 

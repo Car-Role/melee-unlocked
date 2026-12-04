@@ -27,5 +27,7 @@ void frame(const Frame& f);
 // In a match: a speaker over each fighter whose player is talking (voice chat), beside their chat bubble when one shows
 // (owner 12-04: always, unless Settings > Voice > Voice icon over a talking player is off).
 void voice_icons(const Frame& f);
+// The Friends lobby's select: a voice icon on the door of each player with voice on (VM1 badge or VM2 mic chip).
+void door_voice_icons(const Frame& f);
 
 }  // namespace chat_overlay

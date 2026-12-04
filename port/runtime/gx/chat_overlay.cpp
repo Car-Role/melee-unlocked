@@ -807,6 +807,62 @@ void voice_icons(const Frame& f) {
   }
 }
 
+// The voice icons on the Friends lobby's doors (owner 12-04, picks VM1 default and VM2): only players with voice on
+// (their build said so; you when yours is on). Green with arcs while they talk, crossed out in red while muted here,
+// white otherwise. Places measured on Melee's 4-door select (640 x 480): door n spans x 42.4 + 140.2 n to 175.8 + 140.2 n,
+// its top at 258, its bottom strip 427 to 448.
+void door_voice_icons(const Frame& f) {
+  const host::voice::Settings vs = host::voice::settings();
+  static const int test_talk = [] { const char* v = host::test_env::getenv("MELEE_TEST_VOICE_TALK"); return v ? std::atoi(v) : 0; }();
+  static const int test_on = [] { const char* v = host::test_env::getenv("MELEE_TEST_VOICE_ON"); return v ? std::atoi(v) : 0; }();
+  if ((!test_on && (!f.css || !f.many_doors)) || vs.door_icons == 2) return;   // hidden runs: MELEE_TEST_VOICE_ON=<port bits> on any select
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  const float u = gh / 1080.0f, mid = (f.game_x0 + f.game_x1) / 2, unit = f.wide ? gh * 4.0f / 3.0f / 640.0f : gw / 640.0f;
+  auto X = [&](float x) { return mid + (x - 320.0f) * unit; };
+  auto Y = [&](float y) { return f.game_y0 + y / 480.0f * gh; };
+  const int self = host::voice::local_player();
+  for (int p = 0; p < 4; ++p) {
+    const bool on = (test_on >> p) & 1 ? true : p == self ? vs.enabled : host::voice::voice_on(p);
+    if (!on) continue;
+    const bool talking = (test_talk >> p) & 1 ? true : p == self ? host::voice::sending() : host::voice::talking(p);
+    const bool muted = p == self ? vs.muted : host::voice::muted(p);
+    const ImU32 ring = muted ? IM_COL32(240, 80, 80, 255) : talking ? IM_COL32(110, 235, 140, 255) : IM_COL32(235, 235, 245, 255);
+    const ImU32 glyph = muted ? IM_COL32(240, 80, 80, 255) : talking ? IM_COL32(110, 235, 140, 255) : IM_COL32(255, 255, 255, 255);
+    const float left = 42.4f + 140.2f * p, right = 175.8f + 140.2f * p;
+    if (vs.door_icons == 0) {   // VM1: a round badge at the top right, beside the HMN tag; readable (46 px at 1080p)
+      const float r = 23 * u, cx = X(right) - r - 8 * u, cy = Y(258) + r + 10 * u;
+      dl()->AddCircleFilled(ImVec2(cx, cy), r, IM_COL32(16, 16, 26, 235), 32);
+      dl()->AddCircle(ImVec2(cx, cy), r, ring, 32, 3.0f * u);
+      const float s = r * 1.1f, sx = cx - s * 0.5f, sy = cy;
+      dl()->AddRectFilled(ImVec2(sx, sy - s * 0.12f), ImVec2(sx + s * 0.16f, sy + s * 0.12f), glyph);
+      const ImVec2 cone[4] = {ImVec2(sx + s * 0.16f, sy - s * 0.12f), ImVec2(sx + s * 0.42f, sy - s * 0.32f), ImVec2(sx + s * 0.42f, sy + s * 0.32f), ImVec2(sx + s * 0.16f, sy + s * 0.12f)};
+      dl()->AddConvexPolyFilled(cone, 4, glyph);
+      if (talking && !muted)
+        for (int k = 0; k < 2; ++k) {
+          const float pulse = k == 0 ? 1.0f : 0.55f + 0.45f * std::sin((float)f.time * 9.0f);
+          dl()->PathArcTo(ImVec2(sx + s * 0.44f, sy), s * (0.2f + 0.16f * k), -0.9f, 0.9f, 12);
+          dl()->PathStroke(IM_COL32(110, 235, 140, (int)(255 * pulse)), 0, 3.5f * u);
+        }
+      if (muted) {
+        dl()->AddLine(ImVec2(sx + s * 0.52f, sy - s * 0.26f), ImVec2(sx + s * 0.96f, sy + s * 0.26f), glyph, 4 * u);
+        dl()->AddLine(ImVec2(sx + s * 0.52f, sy + s * 0.26f), ImVec2(sx + s * 0.96f, sy - s * 0.26f), glyph, 4 * u);
+      }
+    } else {   // VM2: a mic chip on the door's bottom strip (P1, P2 ...), at its right
+      const float w = 40 * u, h = 44 * u, x0 = X(right) - w - 8 * u, y0 = Y(437.5f) - h / 2;
+      dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), IM_COL32(16, 16, 26, 235), 8 * u);
+      dl()->AddRect(ImVec2(x0, y0), ImVec2(x0 + w, y0 + h), ring, 8 * u, 0, 2.5f * u);
+      const float cx = x0 + w / 2, top = y0 + 8 * u;
+      dl()->AddRectFilled(ImVec2(cx - 6 * u, top), ImVec2(cx + 6 * u, top + 17 * u), glyph, 6 * u);
+      dl()->PathArcTo(ImVec2(cx, top + 12 * u), 11 * u, 0.2f, 2.94f, 12);
+      dl()->PathStroke(glyph, 0, 3 * u);
+      dl()->AddLine(ImVec2(cx, top + 23 * u), ImVec2(cx, top + 28 * u), glyph, 3 * u);
+      if (muted) dl()->AddLine(ImVec2(x0 + 6 * u, y0 + 6 * u), ImVec2(x0 + w - 6 * u, y0 + h - 6 * u), glyph, 4 * u);
+    }
+    (void)left;
+  }
+}
+
 void frame(const Frame& f) {
   const chat::View v = chat::view();
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
