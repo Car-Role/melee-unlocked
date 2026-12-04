@@ -314,8 +314,9 @@ bool Assets::prepare(const Config& config, const Disc& disc, std::string& error)
         bool built = false;
         for (const auto& item : needed) {
           if (std::filesystem::exists(item.second) && !stale.count(item.second)) continue;
-          if (!atomic_write(item.second, output))
-            return fail(error, file.target + ": cannot atomically write generated file");
+          // A file held by a scanner (or a second game) cannot be replaced now: the final check below reads again,
+          // writes again, and falls back to a checked copy in the temp folder, instead of a fatal error here.
+          if (!atomic_write(item.second, output)) continue;
           built = true;
           built_folders.insert(item.second.parent_path());
         }
