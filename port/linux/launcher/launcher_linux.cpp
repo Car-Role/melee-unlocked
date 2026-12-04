@@ -789,6 +789,37 @@ void start_friends_room(bool join, const std::string& code = {}, int seats = 4, 
   else play({"--create-friends-room", public_room ? "public" : "private"});
 }
 
+// muLobbyView (the lobby beta's YouGame page in the game, as the Windows launcher): the public rooms and the players
+// online, the same public reads this launcher's Friends page makes. Friends need the Windows launcher's YouGame
+// sign-in feed, which this launcher does not have yet: none are listed.
+std::atomic<int> g_online_count{-1};
+std::atomic<bool> g_online_counting{false};
+std::chrono::steady_clock::time_point g_online_counted{};
+std::string linux_lobby_view_json() {
+  const auto now = std::chrono::steady_clock::now();
+  if (g_friends_rooms_last_refresh.time_since_epoch().count() == 0 || now - g_friends_rooms_last_refresh >= std::chrono::seconds(10))
+    refresh_friends_rooms();
+  if (now - g_online_counted >= std::chrono::seconds(10) && !g_online_counting.exchange(true)) {
+    g_online_counted = now;
+    std::thread([] {
+      std::string body;
+      const int status = launcher::yougame::site_public_get("/api/games/melee-unlocked/social?part=counts", &body);
+      const nlohmann::json c = status == 200 ? nlohmann::json::parse(body, nullptr, false) : nlohmann::json();
+      if (c.is_object() && c.count("online") && c["online"].is_number()) g_online_count.store((int)c["online"].get<double>());
+      g_online_counting.store(false);
+    }).detach();
+  }
+  nlohmann::json rooms = nlohmann::json::array();
+  {
+    std::lock_guard<std::mutex> lock(g_friends_rooms_mutex);
+    for (const auto& r : g_friends_rooms)
+      rooms.push_back({{"name", r.name}, {"code", r.code}, {"host", r.host}, {"mode", r.mode}, {"rules", r.rules},
+                       {"players", r.players}, {"size", r.size}, {"in_game", false}, {"members", nlohmann::json::array()}, {"friend", false}});
+  }
+  const int online = g_online_count.load();
+  return nlohmann::json{{"known", online >= 0}, {"online", std::max(0, online)}, {"friends", nlohmann::json::array()}, {"rooms", rooms},
+                        {"party", nlohmann::json::array()}, {"party_size", 0}}.dump();
+}
 void page_friends() {
   using launcher::room_directory::Listing;
   if (g_friends_rooms_last_refresh.time_since_epoch().count() == 0 ||
@@ -1298,6 +1329,7 @@ int main(int argc, char** argv) {
   // YouGame: the bridge for the game's YouGame rows, up for the whole run. On Linux the release YouGame
   // is on cannot be fetched beside this one yet: the game says where to get it instead.
   launcher::yougame::set_on_session_change([] { g_yg_save = true; });
+  launcher::yougame::set_lobby_view(linux_lobby_view_json);   // the lobby beta's YouGame page in the game
 #ifndef MELEE_YOUGAME_COMING_SOON
   if (std::string why; !launcher::yougame::start_bridge(&why)) std::fprintf(stderr, "yougame: bridge did not start (%s)\n", why.c_str());
   launcher::yougame::set_restart_older(yougame_restart_older);
