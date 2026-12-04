@@ -219,6 +219,13 @@ void face(Canvas& c, int main, float x, float y, float w, const std::string& nam
   const float h = w * 56.0f / 64.0f, s = std::min(w, h);
   stock(c, main, x + (w - s) / 2, y + (h - s) / 2, s, name);
 }
+// A friend's face in a w x h box: the select icon with its name plate (Settings, on by default), else the head alone
+// at 78% of the box's short side, as the owner's C2 mockup draws it (carousel1204.py card()).
+void friend_face(Canvas& c, int main, float x, float y, float w, float h, const std::string& name, bool plates) {
+  if (plates) { face(c, main, x, y + (h - w * 56.0f / 64.0f) / 2, w, name); return; }
+  const float s = std::min(w, h) * 0.78f;
+  stock(c, main, x + (w - s) / 2, y + (h - s) / 2, s, name);
+}
 
 
 Image to_gx(const Canvas& c) {
@@ -264,7 +271,7 @@ Image panel(const Model& m) {
     const RGBA where_col = f.in_match ? kAmber : menus ? kMenus : kGreen;
     const float w = X(60), h = Y(52), x = cols[i] - w / 2, y = Y(44);
     fill_box(c, x - 2, y - 2, w + 4, h + 4, 5, rgb(0x1A1433));
-    face(c, f.main, x, y + (h - w * 56.0f / 64.0f) / 2, w, f.name);
+    friend_face(c, f.main, x, y, w, h, f.name, m.plates);
     const bool picked = m.area == 1 && i == carousel_front(m);   // the cursor on this face: the menu's gold
     line_box(c, x - 3, y - 3, w + 6, h + 6, 6, picked ? 3.5f : 2.5f, picked ? kGold : where_col);
     const std::string n = fit(f.name, 17.5f, X(130)), wh = fit(f.where.empty() ? std::string("Menus") : f.where, 14.5f, X(135));
@@ -417,8 +424,10 @@ Image carousel(const Model& m) {
   Canvas c(492, 116);
   // C2, the Ring: cards on a circle of radius 192 facing out, 33 degrees apart, a camera 460 away; the far ones dim and
   // turn away; a soft reflection under each. Endless: every friend is at its nearest place to the front.
-  const float cx = 246, cy = 33, f = 460, radius = 192, step = 33.0f * 3.14159265f / 180.0f;
-  const float cw = 62, chh = 56;   // a card: the select icon (64:56) in its frame
+  // Measured on the owner's C2 (carousel1204.py at the panel's 492 / 450 scale): the ring's centre 37 under the
+  // picture's top, radius 192, camera 460; a card 66 square (60 there), the name 23 and where 16.4 tall (21 and 15).
+  const float cx = 246, cy = 37, f = 460, radius = 192, step = 33.0f * 3.14159265f / 180.0f;
+  const int CW = m.plates ? 70 : 66, CH = m.plates ? 64 : 66;   // a card: the select icon (64:56) in its frame, or C2's square
   struct Card { float off; int i; };
   std::vector<Card> cards;
   for (int i = 0; i < n; ++i) {
@@ -433,13 +442,20 @@ Image carousel(const Model& m) {
     const bool menus = fr.where == "Menus" || fr.where.empty();
     const RGBA frame = fr.in_match ? kAmber : menus ? kMenus : kGreen;
     // the card face, flat: frame and icon
-    Canvas card(70, 64);
-    fill_box(card, 0, 0, 70, 64, 6, rgb(0x1A1433));
-    face(card, fr.main, 4, 4 + (56 - 62.0f * 56 / 64) / 2, 62, fr.name);
-    line_box(card, 0.5f, 0.5f, 69, 63, 6, 2.5f, (m.area == 1 && std::fabs(k.off) < 0.5f) ? kGold : frame);
+    Canvas card(CW, CH);
+    const bool picked = m.area == 1 && std::fabs(k.off) < 0.5f;
+    if (m.plates) {
+      fill_box(card, 0, 0, 70, 64, 6, rgb(0x1A1433));
+      face(card, fr.main, 4, 4 + (56 - 62.0f * 56 / 64) / 2, 62, fr.name);
+      line_box(card, 0.5f, 0.5f, 69, 63, 6, 2.5f, picked ? kGold : frame);
+    } else {   // C2: the dark tile, a gold rim, the head at 78%
+      fill_box(card, 0, 0, 66, 66, 7, rgb(0x1A1433));
+      stock(card, fr.main, 66 * 0.11f, 66 * 0.11f, 66 * 0.78f, fr.name);
+      line_box(card, 0.5f, 0.5f, 65, 65, 7, picked ? 3.5f : 2.2f, kGold);
+    }
     const float th = k.off * step, bright = std::max(0.25f, 0.45f + 0.55f * std::cos(th));
     float pts[4][2];
-    const float hx = cw / 2 + 4, hy = chh / 2 + 4;
+    const float hx = CW / 2.0f, hy = CH / 2.0f;
     const float corners[4][2] = {{-hx, -hy}, {hx, -hy}, {hx, hy}, {-hx, hy}};
     for (int q = 0; q < 4; ++q) {
       const float lx = corners[q][0], ly = corners[q][1];
@@ -455,8 +471,8 @@ Image carousel(const Model& m) {
     for (auto& p : pts) { minx = std::min(minx, p[0]); maxx = std::max(maxx, p[0]); miny = std::min(miny, p[1]); maxy = std::max(maxy, p[1]); }
     auto sample = [&](float u, float v, RGBA* o) {
       if (u < 0 || v < 0 || u >= 1 || v >= 1) return false;
-      const int sx = std::min(69, (int)(u * 70)), sy = std::min(63, (int)(v * 64));
-      *o = card.px[(size_t)sy * 70 + sx];
+      const int sx = std::min(CW - 1, (int)(u * CW)), sy = std::min(CH - 1, (int)(v * CH));
+      *o = card.px[(size_t)sy * CW + sx];
       return o->a > 0;
     };
     // the reflection first (under the card), then the card
@@ -482,9 +498,10 @@ Image carousel(const Model& m) {
     const float frac = m.spin - std::lround(m.spin), fade = std::max(0.0f, 1 - std::fabs(frac) * 2.2f);
     const bool menus = fr.where == "Menus" || fr.where.empty();
     const RGBA wc = fr.in_match ? kAmber : menus ? kMenus : kGreen;
-    const std::string nm = fit(fr.name, 17.5f, 200), wh = fit(fr.where.empty() ? std::string("Menus") : fr.where, 14.5f, 220);
-    text(c, nm, cx - text_w(nm, 17.5f) / 2 - frac * 18, 72, 17.5f, RGBA{1, 1, 1, fade});
-    text(c, wh, cx - text_w(wh, 14.5f) / 2 - frac * 26, 93, 14.5f, RGBA{wc.r, wc.g, wc.b, fade});
+    const std::string nm = fit(fr.name, 23, 260), wh = fit(fr.where.empty() ? std::string("Menus") : fr.where, 16.4f, 300);
+    // centred under the front card, always (owner 12-04: the room line must sit centred); it fades through a turn
+    text(c, nm, cx - text_w(nm, 23) / 2, 74, 23, RGBA{1, 1, 1, fade});
+    text(c, wh, cx - text_w(wh, 16.4f) / 2, 98, 16.4f, RGBA{wc.r, wc.g, wc.b, fade});
   }
   // the arrows at the row's ends: L or R, the stick or the wheel turn it
   for (int side = 0; side < 2; ++side) {

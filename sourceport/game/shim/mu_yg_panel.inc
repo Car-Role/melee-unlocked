@@ -169,16 +169,19 @@ static void yg_beta_frame(MainMenuData* data, int idle)
     }
 }
 
-/* The help line under the rows while the panel shows (NF4's line; the menu's font has no slash or bar). */
+/* The help line under the rows while the panel shows: the owner's words (12-04) "L / R: All | Friends rooms, A: join,
+ * Y: chat". The slash and the bar are Melee's own glyphs (Shift-JIS 81 5E and 81 62 in the font table lbl_8040C8C0),
+ * passed through as raw pairs by the description's encoder (HSD_SisLib_803A67EC). */
+#define YG_SL "\x81\x5E"
+#define YG_BAR "\x81\x62"
 static const char* yg_beta_line(int row)
 {
     if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
-    if (yg_area == 3) return "Up or Down: players.  A: join.  B: close";
-    if (yg_area == 4) return "A: everyone online.  Down: friends.  B: back";
-    if (yg_area == 1) return yg_img[3].ok ? "Left or Right: friends.  Up: everyone online.  A: join" : "Up: everyone online.  A: join.  B: back";
-    if (yg_area == 2) return "L or R: All or Friends rooms.  A: join.  B: back";
-    if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED) return "X: friends and rooms.  Y: chat";
-    return "L or R: All or Friends rooms.  X: friends and rooms.  Y: chat";
+    if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
+    if (yg_area == 4) return "A: everyone online, Down: friends, B: back";
+    if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: everyone online, A: join" : "Up: everyone online, A: join, B: back";
+    if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED && yg_area == 0) return "X: friends and rooms, Y: chat";
+    return "L " YG_SL " R: All " YG_BAR " Friends rooms, A: join, Y: chat";
 }
 
 /* The row under the hand: the nearest row centre within half a row's step (rows in screen units, the hand in a 1440 x

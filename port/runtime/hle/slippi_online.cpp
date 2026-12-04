@@ -3668,7 +3668,9 @@ void typed_join_tick() {
   slippi::native_practice::submit_launcher_friends_create(false);   // holds home_room(mine)
 }
 
+static std::atomic<bool> g_six_door_lobby{false};
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
+bool friends_lobby_six() { return g_six_door_lobby.load(std::memory_order_relaxed); }
 bool friends_lobby_between_matches() {
   const auto& lobby = g_friends_lobby;
   if (!lobby.armed || lobby.closed || !lobby.control || g_in_online_match || g_play_session_active) return false;
@@ -4269,6 +4271,7 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     flags.note = lobby.note;
     flags.note_seq = lobby.note_seq;
     const MuLobbyView v = lb::screen_view(cv, flags);
+    g_six_door_lobby.store(v.seat_count == MU_LOBBY_SEATS && !(v.mode & MU_LOBBY_M_DOUBLES), std::memory_order_relaxed);
     q.resize(MU_LOBBY_VIEW_SIZE);
     return mu_lobby_view_encode(&v, q.data(), q.size()) == MU_LOBBY_VIEW_SIZE;
   }

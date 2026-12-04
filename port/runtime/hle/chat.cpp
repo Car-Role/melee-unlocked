@@ -396,6 +396,7 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_hud_party") g_settings.hud_party = n != 0;
   else if (key == "chat_hud_cards") g_settings.hud_cards = n != 0;
   else if (key == "chat_hud_panel") g_settings.hud_panel = n != 0;
+  else if (key == "chat_face_plates") g_settings.face_plates = n != 0;
   else if (key == "chat_mute") {
     const size_t bar = value.find('|');
     if (bar != std::string::npos && bar > 0 && g_settings.muted.size() < 200)
@@ -420,6 +421,7 @@ std::string settings_lines() {
   if (!g_settings.hud_party) out += "chat_hud_party 0\n";
   if (!g_settings.hud_cards) out += "chat_hud_cards 0\n";
   if (!g_settings.hud_panel) out += "chat_hud_panel 0\n";
+  if (!g_settings.face_plates) out += "chat_face_plates 0\n";
   for (const auto& m : g_settings.muted) {
     std::string key = m.key;
     key.erase(std::remove_if(key.begin(), key.end(), [](char c) { return c == '|' || c == '\n' || c == '\r'; }), key.end());

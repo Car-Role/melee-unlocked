@@ -157,7 +157,7 @@ static bool settings_voice_chat() {
   }
   if (settings_toggle("Save voice chat in replays", &v.record_replays)) changed = true;
   if (settings_toggle("Voice icon over a talking player", &v.talk_icons)) changed = true;
-  if (ImGui::IsItemHovered()) ImGui::SetTooltip("In a match, a speaker shows over each player's fighter while they talk (you too while you send).");
+  if (ImGui::IsItemHovered()) ImGui::SetTooltip("In a match, the speaker in the player's colour over the tag of each player who is talking (you too while you send).");
   {
     static const char* const door_styles[] = {"Badge at the top right", "Mic chip at the bottom", "Off"};
     if (settings_combo("Voice icons on the lobby's doors", &v.door_icons, door_styles, 3)) changed = true;

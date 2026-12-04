@@ -27,6 +27,7 @@ struct Model {
   int tab = 0;                      // 0 All, 1 Friends' rooms
   int focus = -1;                   // the room under the cursor in the tab's list, -1 on the menu's rows
   bool show_cards = true, show_chat = true;   // Settings > Online > Online HUD
+  bool plates = true;               // friends' faces: the select icon with its name plate, else the head alone (C2)
   std::vector<Player> players;      // every player online, friends first (NC3)
   int pick = 0;                     // the player under the cursor in that list
   int area = 0;                     // where the cursor is: 0 the menu's rows, 1 the friends, 2 the rooms, 3 the players list,

@@ -5284,6 +5284,7 @@ static void draw_chat(RenderOptions& options) {
   f.css = scene.scene_major == 0x08 && scene.scene_minor == 0x00 && (slippi::online::in_online_menus() || friends_lobby);
   f.css_user_block = !yougame::session();
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
+  f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
   if (!f.css_user_block && !f.many_doors) {
     const yougame::Identity id = yougame::identity();
     if (id.ok) f.user_name = id.name.empty() ? id.code : id.name;
@@ -5300,7 +5301,6 @@ static void draw_chat(RenderOptions& options) {
     f.tags[i].y = p.tag_y;
   }
   chat_overlay::frame(f);
-  chat_overlay::voice_icons(f);   // owner 12-04: a speaker over a talking player, unless turned off
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
 }
 #endif
@@ -11204,6 +11204,8 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           chat_changed |= settings_toggle("Join cards", &cs.hud_cards);
           chat_changed |= settings_toggle("Lobby panel on YouGame's page", &cs.hud_panel);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("The lobby beta's panel beside the YouGame rows: friends, rooms and chat.");
+          chat_changed |= settings_toggle("Name plates on friends' faces", &cs.face_plates);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: each friend's face is the select screen's icon with the fighter's name plate (PEACH, MARTH).\nOff: the fighter's head alone, bigger.");
           ImGui::Unindent();
           ImGui::EndDisabled();
         }

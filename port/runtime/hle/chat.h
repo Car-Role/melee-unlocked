@@ -45,6 +45,8 @@ struct Settings {
   // The online HUD (owner 12-04, required): Hide all, or each piece on its own; everything shown by default.
   bool hud_hide_all = false;
   bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
+  // Friends' faces on the lobby panel (owner 12-04): the select icon with its name plate (PEACH, MARTH), or the head alone (C2)
+  bool face_plates = true;
   int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
                              // 1 English, 2 Spanish (translated offline on this PC)
   std::vector<Muted> muted;

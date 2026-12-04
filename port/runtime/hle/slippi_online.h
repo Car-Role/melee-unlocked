@@ -221,6 +221,8 @@ bool doubles_lobby_ranked();
 // The Doubles row asked for a new Doubles home (CMD_YOUGAME_FRIENDS_MENU 16): true once per press.
 bool take_doubles_lobby_request();
 bool friends_lobby_armed();
+// The Friends lobby's select is the six-door one (a six-seat room, not Doubles): its overlays place by six doors.
+bool friends_lobby_six();
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);

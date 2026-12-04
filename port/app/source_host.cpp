@@ -5363,6 +5363,8 @@ int32_t h_player_voice(int32_t slot) {
   if (const char* t = host::test_env::getenv("MELEE_TEST_VOICE_TALKING"); t && *t)
     return std::string(t).find(char('0' + slot)) != std::string::npos ? 1 : 0;
   if (!host::voice::session_active()) return 0;
+  // Settings > Voice > "Voice icon over a talking player" (owner 12-04: always, unless they turn it off)
+  if (!host::voice::settings().talk_icons) return 0;
   if (slot == host::voice::local_player()) return host::voice::sending() ? 1 : 0;
   return host::voice::talking(slot) ? 1 : 0;
 }
