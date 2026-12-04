@@ -24,11 +24,12 @@ static struct {
     int w, h, ok;
     float x, y, qw, qh;   /* where on a 1440 x 1080 capture (the picture 1314 wide from x 63), NF4 measured */
 } yg_img[YG_IMAGES] = {
-    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 876.0f, 232.0f, 449.0f, 636.0f },
+    /* owner 12-04: "too big, overlaps the mode buttons": NF4's panel at 0.92, clear of the plates (Ranked's reaches x 885) */
+    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 912.0f, 236.0f, 413.0f, 585.0f },
     { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 108.0f, 32.0f, 409.0f, 36.5f },
     { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 987.0f, 26.0f, 336.0f, 50.6f },
     /* the carousel: the panel's texels 39..155 (of 700) across its whole width */
-    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 876.0f, 232.0f + 39.0f * 636.0f / 700.0f, 449.0f, 116.0f * 636.0f / 700.0f },
+    { yg_buf_car, sizeof yg_buf_car, 0, 0, 0, 912.0f, 236.0f + 39.0f * 585.0f / 700.0f, 413.0f, 116.0f * 585.0f / 700.0f },
 };
 /* Capture pixels to the menu's units across: 38.1 a unit, measured on this page's own captures (the Lobbies page's
  * 39.7 drew the panel 4% wide); up and down mu_lobby_page.inc's r1_y is right. */

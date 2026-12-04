@@ -274,21 +274,29 @@ Image panel(const Model& m) {
   hline(c, L, Y(141), R - L, kDivider);
   // ---- Rooms: L [All] [Friends'] R, then the tab's rooms as cards
   text(c, "Rooms", L, Y(154), 24.5f, kGold);
-  {
-    text(c, "L", X(149), Y(158), 16, kDim);
-    const char* tabs[2] = {"All", "Friends'"};
-    const float tx[2] = {X(170), X(222)}, tw[2] = {X(45), X(91)};
-    for (int t = 0; t < 2; ++t) {
-      if (m.tab == t) fill_box(c, tx[t], Y(152), tw[t], Y(27), Y(13.5f), kPill);
-      else line_box(c, tx[t], Y(152), tw[t], Y(27), Y(13.5f), 2.2f, kPill);
-      const float w = text_w(tabs[t], 17);
-      text(c, tabs[t], tx[t] + (tw[t] - w) / 2, Y(156), 17, m.tab == t ? kWhite : kPillText);
-    }
-    text(c, "R", X(321), Y(158), 16, kDim);
-  }
   const std::vector<int> list = tab_rooms(m);
   int open = 0; for (int i : list) open += !m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size;
-  text(c, std::to_string(open) + " open", R, Y(158), 17, kGreen, 0, true);
+  const std::string open_text = std::to_string(open) + " open";
+  {   // owner 12-04: L [All] [Friends'] R as one group, centred between "Rooms" and "N open", equal gaps, the letters
+      // centred in their pills and on the pills' middle line
+    const char* tabs[2] = {"All", "Friends'"};
+    const float pad = X(11), gap = X(8), ph = Y(27), py = Y(152), mid = py + ph / 2;
+    const float tw[2] = {text_w(tabs[0], 17) + 2 * pad, text_w(tabs[1], 17) + 2 * pad};
+    const float lw = text_w("L", 16), rw = text_w("R", 16);
+    const float group = lw + gap + tw[0] + gap + tw[1] + gap + rw;
+    const float left = L + text_w("Rooms", 24.5f) + X(10), right = R - text_w(open_text, 17) - X(10);
+    float x = (left + right) / 2 - group / 2;
+    const float letter_y = mid - 16 * 0.78f / 2 - 1, pill_letter_y = mid - 17 * 0.78f / 2 - 1;
+    text(c, "L", x, letter_y, 16, kDim); x += lw + gap;
+    for (int t = 0; t < 2; ++t) {
+      if (m.tab == t) fill_box(c, x, py, tw[t], ph, ph / 2, kPill);
+      else line_box(c, x, py, tw[t], ph, ph / 2, 2.2f, kPill);
+      text(c, tabs[t], x + pad, pill_letter_y, 17, m.tab == t ? kWhite : kPillText);
+      x += tw[t] + gap;
+    }
+    text(c, "R", x, letter_y, 16, kDim);
+    text(c, open_text, R, pill_letter_y, 17, kGreen, 0, true);
+  }
   const bool compact = list.size() > 3;   // NR5: past three, one line a room
   const float row_h = compact ? Y(32) : Y(49), step = compact ? Y(36) : Y(55);
   const int shown = std::min<int>((int)list.size(), compact ? 5 : 3);
