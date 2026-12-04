@@ -1245,8 +1245,12 @@ void load_mod_overlay() {
     std::string first_other;
     for (const auto& file : g_mod_overlay.files()) {
       const auto it = g_paths.find(file.path);
-      const bool served = it != g_paths.end() &&
-                          (g_pack_skin_served.count(it->second) != 0 || g_pack_online_entry.count(it->second) != 0);
+      // A menu (a custom stage select, character select, names): online the Slippi menus replace it
+      // (is_archive_file), so it never reaches a match and blocks nothing (player report 12-04: one
+      // custom stage select made a skins disc a mod build, refused in Friends rooms and Triples).
+      const bool served = skins::is_menu_file(file.path) ||
+                          (it != g_paths.end() &&
+                           (g_pack_skin_served.count(it->second) != 0 || g_pack_online_entry.count(it->second) != 0));
       if (served) ++looks;
       else { ++other; if (first_other.empty()) first_other = file.path; }
     }
