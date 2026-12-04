@@ -126,6 +126,7 @@ static struct {
     unsigned char stopped_seen;     /* last frame's block_hint was SEARCH_STOPPED: its 2 s note shows once */
     unsigned char route_logged[MU_F4_DOORS];  /* Doubles: each seat's link route + 1 as last logged, 0: not yet */
     unsigned char own_drawn;        /* this player's door + 1 once drawn as HMN this visit, 0: not yet */
+    unsigned char ranked_closed;    /* YouGame refused this visit's ranked search: its queue is not open (stays said) */
 } mu_f4;
 
 static void mu_f4_marks_off(int freed);
@@ -197,6 +198,7 @@ static void mu_f4_note(unsigned hint)
 {
     mu_f4.note = (unsigned char) hint;
     mu_f4.note_frames = MU_F4_NOTE;
+    if (hint == MU_LOBBY_HINT_UNRANKED_ONLY) mu_f4.ranked_closed = 1;
 }
 /* The Doubles home (2 doors), and its search (the select locked, B cancels). */
 static int mu_f4_doubles(void) { return mu_f4.view_ok && (mu_f4.view.mode & MU_LOBBY_M_DOUBLES); }
@@ -1880,9 +1882,11 @@ static void mu_f4_panel_text(const MuLobbyView* v, unsigned hint, int noted, int
     } else if (noted && hint == MU_LOBBY_HINT_SEARCH_STOPPED) {
         strcpy(p->line[1], "Search stopped");
         p->spin[1] = 0;
-    } else if (noted && hint == MU_LOBBY_HINT_UNRANKED_ONLY) {
-        /* The room took no ranked search: said for the note's time, where the search's line is. */
+    } else if ((noted && hint == MU_LOBBY_HINT_UNRANKED_ONLY) || (mu_f4.ranked_closed && (v->mode & MU_LOBBY_M_RANKED))) {
+        /* The room took no ranked search: YouGame's Ranked Doubles queue is not open. Said for as long as this visit
+         * lasts (12-03: the line went back to "Press START to search" after 2 s and players thought START was broken). */
         strcpy(p->line[1], "Ranked is not open yet");
+        p->gray = "Play Doubles for now";
         p->spin[1] = 0;
     } else if (hint == MU_LOBBY_HINT_RANKED_HUMANS ||
                ((v->mode & MU_LOBBY_M_RANKED) && partner->kind == MU_LOBBY_KIND_LOCAL && want == MU_LOBBY_WANT_PROAI)) {
