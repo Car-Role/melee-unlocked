@@ -25,6 +25,7 @@ struct Model {
   int party_size = 0;
   int tab = 0;                      // 0 All, 1 Friends' rooms
   int focus = -1;                   // the room under the cursor in the tab's list, -1 on the menu's rows
+  bool show_cards = true, show_chat = true;   // Settings > Online > Online HUD
 };
 // A GX RGBA8 image (4x4 texel tiles, 64 bytes: 16 AR pairs then 16 GB pairs).
 struct Image { int w = 0, h = 0; std::vector<uint8_t> gx; };

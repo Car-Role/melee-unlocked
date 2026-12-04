@@ -18,12 +18,15 @@ static unsigned char yg_reply[4 + 492 * 700 * 4] __attribute__((aligned(32)));
 static struct {
     unsigned char* buf; unsigned int cap;
     int w, h, ok;
-    float x, y, qw, qh;   /* where on the 1440 x 1080 screen (NF4, measured) */
+    float x, y, qw, qh;   /* where on a 1440 x 1080 capture (the picture 1314 wide from x 63), NF4 measured */
 } yg_img[YG_IMAGES] = {
-    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 891.0f, 232.0f, 492.0f, 636.0f },
-    { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 49.0f, 30.0f, 448.0f, 40.0f },
-    { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 1010.0f, 24.0f, 372.0f, 56.0f },
+    { yg_buf_panel, sizeof yg_buf_panel, 0, 0, 0, 876.0f, 232.0f, 449.0f, 636.0f },
+    { yg_buf_top, sizeof yg_buf_top, 0, 0, 0, 108.0f, 32.0f, 409.0f, 36.5f },
+    { yg_buf_party, sizeof yg_buf_party, 0, 0, 0, 987.0f, 26.0f, 336.0f, 50.6f },
 };
+/* Capture pixels to the menu's units across: 38.1 a unit, measured on this page's own captures (the Lobbies page's
+ * 39.7 drew the panel 4% wide); up and down mu_lobby_page.inc's r1_y is right. */
+static float yg_x(float px) { return (px - 720.0f) / 38.1f; }
 static u32 yg_serial;
 static int yg_active;        /* shown this frame */
 static int yg_focus = -1;    /* the room under the cursor, -1 on the rows */
@@ -53,8 +56,8 @@ static void yg_draw(void* object)
         GXTexObj tex;
         float x, y, w, h;
         if (!yg_img[i].ok) continue;
-        x = r1_x(yg_img[i].x); y = r1_y(yg_img[i].y);
-        w = yg_img[i].qw / r1_k[0]; h = yg_img[i].qh / r1_k[14];
+        x = yg_x(yg_img[i].x); y = r1_y(yg_img[i].y);
+        w = yg_img[i].qw / 38.1f; h = yg_img[i].qh / r1_k[14];
         GXInitTexObj(&tex, (void*) yg_img[i].buf, (u16) yg_img[i].w, (u16) yg_img[i].h, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP, GX_FALSE);
         GXInitTexObjLOD(&tex, GX_LINEAR, GX_LINEAR, 0, 0, 0, GX_FALSE, GX_FALSE, GX_ANISO_1);
         GXLoadTexObj(&tex, GX_TEXMAP0);
@@ -111,10 +114,12 @@ static void yg_beta_frame(MainMenuData* data, int idle)
                      (unsigned) serial, yg_img[0].ok, yg_img[1].ok, yg_img[2].ok);
         }
     }
-    if (!yg_img[0].ok) return;
+    /* Settings > Online > Online HUD hides each picture on its own: the page shows whatever is left */
+    if (!yg_img[0].ok && !yg_img[1].ok && !yg_img[2].ok) { if (yg_active || yg_text != NULL) yg_hide(); return; }
     yg_active = 1;
+    if (!yg_img[0].ok && yg_folded) { lobby_panel_unfold(); yg_folded = 0; }   /* no panel: the glass card is back */
     /* NF4 has no glass card: the card and its "NEXT SCREEN" frame are put away while the panel shows */
-    if (!yg_folded) {
+    if (yg_img[0].ok && !yg_folded) {
         extern HSD_GObj* mu_menu_panel;
         HSD_JObj* frame = NULL;
         if (data->tree[14] != NULL) lobby_panel_fold(data->tree[14]);
@@ -134,7 +139,7 @@ static void yg_beta_frame(MainMenuData* data, int idle)
 /* The help line under the rows while the panel shows (NF4: "L / R: All | Friends' rooms.  A: join.  Y: chat"). */
 static const char* yg_beta_line(int row)
 {
-    if (!yg_active || slippi_submenu) return NULL;
+    if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
     if (yg_focus >= 0) return "L or R: All or Friends' rooms.  A: join.  B: back";
     if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED) return yg_rooms > 0 ? "X: pick a room.  Y: chat" : "Y: chat";
     return yg_rooms > 0 ? "L or R: All or Friends' rooms.  X: pick a room.  Y: chat" : "L or R: All or Friends' rooms.  Y: chat";
@@ -144,7 +149,7 @@ static const char* yg_beta_line(int row)
 static int yg_beta_think(u32 buttons)
 {
     unsigned char back[2];
-    if (!yg_active) return 0;
+    if (!yg_active || !yg_img[0].ok) return 0;
     if (yg_focus >= 0) {
         if (buttons & (MenuInput_Up | MenuInput_Down)) {
             if (yg_ask(0x73, (buttons & MenuInput_Up) ? 1 : 2, back, sizeof back) >= 1) yg_focus = (signed char) back[0];

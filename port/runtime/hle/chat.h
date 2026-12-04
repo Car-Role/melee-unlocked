@@ -42,6 +42,9 @@ struct Settings {
   int feed_bg = 1;           // in a match, behind the lines: 0 none, 1 a soft dark panel (owner 11-29: easier to read)
   int bubbles = 2;           // in a match, over the sender's fighter for 3 s: 0 off, 1 emoji and fighter
                              // icons only, 2 short lines (24 characters at most) and emoji
+  // The online HUD (owner 12-04, required): Hide all, or each piece on its own; everything shown by default.
+  bool hud_hide_all = false;
+  bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
   int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
                              // 1 English, 2 Spanish (translated offline on this PC)
   std::vector<Muted> muted;
@@ -49,6 +52,9 @@ struct Settings {
 // Perfect Pivot's folder holds its DLL: then the translate setting is offered.
 bool translator_available();
 Settings settings();
+// One piece of the online HUD is shown (Settings > Online > Online HUD): its own switch on and Hide all off.
+enum HudPiece { kHudChat, kHudPlayers, kHudParty, kHudCards, kHudPanel };
+bool hud_shows(HudPiece piece);
 void set_settings(const Settings& s);
 // One "key value" line of the settings file; false when the key is not chat's.
 bool settings_read(const std::string& key, const std::string& value);

@@ -772,6 +772,7 @@ void frame(const Frame& f) {
   // The select's "User <name>" block is the game's own on YouGame selects too (1.0.40 on): never drawn here.
   if (f.css && !v.settings.css_show) return;   // the player hid chat on the select
   if (v.settings.mode == chat::kOff) return;
+  if (!chat::hud_shows(chat::kHudChat)) return;   // Settings > Online > Online HUD (owner 12-04)
   // No chat yet (nobody connected): nothing at all (owner 11-30: no "Chat opens when you're matched" line).
   if (!v.available && v.typers.empty()) return;
   practice_menu::font_ensure();

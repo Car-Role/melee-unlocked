@@ -360,6 +360,18 @@ void set_settings(const Settings& s) {
   g_settings.bubbles = std::clamp(g_settings.bubbles, 0, 2);
   g_settings.translate = std::clamp(g_settings.translate, 0, 2);
 }
+bool hud_shows(HudPiece piece) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  if (g_settings.hud_hide_all) return false;
+  switch (piece) {
+    case kHudChat: return g_settings.hud_chat;
+    case kHudPlayers: return g_settings.hud_players;
+    case kHudParty: return g_settings.hud_party;
+    case kHudCards: return g_settings.hud_cards;
+    case kHudPanel: return g_settings.hud_panel;
+  }
+  return true;
+}
 bool settings_read(const std::string& key, const std::string& value) {
   if (key.rfind("chat_", 0) != 0) return false;
   std::lock_guard<std::mutex> lk(g_mu);
@@ -378,6 +390,12 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_translate") g_settings.translate = std::clamp(n, 0, 2);
   else if (key == "chat_pad_layout") g_settings.pad_layout = std::clamp(n, 0, 1);
   else if (key == "chat_pad_open") g_settings.pad_open = std::clamp(n, 0, 2);
+  else if (key == "chat_hud_all") g_settings.hud_hide_all = n != 0;
+  else if (key == "chat_hud_chat") g_settings.hud_chat = n != 0;
+  else if (key == "chat_hud_players") g_settings.hud_players = n != 0;
+  else if (key == "chat_hud_party") g_settings.hud_party = n != 0;
+  else if (key == "chat_hud_cards") g_settings.hud_cards = n != 0;
+  else if (key == "chat_hud_panel") g_settings.hud_panel = n != 0;
   else if (key == "chat_mute") {
     const size_t bar = value.find('|');
     if (bar != std::string::npos && bar > 0 && g_settings.muted.size() < 200)
@@ -395,6 +413,13 @@ std::string settings_lines() {
                     "\nchat_bubbles " + std::to_string(g_settings.bubbles) + "\nchat_feed_bg " + std::to_string(g_settings.feed_bg) + "\nchat_feed_x " + std::to_string(g_settings.feed_x) +
                     "\nchat_feed_y " + std::to_string(g_settings.feed_y) + "\nchat_translate " + std::to_string(g_settings.translate) +
                     "\nchat_pad_open " + std::to_string(g_settings.pad_open) + "\n";
+  // the online HUD: only what differs from shown, so a file from before reads the same
+  if (g_settings.hud_hide_all) out += "chat_hud_all 1\n";
+  if (!g_settings.hud_chat) out += "chat_hud_chat 0\n";
+  if (!g_settings.hud_players) out += "chat_hud_players 0\n";
+  if (!g_settings.hud_party) out += "chat_hud_party 0\n";
+  if (!g_settings.hud_cards) out += "chat_hud_cards 0\n";
+  if (!g_settings.hud_panel) out += "chat_hud_panel 0\n";
   for (const auto& m : g_settings.muted) {
     std::string key = m.key;
     key.erase(std::remove_if(key.begin(), key.end(), [](char c) { return c == '|' || c == '\n' || c == '\r'; }), key.end());

@@ -11190,6 +11190,21 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           chat_changed |= settings_combo("Translate chat (Perfect Pivot)", &cs.translate, langs, 3);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Other players' Spanish or English lines show in the language picked here.\nTranslated offline on this PC by Perfect Pivot (Firefox's translation engine): nothing is sent anywhere.");
         }
+        {   // The online HUD (owner 12-04, required): Hide all, else each piece; everything shown by default.
+          chat_changed |= settings_toggle("Hide all online HUD", &cs.hud_hide_all);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("Hides the chat, the players-online line, the party chip, the join cards and the\n"
+                                                       "lobby panel at once. Your settings for each stay as they were.");
+          ImGui::BeginDisabled(cs.hud_hide_all);
+          ImGui::Indent();
+          chat_changed |= settings_toggle("Chat", &cs.hud_chat);
+          chat_changed |= settings_toggle("Players online (top left)", &cs.hud_players);
+          chat_changed |= settings_toggle("Party (top right)", &cs.hud_party);
+          chat_changed |= settings_toggle("Join cards", &cs.hud_cards);
+          chat_changed |= settings_toggle("Lobby panel on YouGame's page", &cs.hud_panel);
+          if (ImGui::IsItemHovered()) ImGui::SetTooltip("The lobby beta's panel beside the YouGame rows: friends, rooms and chat.");
+          ImGui::Unindent();
+          ImGui::EndDisabled();
+        }
         ImGui::SetNextItemWidth(220.0f);
         chat_changed |= settings_toggle("Show chat on the select", &cs.css_show);
         {

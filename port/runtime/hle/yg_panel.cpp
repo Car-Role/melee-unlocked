@@ -218,7 +218,7 @@ Image panel(const Model& m) {
   // Chat: the join card (the newest room a friend opened, else the newest open room) and the last lines
   const float chat_top = 398;
   text(c, "Chat", L, chat_top, 27, kGold);
-  const int card_room = [&] {
+  const int card_room = !m.show_cards ? -1 : [&] {
     for (int i = (int)m.rooms.size() - 1; i >= 0; --i) if (m.rooms[i].by_friend && !m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size) return i;
     for (int i = (int)m.rooms.size() - 1; i >= 0; --i) if (!m.rooms[i].in_game && m.rooms[i].players < m.rooms[i].size) return i;
     return -1;
@@ -226,7 +226,7 @@ Image panel(const Model& m) {
   float ly = chat_top + 34;
   const int line_room = 6;   // lines of chat that fit with the card (one more without it)
   const int max_lines = card_room >= 0 ? line_room - 2 : line_room;
-  const int from = std::max(0, (int)m.chat.size() - max_lines);
+  const int from = !m.show_chat ? (int)m.chat.size() : std::max(0, (int)m.chat.size() - max_lines);
   auto chat_line = [&](const ChatLine& l) {
     float x = L;
     x += text(c, "[" + l.tag + "] ", x, ly, 16, l.channel == 0 ? kWhite : channel_colour(l.channel));
@@ -255,7 +255,7 @@ Image panel(const Model& m) {
     ly = cy + ch + 9;
   }
   for (; k < (int)m.chat.size(); ++k) chat_line(m.chat[k]);
-  if (m.chat.empty() && card_room < 0) text(c, "Say hi: Y or Enter opens the chat.", L, ly, 16, kDim);
+  if (m.show_chat && m.chat.empty() && card_room < 0) text(c, "Say hi: Y or Enter opens the chat.", L, ly, 16, kDim);
   hline(c, L, 660, R - L, rgb(0x6C5FC0, 0.7f));
   text(c, m.focus >= 0 ? "A: join. B: back to the menu." : "Y / Enter: chat", L, 670, 16, kSoft);
   return to_gx(c);

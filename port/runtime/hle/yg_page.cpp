@@ -71,14 +71,23 @@ uint32_t poll() {
   std::vector<yg_panel::ChatLine> lines = chat_lines(&key);
   std::lock_guard<std::mutex> lock(g_mx);
   if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; }
+  {   // a HUD switch changed in Settings: the pictures again
+    const int hud = (chat::hud_shows(chat::kHudPanel) ? 1 : 0) | (chat::hud_shows(chat::kHudPlayers) ? 2 : 0) | (chat::hud_shows(chat::kHudParty) ? 4 : 0) |
+                    (chat::hud_shows(chat::kHudCards) ? 8 : 0) | (chat::hud_shows(chat::kHudChat) ? 16 : 0);
+    static int last = -1;
+    if (hud != last) { last = hud; g_dirty = true; }
+  }
   if (g_dirty) {
     g_dirty = false;
-    g_img[0] = yg_panel::panel(g_model);
-    g_img[1] = yg_panel::top_line(g_model);
-    g_img[2] = g_model.party.empty() ? yg_panel::Image{} : yg_panel::party_chip(g_model);
+    // Settings > Online > Online HUD: a hidden piece is no picture (the page then shows as without the beta)
+    g_model.show_cards = chat::hud_shows(chat::kHudCards);
+    g_model.show_chat = chat::hud_shows(chat::kHudChat);
+    g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
+    g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
+    g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) ? yg_panel::Image{} : yg_panel::party_chip(g_model);
     if (++g_serial == 0) g_serial = 1;
   }
-  return g_img[0].gx.empty() ? 0 : g_serial;
+  return g_serial;
 }
 const yg_panel::Image& image(int which) { static const yg_panel::Image none; return which >= 0 && which < 3 ? g_img[which] : none; }
 void tab(int to) {
