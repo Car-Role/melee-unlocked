@@ -2717,7 +2717,9 @@ struct UiSnapshot {
         const bool in_match = (scene_major == 0x02 || scene_major == 0x08) && scene_minor == 0x02;
         static const bool pad_source = (mu_plugin::set_pad_source([](int port) -> uint32_t { return g_media_pad_prev[port]; }), true);
         (void)pad_source;
-        if (mu_plugin::media_loaded() && in_match && !replay_control::active() && pads[i].err == 0) {
+        // Not in a MeleeVS Tag Battle: its D-pad Down and Tag Bind tag, so the pad tracks stay off there.
+        if (mu_plugin::media_loaded() && in_match && !replay_control::active() && pads[i].err == 0 &&
+            !host::g_meleevs_battle.load(std::memory_order_relaxed)) {
           const uint16_t pressed = (uint16_t)(raw_buttons & ~was);
           // Each track button: one button or a combo SHFFL picked (owner 11-29: "rebindable ... any hotkey and combo"),
           // all of it held with its last button pressed now. Start and Z held but not part of it keep it off (the

@@ -1327,7 +1327,8 @@ void handle_online_inputs(const uint8_t* payload, uint32_t size, std::vector<uin
   // press is read from the pad the game is given, so it works on every controller and binding.
   {
     static uint8_t held = 0;
-    const uint8_t dpad = inputs[1] & 0x07;   // PAD_BUTTON_LEFT 1, PAD_BUTTON_RIGHT 2, PAD_BUTTON_DOWN 4
+    // A MeleeVS Tag Battle owns the D-pad (D-pad Down and the Tag Bind tag): no marks from it there.
+    const uint8_t dpad = host::g_meleevs_battle.load(std::memory_order_relaxed) ? 0 : (uint8_t)(inputs[1] & 0x07);   // PAD_BUTTON_LEFT 1, PAD_BUTTON_RIGHT 2, PAD_BUTTON_DOWN 4
     const uint8_t pressed = (uint8_t)(dpad & ~held);
     held = dpad;
     if (pressed & 1) mark(2);
@@ -2454,6 +2455,8 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     }
 #endif
     setup_inputs = setup_inputs_hash(sent_selections, room_teams.data(), room_teams_known, setup_squad);
+    // MeleeVS (Tag Battle): a peer that would play the same block as a plain 2v2 refuses the match here.
+    if (lobby_plan && lobby_plan->rules.meleevs) setup_inputs = mu_fnv64_u8(setup_inputs, 0x7A);
     if (arena_ffa) setup_inputs = mu_fnv64_u8(setup_inputs, 0xFA);   // a peer not playing a free-for-all refuses the match
     // The block is kept between matches, and a Friends lobby setup writes bytes no other match does
     // (P1/P2 slot types, CPU kind and level, the rules bit): back to the shipped block's first. They
@@ -2687,6 +2690,22 @@ void prepare_online_match_state(std::vector<uint8_t>& q) {
     g_forced_error = "Every Friends player needs the current update. Match not started.";
     prepare_online_match_state(q);
     return;
+  }
+  // MeleeVS: every peer's build must play Tag Battle (MU_BUILD_CAPS5_MELEEVS), or the match never starts.
+  if (setup_built && g_netplay && lobby_plan && lobby_plan->rules.meleevs) {
+    bool unsupported = false;
+    for (int i = 0; i < bounded_remote_machine_count(); ++i) {
+      const auto rb = g_netplay->GetRemoteBuild(i);
+      if (rb.received && !rb.meleevs) unsupported = true;
+    }
+    if (unsupported) {
+      host::log("slippi: a Friends peer cannot play MeleeVS (meleevs_unavailable); match not started");
+      g_netplay->ForceDisconnect();
+      cleanup_connection();
+      g_forced_error = "Everyone needs the latest update for MeleeVS. Match not started.";
+      prepare_online_match_state(q);
+      return;
+    }
   }
   if (lobby_rules_pending) { lobby_rules = false; q[2] = 0; }
   if (lobby_rules) {
@@ -3235,6 +3254,11 @@ void gecko_pump() {
   while (g_netplay->PopGecko(message)) gecko_session::receive(message.data(), message.size());
   for (const auto& out : gecko_session::take_outgoing()) g_netplay->SendGecko(out);
   if (gecko_session::take_resend()) g_netplay->ResendSelections();
+}
+// A Friends room's MeleeVS match is being set up or played (the game turns Tag Battle on from it, MuHostApi.meleevs_lobby).
+bool meleevs_lobby_match() {
+  const auto lobby = yougame::friends_lobby();
+  return lobby.open && lobby.plan && lobby.plan->ok && lobby.plan->rules.meleevs;
 }
 bool is_online_match() { return g_in_online_match || (p2p_session_up() && host::netplay::is_online_match()); }
 int local_player_slot() { return p2p_session_up() ? host::netplay::local_player_slot() : (int)g_local_player_index; }
@@ -4166,6 +4190,32 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
   namespace lb = yougame::lobby;
   const uint8_t op = p[0];
   if (op == MU_LOBBY_OP_READ || op == MU_LOBBY_OP_PEEK) {
+    // Tests only (MELEE_TEST_LOBBY_MELEEVS=<assist char>,<assist char>): once the two people have picked, the host
+    // seats CPU assists 3 and 4 on their teams with those fighters and turns the room's mode to MeleeVS, a step per
+    // room revision as a host's own presses would (hidden Friends room runs of MeleeVS).
+    static const char* test_meleevs = host::test_env::getenv("MELEE_TEST_LOBBY_MELEEVS");
+    if (op == MU_LOBBY_OP_READ && test_meleevs && *test_meleevs && lobby.control) {
+      const int a = std::atoi(test_meleevs), b = std::strchr(test_meleevs, ',') ? std::atoi(std::strchr(test_meleevs, ',') + 1) : a;
+      lobby.control->post([a, b](lb::Session& s) {
+        static int64_t acted = -1;
+        if (!s.is_host() || !s.lobby_open() || s.rev() == acted) return;
+        const auto& st = s.state();
+        if (st.seats[0].kind != lb::Kind::Human || st.seats[1].kind != lb::Kind::Human ||
+            !st.seats[0].picked || !st.seats[1].picked) return;
+        if (!st.rules.meleevs) { acted = s.rev(); if (s.cycle_mode()) host::log("friends lobby test: MeleeVS mode step"); return; }
+        if (st.seats[0].pick.team == st.seats[1].pick.team) return;   // the people pick their own team colours
+        const int chars[2] = {a, b};
+        for (int i = 0; i < 2; ++i) {
+          const int seat = 2 + i;
+          if (st.seats[seat].kind != lb::Kind::Cpu) { acted = s.rev(); s.set_cpu(seat, 9); host::log("friends lobby test: CPU assist seat %d", seat + 1); return; }
+          const lb::Pick want{chars[i], 0, st.seats[i].pick.team};
+          if (!st.seats[seat].picked || st.seats[seat].pick != want) {
+            acted = s.rev(); s.cpu_pick(seat, want);
+            host::log("friends lobby test: CPU assist %d picks %d on team %d", seat + 1, want.ch, want.team); return;
+          }
+        }
+      });
+    }
     // PEEK (the select's close, a LEAVE right behind it) never takes the parked room back.
     if (op == MU_LOBBY_OP_READ && lobby.dropped && lobby.armed && !lobby.closed &&
         !(g_matchmaking && (g_matchmaking->IsSearching() ||

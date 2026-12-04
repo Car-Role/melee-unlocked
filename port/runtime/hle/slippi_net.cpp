@@ -1044,6 +1044,7 @@ void NetplayClient::OnData(Packet& packet, ENetPeer* peer) {
         remote_build_[pidx].arena_ffa = has_caps3 && (caps3 & MU_BUILD_CAPS3_ARENA_FFA) != 0;
         remote_build_[pidx].controls = has_caps4 && (caps4 & MU_BUILD_CAPS4_CONTROLS) != 0;
         remote_build_[pidx].controls6 = has_caps5 && (caps5 & MU_BUILD_CAPS5_CONTROLS6) != 0;
+        remote_build_[pidx].meleevs = has_caps5 && (caps5 & MU_BUILD_CAPS5_MELEEVS) != 0;
         remote_build_[pidx].melee103 = has_caps4 && (caps4 & MU_BUILD_CAPS4_20XX103) != 0;
         remote_build_[pidx].arena_stage_pick = has_caps4 && (caps4 & MU_BUILD_CAPS4_ARENA_STAGE_PICK) != 0;
         remote_build_[pidx].frozen_stadium = has_caps4 && (caps4 & MU_BUILD_CAPS4_FROZEN_STADIUM) != 0;
@@ -1447,7 +1448,9 @@ void NetplayClient::SendBuild() {
                   (chat::offered() ? MU_BUILD_CAPS4_CHAT : 0) | MU_BUILD_CAPS4_LOBBY_RULES | (voice ? MU_BUILD_CAPS4_VOICE : 0));
   // A separate byte keeps the existing capability assignments stable. Tests can impersonate a v38 peer.
   const bool controls6 = controls::advertise() && !host::test_env::getenv("MELEE_TEST_NO_CONTROLS6");
-  *p << (uint8_t)(controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0);
+  // MeleeVS ships in every build (a runtime mode). Tests can impersonate a build without it: MELEE_TEST_NO_MELEEVS.
+  const bool meleevs = !host::test_env::getenv("MELEE_TEST_NO_MELEEVS");
+  *p << (uint8_t)((controls6 ? MU_BUILD_CAPS5_CONTROLS6 : 0) | (meleevs ? MU_BUILD_CAPS5_MELEEVS : 0));
   host::log("slippi: sending build: %s%s%s", me.mod_view ? "mod " : "retail game", me.mod_view ? name.c_str() : "",
             early ? " (takes early inputs)" : "");
   SendAsync(std::move(p));

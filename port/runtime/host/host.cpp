@@ -1802,6 +1802,8 @@ std::atomic<int> g_css_p1_fighter{-1};
 std::atomic<bool> g_replay_hide_names{false};
 std::atomic<bool> g_cpu_20xx{false};   // "20XX CPUs", see hackpack_ai.cpp
 std::atomic<bool> g_freeze_fd{false};   // "Freeze Final Destination", see apply_freeze_final_destination
+std::atomic<int> g_tag_bind[4]{};   // MeleeVS "Tag Bind", see h_meleevs_tag_bind
+std::atomic<bool> g_meleevs_battle{false};   // MeleeVS Tag Battle on, see h_meleevs_battle
 std::atomic<bool> g_hide_ko_explosions{false};   // "Hide KO explosions", see apply_ko_explosions
 std::atomic<bool> g_stage_file_modded{false};
 std::atomic<bool> g_stage_water{false};

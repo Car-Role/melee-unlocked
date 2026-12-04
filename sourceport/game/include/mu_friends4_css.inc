@@ -509,7 +509,7 @@ static u32 mu_friends4_css_start(u32 trigger, int ready)
         }
         return 0;
     }
-    if (mu_f4.mode_pending || mu_f4.mode_seen != ((mu_f4.view.mode & MU_LOBBY_M_SQUAD) | (mu_f4.view.rules.teams ? 1 : 0))) {
+    if (mu_f4.mode_pending || mu_f4.mode_seen != ((mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS)) | (mu_f4.view.rules.teams ? 1 : 0))) {
         lbAudioAx_80024030(3);
         mu_f4_note(MU_LOBBY_HINT_CHANGED);
         return 0;
@@ -2413,13 +2413,13 @@ static void mu_f4_sync_mode(CSSData* css, int mine)
      * so coming back from Rules or the stage select doesn't log the mode again: one line per real change. */
     static unsigned char mu_f4_mode_logged;
     if (mu_f4.view_ok && mu_f4.view.my_seat < mu_f4_doors_built()) {
-        const unsigned mode = (mu_f4.view.mode & MU_LOBBY_M_SQUAD) | (mu_f4.view.rules.teams ? 1 : 0);
+        const unsigned mode = (mu_f4.view.mode & (MU_LOBBY_M_SQUAD | MU_LOBBY_M_MELEEVS)) | (mu_f4.view.rules.teams ? 1 : 0);
         const int first = mu_f4.mode_seen == 0xFF;
         if (mu_f4.mode_seen != mode || mu_f4.seat_seen != mu_f4.view.my_seat) {
             {
-                const unsigned char label = (mode & MU_LOBBY_M_SQUAD) ? 3 : (mode & 1) ? 2 : 1;
+                const unsigned char label = (mode & MU_LOBBY_M_MELEEVS) ? 4 : (mode & MU_LOBBY_M_SQUAD) ? 3 : (mode & 1) ? 2 : 1;
                 if (label != mu_f4_mode_logged) {
-                    OSReport("friends lobby: mode %s\n", label == 3 ? "Squad Strike" : label == 2 ? "Team Battle" : "Free-for-all");
+                    OSReport("friends lobby: mode %s\n", label == 4 ? "MeleeVS" : label == 3 ? "Squad Strike" : label == 2 ? "Team Battle" : "Free-for-all");
                     mu_f4_mode_logged = label;
                 }
             }
@@ -2624,6 +2624,8 @@ static void mu_friends4_css_frame(void)
         for (s = 0; mu_f4.view_ok && s < mu_f4.view.seat_count && s < MU_LOBBY_SEATS; ++s)
             humans += mu_f4.view.seats[s].kind == MU_LOBBY_KIND_HUMAN;
         if (test_humans != NULL && *test_humans && humans < test_humans[0] - '0') test_stage = NULL;
+        /* MELEE_TEST_LOBBY_MELEEVS (the host's hook, slippi_online): and only once the room's mode is MeleeVS. */
+        if (mu_test_getenv("MELEE_TEST_LOBBY_MELEEVS") != NULL && !(mu_f4.view.mode & MU_LOBBY_M_MELEEVS)) test_stage = NULL;
         if (test_stage != NULL && *test_stage && mu_f4.view_ok && mu_f4_host() && !mu_f4.leaving &&
             (mu_f4.view.block_hint == MU_LOBBY_HINT_PRESS_START ||
              (mu_f4_doubles() && (mu_f4.view.block_hint == MU_LOBBY_HINT_START_SEARCH ||

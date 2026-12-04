@@ -91,6 +91,7 @@ uint64_t rollback_count();
 constexpr int32_t kRollbackFrameUnknown = INT32_MIN;
 void note_rollback(int32_t to_frame = kRollbackFrameUnknown);
 bool is_online_match();
+bool meleevs_lobby_match();   // a Friends room's MeleeVS match is set up (its frozen plan)
 #if MU_SQUAD
 // Squad Strike (squad_costume_rule.h). While an online squad match is set up (op 5 handed the game
 // its setup, until the next op 0 or 5 or the connection ends), a costume or Kirby hat path (lower
