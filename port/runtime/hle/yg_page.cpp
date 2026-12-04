@@ -79,7 +79,7 @@ uint32_t poll() {
   if (key != g_chat_key) { g_chat_key = key; g_model.chat = std::move(lines); g_dirty = true; }
   {   // a HUD switch changed in Settings: the pictures again
     const int hud = (chat::hud_shows(chat::kHudPanel) ? 1 : 0) | (chat::hud_shows(chat::kHudPlayers) ? 2 : 0) | (chat::hud_shows(chat::kHudParty) ? 4 : 0) |
-                    (chat::hud_shows(chat::kHudCards) ? 8 : 0) | (chat::hud_shows(chat::kHudChat) ? 16 : 0) | (chat::settings().face_plates ? 32 : 0);
+                    (chat::hud_shows(chat::kHudCards) ? 8 : 0) | (chat::hud_shows(chat::kHudChat) ? 16 : 0) | (chat::settings().face_plates ? 32 : 0) | (chat::settings().panel_skin << 6);
     static int last = -1;
     if (hud != last) { last = hud; g_dirty = true; }
   }
@@ -89,6 +89,7 @@ uint32_t poll() {
     g_model.show_cards = chat::hud_shows(chat::kHudCards);
     g_model.show_chat = chat::hud_shows(chat::kHudChat);
     g_model.plates = chat::settings().face_plates;
+    g_model.skin = chat::settings().panel_skin;
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
     g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
     g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) ? yg_panel::Image{} : yg_panel::party_chip(g_model);

@@ -1772,10 +1772,13 @@ static void mu_f4_text_make(void)
         /* Six cards: under each card's middle, on Melee's spacing for the six (mncharsel.c MU_CSS6_LEFT and
          * MU_CSS6_SPACING, 10.25 world units, 106.5 here), in the cards' own 0.66 width. */
         const int six = mu_f4_doors_built() == 6;
-        const float x = six ? -240.0f + 106.5f * i
+        /* Six doors: the owner's IV2 (kick1204.py, a 1280 x 960 capture): "Invite" in the middle of the door's bar
+         * (y 845-876), 20 px letters. Measured on the build, the line drew 31 px right of the door's middle,
+         * 8 px high and 1.29 times too small (106.5 of these units are 171.5 px there). */
+        const float x = six ? -259.25f + 106.5f * i
                             : mu_skin_pos_set[i] ? MU_TE_SHIELD_X(mu_skin_pos[i].x) : -240.0f + 160.0f * i;
-        const float y = 196.0f;
-        const float size = six ? 0.4f * 0.66f : 0.4f;
+        const float y = six ? 201.0f : 196.0f;
+        const float size = six ? 0.34f : 0.4f;
         mu_f4.line[2 + i] = HSD_SisLib_803A6B98(text, x, y, " ");
         HSD_SisLib_803A7548(text, mu_f4.line[2 + i], size, size);
     }
@@ -2203,9 +2206,12 @@ static void mu_f4_texts(int mine)
         if (v && (v->flags & MU_LOBBY_F_KNOWN) && v->host_seat < v->seat_count &&
             v->seats[v->host_seat].kind == MU_LOBBY_KIND_HUMAN && v->seats[v->host_seat].name[0]) {
             /* the host's name alone, the code friends type (owner 12-04: no words "Room code"); copied by hand, as the decomp's MSL has no formatter */
+            /* Owner's pick C2 (lobby1203): "<host>'s room", in the banner's middle, white. */
+            static const char suffix[] = "'s room";
             const char* s = v->seats[v->host_seat].name;
-            int k = 0;
-            while (k < (int) MU_LOBBY_NAME && k < (int) sizeof code_line - 1 && s[k]) { code_line[k] = s[k]; ++k; }
+            int k = 0, j;
+            while (k < (int) MU_LOBBY_NAME && k < (int) (sizeof code_line - sizeof suffix) && s[k]) { code_line[k] = s[k]; ++k; }
+            for (j = 0; suffix[j]; ++j) code_line[k++] = suffix[j];
             code_line[k] = 0;
             top[n++] = code_line;
         }
@@ -2219,8 +2225,9 @@ static void mu_f4_texts(int mine)
             const char* shown = n == 0 ? "" : top[(mu_friends_css_frames / 180) % n];
             static const GXColor gold = { 0xF8, 0xD8, 0x1C, 0xFF }, white = { 0xFF, 0xFF, 0xFF, 0xFF };
             mu_f4_line(1, shown);
-            if (mu_f4.text != NULL)   /* the room code in gold (owner's pick R2-D); other lines white */
-                HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[1], shown == code_line ? &gold : &white);
+            if (mu_f4.text != NULL)   /* white, as the owner's C2 draws "<host>'s room" (R2-D's gold code came before it) */
+                HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[1], &white);
+            (void) gold;
         }
         {   /* Melee's own title hides while the room has a line of its own there, and comes back otherwise. */
             extern HSD_Text* mu_css_vs_title;

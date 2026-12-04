@@ -19,11 +19,34 @@ RGBA rgb(int hex, float a = 1.0f) { return {((hex >> 16) & 255) / 255.0f, ((hex 
 // NF4, measured on the owner's mockup pixel by pixel (12-04): panel #362960 to #221b3d with a #776ad4 edge; room cards
 // flat #3a2c66 with a 2 px #8f80ff border; the join card #4e3c8c with the same border and a #5a4ea4 line inside its top;
 // pills #8a7bff; dividers #6154b1; gold headers; green counts and rooms, orange matches.
-const RGBA kTop = rgb(0x362960), kBottom = rgb(0x221B3D), kEdge = rgb(0x776AD4), kPill = rgb(0x8A7BFF), kGold = rgb(0xFFC83C),
-           kWhite = rgb(0xFFFFFF), kSoft = rgb(0xD2CBF0), kDim = rgb(0x9A94B8), kRow = rgb(0x3A2C66), kRowEdge = rgb(0x8F80FF),
-           kRowInner = rgb(0x4C3D89), kCard = rgb(0x4E3C8C), kCardLine = rgb(0x5A4EA4), kDivider = rgb(0x6154B1), kPillText = rgb(0x9D8FFF),
-           kMenus = rgb(0xD8D4E8), kHot = rgb(0x4E3C8C),
-           kGreen = rgb(0x7FE08C), kAmber = rgb(0xFFA94D), kPink = rgb(0xFF7C9C), kBlue = rgb(0x7CB8FF), kRoomName = rgb(0x7FE08C);
+// These are the purple look (skin 1). The default look (skin 0, owner 12-04: "this one looks better") is NF1 / NF3,
+// Melee's own: a dark plate (14, 12, 24 at 228) with a white edge, gold headers, the warm highlight (255, 196, 80),
+// room cards (34, 26, 16) edged (150, 110, 50), the join card (70, 46, 10) with an orange Join (255, 144, 0), from
+// the mockups' generator (friends-mockups/nb4final.py STY[1]). use_skin() sets the set a picture is drawn with.
+RGBA kTop = rgb(0x362960), kBottom = rgb(0x221B3D), kEdge = rgb(0x776AD4), kPill = rgb(0x8A7BFF), kGold = rgb(0xFFC83C),
+     kWhite = rgb(0xFFFFFF), kSoft = rgb(0xD2CBF0), kDim = rgb(0x9A94B8), kRow = rgb(0x3A2C66), kRowEdge = rgb(0x8F80FF),
+     kRowInner = rgb(0x4C3D89), kCard = rgb(0x4E3C8C), kCardLine = rgb(0x5A4EA4), kDivider = rgb(0x6154B1), kPillText = rgb(0x9D8FFF),
+     kMenus = rgb(0xD8D4E8), kHot = rgb(0x4E3C8C),
+     kGreen = rgb(0x7FE08C), kAmber = rgb(0xFFA94D), kPink = rgb(0xFF7C9C), kBlue = rgb(0x7CB8FF), kRoomName = rgb(0x7FE08C),
+     kPillOn = rgb(0xFFFFFF), kCardEdge = rgb(0x8F80FF), kJoin = rgb(0x8A7BFF), kJoinText = rgb(0xFFFFFF), kHotText = rgb(0xFFFFFF),
+     kHotInfo = rgb(0xFFFFFF);
+void use_skin(int skin) {
+  if (skin == 1) {
+    kTop = rgb(0x362960); kBottom = rgb(0x221B3D); kEdge = rgb(0x776AD4); kPill = rgb(0x8A7BFF); kGold = rgb(0xFFC83C);
+    kSoft = rgb(0xD2CBF0); kDim = rgb(0x9A94B8); kRow = rgb(0x3A2C66); kRowEdge = rgb(0x8F80FF); kRowInner = rgb(0x4C3D89);
+    kCard = rgb(0x4E3C8C); kCardLine = rgb(0x5A4EA4); kDivider = rgb(0x6154B1); kPillText = rgb(0x9D8FFF); kMenus = rgb(0xD8D4E8);
+    kHot = rgb(0x4E3C8C); kGreen = rgb(0x7FE08C); kAmber = rgb(0xFFA94D); kPink = rgb(0xFF7C9C);
+    kPillOn = rgb(0xFFFFFF); kCardEdge = rgb(0x8F80FF); kJoin = rgb(0x8A7BFF); kJoinText = rgb(0xFFFFFF); kHotText = rgb(0xFFFFFF);
+    kHotInfo = rgb(0xFFFFFF);
+    return;
+  }
+  kTop = kBottom = rgb(0x0E0C18, 228 / 255.0f); kEdge = rgb(0xECECF0); kPill = rgb(0xFFC450); kGold = rgb(0xF6CE5C);
+  kSoft = rgb(0xC8BEFF); kDim = rgb(0xAAAAB9); kRow = rgb(0x221A10); kRowEdge = rgb(0x966E32); kRowInner = rgb(0x221A10);
+  kCard = rgb(0x462E0A); kCardLine = rgb(0x462E0A); kDivider = rgb(0x5A566E); kPillText = rgb(0xFFC450); kMenus = rgb(0xC8C8D2);
+  kHot = rgb(0x221A10); kGreen = rgb(0x96E696); kAmber = rgb(0xFFBE5A); kPink = rgb(0xFF6E6E);
+  kPillOn = rgb(0x140C06); kCardEdge = rgb(0xFFC450); kJoin = rgb(0xFF9000); kJoinText = rgb(0x140C06); kHotText = rgb(0x140C06);
+  kHotInfo = rgb(0x3C1E00);
+}
 
 struct Canvas {
   int w, h; std::vector<RGBA> px;
@@ -252,6 +275,7 @@ std::vector<int> tab_rooms(const Model& m) {
 
 Image panel(const Model& m) {
   if (!menu_label_art::font_ready()) return {};
+  use_skin(m.skin);
   Canvas c(492, 700);
   // NF4's panel is 450 x 637 pixels; this picture 492 x 700: every place measured there, scaled here.
   auto X = [](float v) { return v * 492.0f / 450.0f; };
@@ -298,7 +322,7 @@ Image panel(const Model& m) {
     for (int t = 0; t < 2; ++t) {
       if (m.tab == t) fill_box(c, x, py, tw[t], ph, ph / 2, kPill);
       else line_box(c, x, py, tw[t], ph, ph / 2, 2.2f, kPill);
-      text(c, tabs[t], x + pad, pill_letter_y, 17, m.tab == t ? kWhite : kPillText);
+      text(c, tabs[t], x + pad, pill_letter_y, 17, m.tab == t ? kPillOn : kPillText);
       x += tw[t] + gap;
     }
     text(c, "R", x, letter_y, 16, kDim);
@@ -313,6 +337,20 @@ Image panel(const Model& m) {
   for (int k = 0; k < shown && first + k < (int)list.size(); ++k) {
     const Room& r = m.rooms[list[first + k]];
     const bool hot = first + k == m.focus;
+    if (compact) {
+      // NR5 (NF3 / NF6): no boxes; the row under the cursor is filled with the highlight, its words dark on the
+      // Melee look; one icon, the name, the rule's first part in a middle column, the count on the right.
+      const std::string head = r.line.substr(0, r.line.find(" ."));
+      if (hot) fill_box(c, L, y, R - L, row_h - Y(2), 8, kPill);
+      const float iw2 = X(27), ih2 = iw2 * 56.0f / 64.0f;
+      face(c, r.members.empty() ? -1 : r.members[0], L + X(7), y + (row_h - Y(2) - ih2) / 2, iw2, r.host);
+      const std::string count2 = std::to_string(r.players) + "/" + std::to_string(r.size);
+      text(c, r.name, L + X(43), y + (row_h - Y(2) - 18) / 2, 18, hot ? kHotText : kWhite, X(170));
+      text(c, head, L + X(214), y + (row_h - Y(2) - 15) / 2, 15, hot ? kHotInfo : kSoft, X(130));
+      text(c, count2, R - X(9), y + (row_h - Y(2) - 18) / 2, 18, hot ? kHotText : r.in_game ? kAmber : kGreen, 0, true);
+      y += step;
+      continue;
+    }
     fill_box(c, L, y, R - L, row_h, 8, hot ? kHot : kRow);
     line_box(c, L + 2, y + 2, R - L - 4, row_h - 4, 6.5f, 1.2f, kRowInner);   // the inner shade under the border
     line_box(c, L, y, R - L, row_h, 8, 2.2f, hot ? kGold : kRowEdge);
@@ -356,7 +394,7 @@ Image panel(const Model& m) {
     const float cy = std::max(ly + Y(1), Y(421)), ch = Y(58);
     fill_box(c, L, cy, R - L, ch, 8, kCard);
     hline(c, L + 6, cy + 3, R - L - 12, kCardLine);   // the lighter line inside its top
-    line_box(c, L, cy, R - L, ch, 8, 2.2f, kRowEdge);
+    line_box(c, L, cy, R - L, ch, 8, 2.2f, kCardEdge);
     float x = L + X(10);
     x += text(c, r.host.empty() ? r.name : r.host, x, cy + Y(5), 17, kAmber, X(150));
     x += text(c, " is hosting ", x, cy + Y(5), 17, kWhite);
@@ -364,9 +402,9 @@ Image panel(const Model& m) {
     text(c, r.card_line, L + X(10), cy + Y(31), 14.5f, kSoft, X(260));
     float dx = X(329);
     for (int s = 0; s < std::min(r.size, 6); ++s, dx += X(10)) disc(c, dx, cy + Y(40), Y(8), s < r.players ? kGreen : rgb(0x2A2150));
-    fill_box(c, X(361), cy + Y(27), X(64), Y(25), Y(7), kPill);
+    fill_box(c, X(361), cy + Y(27), X(64), Y(25), Y(7), kJoin);
     const float jw = text_w("A Join", 15.5f);
-    text(c, "A Join", X(361) + (X(64) - jw) / 2, cy + Y(31), 15.5f, kWhite);
+    text(c, "A Join", X(361) + (X(64) - jw) / 2, cy + Y(31), 15.5f, kJoinText);
     ly = cy + ch + Y(6);
   }
   for (; k < (int)m.chat.size(); ++k) chat_line(m.chat[k]);
@@ -420,6 +458,7 @@ bool inverse_map(const float px[4][2], Homography* out) {
 
 Image carousel(const Model& m) {
   if (!menu_label_art::font_ready() || !carousel_on(m)) return {};
+  use_skin(m.skin);
   const int n = (int)m.friends.size();
   Canvas c(492, 116);
   // C2, the Ring: cards on a circle of radius 192 facing out, 33 degrees apart, a camera 460 away; the far ones dim and
@@ -516,6 +555,7 @@ Image carousel(const Model& m) {
 }
 
 Image players_list(const Model& m) {
+  use_skin(m.skin);
   if (!menu_label_art::font_ready() || m.area != 3) return {};
   Canvas c(424, 464);
   fill_box(c, 0, 0, 424, 464, 10, kTop, kBottom);
@@ -549,6 +589,7 @@ Image players_list(const Model& m) {
 }
 
 Image top_line(const Model& m) {
+  use_skin(m.skin);
   if (!menu_label_art::font_ready() || !m.known) return {};
   Canvas c(448, 40);
   disc(c, 10, 20, 11, kGreen);
@@ -561,6 +602,7 @@ Image top_line(const Model& m) {
 }
 
 Image party_chip(const Model& m) {
+  use_skin(m.skin);
   if (!menu_label_art::font_ready() || !m.known) return {};
   Canvas c(372, 56);
   const int members = (int)m.party.size(), open = std::max(0, std::min(2, (m.party_size > 0 ? m.party_size : 4) - members));

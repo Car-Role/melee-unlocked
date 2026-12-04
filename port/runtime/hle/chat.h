@@ -47,6 +47,7 @@ struct Settings {
   bool hud_chat = true, hud_players = true, hud_party = true, hud_cards = true, hud_panel = true;
   // Friends' faces on the lobby panel (owner 12-04): the select icon with its name plate (PEACH, MARTH), or the head alone (C2)
   bool face_plates = true;
+  int panel_skin = 0;        // the lobby panel's look: 0 Melee's (dark, gold; the owner's NF3), 1 the launcher's purple (NF4)
   int translate = 0;         // Perfect Pivot (Mods/Plugins/PerfectPivot): other players' lines in 0 their own words,
                              // 1 English, 2 Spanish (translated offline on this PC)
   std::vector<Muted> muted;
