@@ -61,6 +61,7 @@
 #include "launcher_pad.h"
 #include "launcher_melee_assets.h"
 #include "launcher_melee_look.h"
+#include "launcher_beta.h"
 #include "../runtime/hle/yougame_friends_room_contract.h"
 #include "launcher_skin.h"
 #include "launcher_lobby_p2p.h"
@@ -261,6 +262,8 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // Install new releases without asking (launcher.ini autoupdate=1). Off by default (owner 11-28: an option, never forced):
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
+bool g_lobby_beta = false;   // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
+int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
 bool g_slippi_missing = false;
 int g_tab = 0, g_nav_hot = -1;
 int g_seg_hot = -1;              // the GAME BUILD segment under the mouse, when a click would pick it
@@ -442,6 +445,7 @@ void load_ini() {
       }
       else if (line == "warmcache=1") g_warm_cache_on_play = true;
       else if (line == "autoupdate=1") g_auto_update = true;
+      else if (line == launcher::beta::kIniLine) g_lobby_beta = true;
       else if (line.rfind("selectionlauncher=", 0) == 0) saved_launcher_version = line.substr(18);
       else if (line.rfind("notesseen=", 0) == 0) g_notes_seen = line.substr(10);
       else if (line == "dlss5asked=1") g_dlss5_asked = true;
@@ -498,6 +502,7 @@ void save_ini() {
     if (!g_active_version.empty()) f << "activeversion=" << g_active_version << "\n";
     if (g_warm_cache_on_play) f << "warmcache=1\n";
     if (g_auto_update) f << "autoupdate=1\n";
+    if (g_lobby_beta) f << launcher::beta::kIniLine << "\n";
     if (!g_notes_seen.empty()) f << "notesseen=" << g_notes_seen << "\n";
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -508,7 +513,7 @@ void save_ini() {
     if (g_replay_hide_short) f << "replayhideshort=1\n";
     if (launcher::yglobby::preview()) f << "lobbypreview=1\n";
     if (launcher::yglobby::elo()) f << "lobbyelo=1\n";
-    f << "look=" << launcher::melee_look::look() << "\n";
+    f << "look=" << (g_look_saved >= 0 ? g_look_saved : launcher::melee_look::look()) << "\n";
     f << "pointer=" << launcher::melee_look::pointer() << "\n";
     if (launcher::melee_look::pointer_left()) f << "pointer_left=1\n";
     if (g_skin_w) f << "skinsize=" << g_skin_w << "," << g_skin_h << "\n";
@@ -1660,6 +1665,11 @@ void show_skin() {
 }
 // A look picked: saved, and the window changed to it in one paint.
 void apply_look(int look) {
+  if (g_lobby_beta) {   // the beta keeps its look; the pick is saved for when the beta is off
+    g_look_saved = look; save_ini();
+    launcher::skin::toast_text(L"Saved for when the lobby beta is off (Choose version > Beta: new lobby system).");
+    return;
+  }
   if (look == launcher::melee_look::look()) return;
   HoldDrawing hold;
   launcher::melee_look::set_look(look);
@@ -2633,6 +2643,9 @@ void launch_game_now() {
       log_line("yougame: extension: %s", detail.c_str());
     }).detach();
   SetEnvironmentVariableW(L"MELEE_YOUGAME_EXTENSION", hybrid ? L"1" : nullptr);
+  // Beta: new lobby system: this start only (never a saved game setting); off leaves the game exactly as stable.
+  SetEnvironmentVariableW(L"MELEE_LOBBY_BETA", g_lobby_beta ? L"1" : nullptr);
+  if (g_lobby_beta) log_line("beta: new lobby system on: the game starts with it (MELEE_LOBBY_BETA=1)");
   // The game's Friends row waits for the app's channel (YouGame's friend flow) only when the app is there to come up.
   SetEnvironmentVariableW(L"MELEE_YOUGAME_APP_EXPECTED", hybrid && launcher::yougame::app_expected() ? L"1" : nullptr);
   SetEnvironmentVariableW(L"MELEE_YOUGAME_POOL", nullptr);   // the bridge's hello names the rooms (pool) now
@@ -2966,6 +2979,7 @@ void choose_version() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   }
   AppendMenuW(menu, MF_STRING | (g_auto_update ? MF_CHECKED : 0), 1901, launcher::lang::txw(L"Install updates automatically").c_str());
+  AppendMenuW(menu, MF_STRING | (g_lobby_beta ? MF_CHECKED : 0), 1903, launcher::lang::txw(L"Beta: new lobby system (restarts the launcher)").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (g_active_version.empty() ? MF_CHECKED : 0), 1900, launcher::lang::txw(L"Current install").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -3000,6 +3014,16 @@ void choose_version() {
   DestroyMenu(menu);
   SetTimer(g_main, ID_TIMER_STANDBY, 800, nullptr);
   if (picked == 1901) { g_auto_update = !g_auto_update; save_ini(); g_update_prompted = false; return; }
+  // Beta: new lobby system (owner 12-04): saved, then the launcher starts again in that mode, as a language change does.
+  if (picked == 1903) {
+    g_lobby_beta = !g_lobby_beta;
+    save_ini();
+    log_line("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");
+    wchar_t self[MAX_PATH]; GetModuleFileNameW(nullptr, self, MAX_PATH);
+    ShellExecuteW(nullptr, L"open", self, nullptr, widen(g_dir).c_str(), SW_SHOWNORMAL);
+    DestroyWindow(g_main);
+    return;
+  }
   if (picked == 1902) {   // back to the current install, on the Source Port when it is there
     g_active_version.clear();
     if (source_available()) g_engine = ENGINE_SOURCE;
@@ -4093,8 +4117,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdline, int show) {
                                 if (pick == 10) { browse(); return; }
                                 if (pick >= 1 && pick <= 3 && pick - 1 != on) { select_build(pick - 1); save_ini(); InvalidateRect(g_main, nullptr, FALSE); }
                               }});
+  // The lobby beta: this look with the beta's Play page and rail (RS7, PF2), in the picked purple (NF4).
+  if (g_lobby_beta) {
+    g_look_saved = launcher::melee_look::look();
+    launcher::melee_look::set_look(launcher::melee_look::kBrawlOnline);
+    launcher::skin::set_beta(true);
+  }
   if (launcher::melee_look::look() == launcher::melee_look::kBrawlOnline) PostMessageW(hwnd, WM_APP + 71, 0, 0);   // open in that look
-  launcher::skin::set_color(g_skin_color);   // Melee blue until the player picks one in this look
+  launcher::skin::set_color(g_lobby_beta ? RGB(0x6C, 0x5F, 0xC0) : g_skin_color);   // Melee blue until the player picks one in this look
   note_last_update();
   launcher::lobby::set_prefs(g_lobby_prefs);
   launcher::lobby::on_prefs_changed([] { g_lobby_prefs = launcher::lobby::prefs(); save_ini(); });

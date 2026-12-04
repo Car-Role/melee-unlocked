@@ -23,6 +23,7 @@
 #include "guest_heap_trace.h"
 #include "disc_fst_paths.h"
 #include "startup_clock.h"
+#include "lobby_beta.h"
 #include "restart_args.h"
 #include <windows.h>
 #include <psapi.h>
@@ -188,6 +189,8 @@ static void open_log_file() {
     const char* name = std::strrchr(exe, '\\');
     // The full YouGame build too (0.9.120-online-test.103), so a report says exactly which one.
     std::fprintf(g_log_file, "%s\n", startup::log_header(MELEE_PORT_VERSION, name ? name + 1 : exe, MELEE_YOUGAME_BUILD).c_str());
+    // Beta: new lobby system (launcher_beta.h): every report says which lobby the player ran.
+    if (host::lobby_beta()) std::fprintf(g_log_file, "beta: new lobby system on (Beta switch in the launcher)\n");
     MEMORYSTATUSEX memory{};
     memory.dwLength = sizeof memory;
     if (GlobalMemoryStatusEx(&memory))
