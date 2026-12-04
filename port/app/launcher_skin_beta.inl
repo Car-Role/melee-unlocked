@@ -109,8 +109,10 @@ void beta_rooms(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) 
     const auto& r = d.rooms[i]; if (y + row_h > rb - 2) break;
     ++s.fit;
     if (i > s.skip) hline(dc, kRoomsL + 1, y - 1, kRoomsW - 2, P.soft_page);
-    mt(dc, r.name, 261, y + 11, 19, RGB(240, 240, 240), 290);
-    double sx = seats(dc, r, 261, y + 30, 18, 400) + 5;
+    // the name and the seats stop 8 px short of the count (owner 12-04: "Luna's Friends room" ran over "4/6"); a
+    // six-seat room keeps all its rings (they stopped at x 400)
+    mt(dc, r.name, 261, y + 11, 19, RGB(240, 240, 240), right - 118 - 8 - 261);
+    double sx = seats(dc, r, 261, y + 30, 18, right - 124) + 5;
     std::vector<std::pair<std::wstring, COLORREF>> words;
     words.push_back({r.host.empty() ? r.code : r.host, P.dim});
     if (r.build > 0 && r.build < 4) words.push_back({kBuild[r.build], kBuildCol[r.build]});

@@ -94,6 +94,7 @@ Data preview_data() {
   d.rooms = {
     {L"hero's room", L"hero", L"Standard", {2}, 0, 1, 2, false, 0, 0, L"k7q2md"},
     {L"Doubles warmup", L"Kirbo", L"Standard", {20, 9, 15}, 1, 3, 4, false, 0, 1, L"zp4wqx"},
+    {L"Luna's Friends room", L"Luna", L"Standard", {12, 13, 9, 15}, 2, 4, 6, false, 0, 0, L"l6fr4m"},   // the owner's RS7 sample: six seats
     {L"falcon dittos only", L"knee", L"No items", {0}, 0, 1, 2, false, 0, 0, L"m2rt8b"},
     {L"chill ffa", L"Pichu4L", L"Items on", {24, 13}, 2, 2, 4, false, 0, 2, L"h9jd3c"},
     {L"netplay sets", L"Lucky Duck", L"Standard", {16, 5}, 0, 2, 2, true, 4, 0, L"q6wn1e"},
