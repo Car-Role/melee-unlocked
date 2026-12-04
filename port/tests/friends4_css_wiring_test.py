@@ -285,7 +285,8 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn('g->stock_time_limit = room->minutes;   /* 0: no timer */', rules)
         self.assertLess(rules.index('if (room->time)'), rules.index('g->time_limit = room->minutes;'))
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        self.assertIn('} else if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) {', texts)
+        # 52327c24: the note takes its turn on the title line (top[]), still only for the host's Coin or Bonus rules
+        self.assertIn('if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) top[n++] = "Coin and Bonus play as Stock";', texts)
         self.assertIn('"Coin and Bonus play as Stock"', texts)
 
     def test_select_from_another_arming_never_sends_leave(self):

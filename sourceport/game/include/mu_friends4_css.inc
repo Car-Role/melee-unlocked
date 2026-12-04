@@ -1748,7 +1748,7 @@ static void mu_f4_panel_make(void)
 }
 
 #ifndef MU_F4_TITLE_X
-#define MU_F4_TITLE_X 37.5f    /* the banner's centre in this text's units (0.1 world) */
+#define MU_F4_TITLE_X 37.5f    /* the banner's middle in this text's units (0.1 world) */
 #define MU_F4_TITLE_Y -249.0f
 #endif
 static void mu_f4_text_make(void)
@@ -1763,7 +1763,7 @@ static void mu_f4_text_make(void)
      * the rules in the clear strip above the title banner (on the top row they covered the fighters),
      * a label in each door's lower band, under the name plate and above the hint.
      * Higher (y 177) it sits on the fighter's name; below the KO counter (y 232) it is off the screen. */
-    /* Owner 12-04: the help line on the grey strip under the doors, centred, a little bigger. */
+    /* Owner 12-04: the help line on the grey strip under the doors, in its middle, a little bigger. */
     mu_f4.line[0] = HSD_SisLib_803A6B98(text, 0.0f, 240.0f, " ");
     HSD_SisLib_803A7548(text, mu_f4.line[0], 0.52f, 0.52f);
     mu_f4.line[1] = HSD_SisLib_803A6B98(text, MU_F4_TITLE_X, MU_F4_TITLE_Y, " ");   /* owner 12-04: the room's line in the title banner */
@@ -2202,7 +2202,11 @@ static void mu_f4_texts(int mine)
         code_line[0] = 0;
         if (v && (v->flags & MU_LOBBY_F_KNOWN) && v->host_seat < v->seat_count &&
             v->seats[v->host_seat].kind == MU_LOBBY_KIND_HUMAN && v->seats[v->host_seat].name[0]) {
-            snprintf(code_line, sizeof code_line, "Room code  %.*s", (int) MU_LOBBY_NAME, v->seats[v->host_seat].name);
+            /* the host's name alone, the code friends type (owner 12-04: no words "Room code"); copied by hand, as the decomp's MSL has no formatter */
+            const char* s = v->seats[v->host_seat].name;
+            int k = 0;
+            while (k < (int) MU_LOBBY_NAME && k < (int) sizeof code_line - 1 && s[k]) { code_line[k] = s[k]; ++k; }
+            code_line[k] = 0;
             top[n++] = code_line;
         }
         if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) top[n++] = "Coin and Bonus play as Stock";
