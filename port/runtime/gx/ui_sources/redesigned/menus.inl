@@ -2559,7 +2559,9 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
       active_ports[n_active++] = i;
     }
   }
-  auto draw_who_tag = [&](int port, bool align_right, float x_anchor) {
+  // max_w: the room the tag has (0: as wide as its text). Three or four tags share the row, and a long
+  // fighter name (MR. GAME & WATCH) ran under the next tag: the name shrinks, then shortens, to fit.
+  auto draw_who_tag = [&](int port, bool align_right, float x_anchor, float max_w) {
     const bool from_css = (snap.css_ports[port].kind != 3 && snap.css_ports[port].char_kind < 26);
     const int ckind = from_css ? (int)snap.css_ports[port].char_kind : (int)snap.hud_players[port].char_kind;
     const bool is_cpu = from_css ? (snap.css_ports[port].kind == 1) : (snap.hud_players[port].is_cpu != 0);
@@ -2570,16 +2572,28 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
     char tag_s[28];
     if (raw_tag && raw_tag[0]) upper_ascii(tag_s, sizeof tag_s, raw_tag);
     else std::snprintf(tag_s, sizeof tag_s, is_cpu ? "CPU" : "PLAYER %d", port + 1);
-    const char* char_s = (ckind >= 0 && ckind < 26) ? theme::fighter_info(ckind).upper_name : "";
+    char char_s[40];
+    std::snprintf(char_s, sizeof char_s, "%s", (ckind >= 0 && ckind < 26) ? theme::fighter_info(ckind).upper_name : "");
 
     char ptok[8];
     std::snprintf(ptok, sizeof ptok, "P%d", port + 1);
     const ImU32 pcol = theme::port_bright(port, team, is_cpu);
     const Type tt = theme::role(f, Role::Title, u, 24.0f);
-    const Type lt = theme::role(f, Role::Label, u, 14.0f);
+    Type lt = theme::role(f, Role::Label, u, 14.0f);
     TextOpts lo; lo.tracking = lt.tracking; lo.upper = true;
     const float chip_w = 42.0f * u;
     const float tw = measure_type(tt, tag_s);
+    if (max_w > 0.0f && char_s[0]) {
+      const float room = max_w - (chip_w + 14.0f * u + tw + 16.0f * u) - 12.0f * u;
+      if (room < 24.0f * u) {
+        char_s[0] = 0;
+      } else {
+        char fitted[40];
+        lt.px = theme::fit_text(lt, char_s, lo, room, fitted, sizeof fitted);
+        lo.tracking = lt.tracking * lt.px / theme::role(f, Role::Label, u, 14.0f).px;
+        std::snprintf(char_s, sizeof char_s, "%s", fitted);
+      }
+    }
     const float cw = char_s[0] ? (12.0f * u + measure_type(lt, char_s, lo)) : 0.0f;
     const float total_w = chip_w + 14.0f * u + tw + cw + 16.0f * u;
     const float ty0 = g.uy(392.0f), ty1 = ty0 + 32.0f * u, tmid = (ty0 + ty1) * 0.5f;
@@ -2613,14 +2627,16 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
                        tok::paper(), tag_s, TextOpts{}, Affine{}, nullptr, true, false);
     }
   };
+  const float tags_x0 = g.safe_x0 + g.select_margin, tags_x1 = g.safe_x1 - g.select_margin;
   if (n_active == 2) {
-    draw_who_tag(active_ports[0], false, g.safe_x0 + g.select_margin);
-    draw_who_tag(active_ports[1], true, g.safe_x1 - g.select_margin);
+    const float half = (tags_x1 - tags_x0 - 20.0f * u) * 0.5f;
+    draw_who_tag(active_ports[0], false, tags_x0, half);
+    draw_who_tag(active_ports[1], true, tags_x1, half);
   } else if (n_active > 0) {
-    float wx = g.safe_x0 + g.select_margin;
+    // Each tag its share of the row (it was 280u apart whatever the names and the picture's width)
+    const float stride = (tags_x1 - tags_x0 + 20.0f * u) / (float)n_active;
     for (int i = 0; i < n_active; ++i) {
-      draw_who_tag(active_ports[i], false, wx);
-      wx += 280.0f * u;
+      draw_who_tag(active_ports[i], false, tags_x0 + (float)i * stride, stride - 20.0f * u);
     }
   }
 
