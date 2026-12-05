@@ -1,0 +1,618 @@
+#!/usr/bin/env python3
+"""End-to-end flow audit for the built Source Port: real game, scripted pad input, state assertions.
+
+Each flow runs the real melee_source.exe hidden (no window, never the real mouse or keyboard), drives it
+with a generated --script, and reads back one "flow:" line per game frame (MELEE_TEST_FLOW_TRACE=1,
+port/runtime/host/flow_trace.h): wall time, the game thread's time, the scene, the pads the game read
+and, with the Redesigned UI on, the menu and character select state. Checks assert on that state
+(scene reached, menu kind, door kinds) and on how many frames an input takes to show; every frame
+time is kept, so a stall shows as a number, not a feeling.
+
+    python tools/flow_audit.py                      # every flow, Redesigned UI on and vanilla
+    python tools/flow_audit.py --flows css_slot     # only flows whose id starts with css_slot
+    python tools/flow_audit.py --list
+    python tools/flow_audit.py --ctest              # the unattended set; exit 1 on a failed check
+
+Output (default captures/flow/<timestamp>/): report.md and report.json (pass/fail per check, frame
+time table, stalls), and _work/<mode>/<flow>/ with each run's script, command and game log.
+See docs/flow-audit.md.
+"""
+import argparse
+import concurrent.futures
+import datetime
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+from melee_iso import find_iso  # noqa: E402
+import rui_capture as rc  # noqa: E402  (Script, geometry, settings, private bin copy)
+from PIL import Image, ImageChops, ImageDraw  # noqa: E402
+
+MODES = {"on": "rui", "off": "vanilla"}
+A, B, X, Y, Z, START = "A", "B", "X", "Y", "Z", "START"
+DOWN, UP, LEFT, RIGHT = "sy=-127", "sy=127", "sx=-127", "sx=127"
+BTN = {"A": 0x0100, "B": 0x0200, "X": 0x0400, "Y": 0x0800, "START": 0x1000, "Z": 0x0010, "L": 0x0040, "R": 0x0020}
+
+# Melee MenuKind (sourceport/extern/melee/src/melee/mn/forward.h)
+MK = {"online": 8, "main": 0, "1p": 1, "vs": 2, "toy": 3, "options": 4, "data": 5, "regular": 6, "event": 7, "stadium": 9,
+      "special": 12, "rules": 13, "rules_extra": 15, "rules_items": 16, "rules_stage": 17, "name_entry": 18,
+      "rumble": 19, "sound": 20, "display": 21, "language": 23, "erase": 24, "snapshots": 25,
+      "records": 28, "data_special": 29}
+SCREEN = {"none": 0, "title": 1, "menu": 2, "css": 3, "sss": 4, "match": 5, "results": 6, "rules": 11, "name_entry": 12}
+
+# ------------------------------------------------------------------------------------------------
+# Trace
+# ------------------------------------------------------------------------------------------------
+FLOW_RE = re.compile(r"flow: f=(\d+) rt=(\d+) wall=([\d.]+) sim=([\d.]+) sc=([0-9A-F]{2}):([0-9A-F]{2}) "
+                     r"pad=([0-9A-F]{4}),([0-9A-F]{4}) sf=(\d+)(.*)")
+
+
+def parse_trace(text):
+    out = []
+    for m in FLOW_RE.finditer(text):
+        g = m.groups()
+        ln = {"f": int(g[0]), "rt": int(g[1]), "wall": float(g[2]), "sim": float(g[3]),
+              "sc": "%s:%s" % (g[4], g[5]), "pad": (int(g[6], 16), int(g[7], 16)), "sf": int(g[8])}
+        for tok in g[9].split():
+            k, _, v = tok.partition("=")
+            if k.startswith("p") and k[1:].isdigit():
+                f = v.split(",")
+                ln[k] = {"kind": int(f[0]), "char": int(f[1]), "locked": int(f[2]), "lv": int(f[3]), "team": int(f[4]),
+                         "hold": int(f[5]), "slider": int(f[6][0]), "tags": int(f[6][1])}
+            elif k in ("sss", "mt"):
+                ln[k] = [int(x) for x in v.split(",")]
+            elif v.lstrip("-").isdigit():
+                ln[k] = int(v)
+        out.append(ln)
+    return out
+
+
+def at_rt(trace, rt):
+    """The first traced frame at or after retrace `rt`."""
+    for ln in trace:
+        if ln["rt"] >= rt:
+            return ln
+    return trace[-1] if trace else None
+
+
+def first_rt(trace, pred, after=0):
+    for ln in trace:
+        if ln["rt"] >= after and pred(ln):
+            return ln["rt"]
+    return None
+
+
+def scene_starts(trace):
+    out, prev = [], None
+    for ln in trace:
+        if ln["sc"] != prev:
+            out.append((ln["sc"], ln["rt"]))
+            prev = ln["sc"]
+    return out
+
+
+def presses(trace, port, button):
+    """Retraces where `button` goes down on `port` (1-based) in the pads the game read."""
+    out, prev = [], 0
+    for ln in trace:
+        b = ln["pad"][port - 1] & BTN[button]
+        if b and not prev:
+            out.append(ln["rt"])
+        prev = b
+    return out
+
+
+# ------------------------------------------------------------------------------------------------
+# Checks: each returns (status, detail). status is "pass", "fail" or "skip" (needs the snapshot).
+# ------------------------------------------------------------------------------------------------
+def needs_snap(trace):
+    return any("scr" in ln for ln in trace)
+
+
+class Check:
+    def __init__(self, name, fn, snap=False, known=None):
+        self.name, self.fn, self.snap, self.known = name, fn, snap, known
+
+    def run(self, ctx):
+        if self.snap and not needs_snap(ctx["trace"]):
+            return "skip", "no Redesigned UI snapshot in this mode"
+        try:
+            ok, detail = self.fn(ctx)
+        except Exception as e:   # a check that cannot read its state is a failed check
+            return "fail", "check error: %r" % (e,)
+        if self.known:   # a known bug: failing is expected (reported); passing means it is fixed
+            return ("xpass" if ok else "known"), "[%s] %s" % (self.known, detail)
+        return ("pass" if ok else "fail"), detail
+
+
+def reaches(scene, after_scene=None):
+    def fn(ctx):
+        starts = scene_starts(ctx["trace"])
+        names = [s for s, _ in starts]
+        if after_scene:
+            if after_scene not in names:
+                return False, "never reached %s (scenes: %s)" % (after_scene, " ".join(names))
+            names = names[names.index(after_scene):]
+        return scene in names, "scenes: %s" % " ".join(names)
+    return Check("reaches %s" % scene + (" after %s" % after_scene if after_scene else ""), fn)
+
+
+def ends_in(scene):
+    def fn(ctx):
+        last = ctx["trace"][-1]["sc"] if ctx["trace"] else None
+        return last == scene, "last scene %s" % last
+    return Check("ends in %s" % scene, fn)
+
+
+def state_at(label, rt_fn, pred, show):
+    """At the retrace rt_fn(ctx) returns, `pred(line)` holds. `show(line)` describes what was there."""
+    def fn(ctx):
+        rt = rt_fn(ctx)
+        if rt is None:
+            return False, "anchor not found"
+        ln = at_rt(ctx["trace"], rt)
+        return bool(ln and pred(ln)), "rt %d: %s" % (rt, show(ln) if ln else "no frame")
+    return Check(label, fn, snap=True)
+
+
+def menu_show(ln):
+    return "scene %s screen %s menu %s row %s/%s" % (ln["sc"], ln.get("scr"), ln.get("mk"), ln.get("sel"), ln.get("rows"))
+
+
+def menu_is(label, rt, mk=None, sel=None, scr=None):
+    def pred(ln):
+        return ((mk is None or ln.get("mk") == mk) and (sel is None or ln.get("sel") == sel)
+                and (scr is None or ln.get("scr") == scr))
+    return state_at(label, (lambda ctx: rt) if isinstance(rt, int) else rt, pred, menu_show)
+
+
+def css_show(ln):
+    return " ".join("P%d %s" % (p, door_word(ln.get("p%d" % p))) for p in range(1, 5))
+
+
+def door_word(d):
+    if not d:
+        return "?"
+    return "%s%s%s" % ({0: "HMN", 1: "CPU", 3: "off"}.get(d["kind"], "k%d" % d["kind"]),
+                       "" if d["char"] < 0 else ":%d" % d["char"], "*" if d["locked"] else "")
+
+
+def response(label, port, button, field, limit_frames, nth=1, after_scene="02:00", door=None):
+    """The `nth` press of `button` on `port` (after `after_scene` starts) changes `field` (a door
+    field of door `door` or a top-level field) within `limit_frames` game frames. Detail gives the
+    frames and wall milliseconds it took, and the values before and after."""
+    def get(ln):
+        if door:
+            d = ln.get("p%d" % door)
+            return d and d[field]
+        return ln.get(field)
+
+    def fn(ctx):
+        tr = ctx["trace"]
+        start = first_rt(tr, lambda ln: ln["sc"] == after_scene) or 0
+        ps = [r for r in presses(tr, port, button) if r >= start]
+        if len(ps) < nth:
+            return False, "press %d of %s on P%d not seen (%d seen)" % (nth, button, port, len(ps))
+        rt = ps[nth - 1]
+        i0 = next(i for i, ln in enumerate(tr) if ln["rt"] >= rt)
+        before = get(tr[i0 - 1]) if i0 else None
+        for j in range(i0, min(len(tr), i0 + 600)):
+            if get(tr[j]) != before:
+                frames = j - i0
+                ms = sum(ln["wall"] for ln in tr[i0 + 1:j + 1])
+                ctx.setdefault("responses", []).append({"check": label, "frames": frames, "ms": round(ms, 1)})
+                return frames <= limit_frames, "%d frames, %.1f ms (%s -> %s)" % (frames, ms, before, get(tr[j]))
+        return False, "no change in 600 frames (stays %s)" % (before,)
+    return Check(label, fn, snap=True)
+
+
+def door_sequence(label, door, expect, after_scene="02:00"):
+    """The door's kinds, as they change over the run, are exactly `expect` (e.g. [3, 0, 1])."""
+    def fn(ctx):
+        seq = []
+        for ln in ctx["trace"]:
+            if ln["sc"] != after_scene:
+                continue
+            d = ln.get("p%d" % door)
+            if d and (not seq or seq[-1] != d["kind"]):
+                seq.append(d["kind"])
+        return seq == expect, "kinds seen: %s (want %s)" % (seq, expect)
+    return Check(label, fn, snap=True)
+
+
+def no_stall(limit_ms, scene=None, skip_edges=3):
+    """No frame (outside the `skip_edges` frames around a scene change) takes `limit_ms` or more."""
+    def fn(ctx):
+        bad = [s for s in ctx["stalls"] if s["ms"] >= limit_ms and (scene is None or s["sc"] == scene)
+               and s["edge"] > skip_edges]
+        worst = max(bad, key=lambda s: s["ms"]) if bad else None
+        return not bad, ("%d frames >= %d ms, worst %.1f ms at rt %d (%s)" % (len(bad), limit_ms, worst["ms"], worst["rt"], worst["sc"])
+                         if bad else "none")
+    return Check("no frame >= %d ms%s" % (limit_ms, " on %s" % scene if scene else ""), fn)
+
+
+# ------------------------------------------------------------------------------------------------
+# Frame time analysis
+# ------------------------------------------------------------------------------------------------
+def frame_stats(trace, realtime):
+    if not trace:
+        return {}, []
+    walls = [ln["wall"] for ln in trace[1:]]
+    edges, prev = [], None
+    for i, ln in enumerate(trace):
+        if ln["sc"] != prev:
+            edges.append(i)
+            prev = ln["sc"]
+    floor = 33.4 if realtime else 50.0
+    stalls = []
+    for i, ln in enumerate(trace[1:], 1):
+        if ln["wall"] >= floor:
+            edge = min(abs(i - e) for e in edges)
+            stalls.append({"rt": ln["rt"], "f": ln["f"], "sc": ln["sc"], "ms": ln["wall"], "sim": ln["sim"], "edge": edge})
+    q = sorted(walls)
+    stats = {"frames": len(walls), "median_ms": round(statistics.median(walls), 2) if walls else 0,
+             "p99_ms": round(q[int(len(q) * 0.99) - 1], 2) if len(q) > 100 else (round(q[-1], 2) if q else 0),
+             "max_ms": round(max(walls), 1) if walls else 0,
+             "over_floor": len(stalls), "over_floor_mid_scene": len([s for s in stalls if s["edge"] > 3])}
+    per_scene = {}
+    for ln in trace[1:]:
+        per_scene.setdefault(ln["sc"], []).append(ln["wall"])
+    stats["scenes"] = {sc: {"frames": len(v), "median_ms": round(statistics.median(v), 2), "max_ms": round(max(v), 1)}
+                       for sc, v in per_scene.items()}
+    return stats, stalls
+
+
+# ------------------------------------------------------------------------------------------------
+# Flows
+# ------------------------------------------------------------------------------------------------
+FLOWS = []
+
+
+def flow(fid, desc, modes=("rui", "vanilla"), realtime=False, ctest=False):
+    def deco(build):
+        FLOWS.append({"id": fid, "desc": desc, "modes": modes, "realtime": realtime, "ctest": ctest, "build": build})
+        return build
+    return deco
+
+
+# Boot: the Slippi-default boot opens on the online menu (1-P menu's Online row); B twice reaches the
+# main menu. Times are retraces from boot and leave room for each menu's fade.
+T_ONLINE, T_1P, T_MAIN = 300, 380, 460
+
+
+def nav(s, t, keys, gap=24, port=1):
+    """Presses `keys` one after another from retrace `t` in section abs; returns the next free time."""
+    for k in keys:
+        s.press("abs", t, k, port=port, hold=5)
+        t += gap
+    return t
+
+
+def to_main(s):
+    return nav(s, 300, [B, B], gap=80)   # online menu -> 1-P menu -> main menu, free from 460
+
+
+MAIN_ROWS = {"1p": 0, "vs": 1, "toy": 2, "options": 3, "data": 4}
+
+
+def open_main_row(s, row, t=None):
+    t = to_main(s) if t is None else t
+    t = nav(s, t, [DOWN] * MAIN_ROWS[row])
+    return nav(s, t, [A], gap=60)
+
+
+@flow("boot_menus", "Boot to the online menu, B to the 1-P menu, B to the main menu, then down through every row", ctest=True)
+def f_boot(mode):
+    s = rc.Script()
+    t = to_main(s)
+    t = nav(s, t, [DOWN] * 4, gap=24)
+    checks = [reaches("01:00"),
+              menu_is("boot opens the online menu", 280, mk=MK["online"]),
+              menu_is("main menu after B, B", T_MAIN, mk=MK["main"]),
+              menu_is("main menu row 4 (Data) after 4 downs", t + 10, mk=MK["main"], sel=4),
+              no_stall(100)]
+    return s, {}, [], t + 60, checks
+
+
+def submenu_flow(row, mk, rows_down, desc):
+    """Main menu row -> submenu, walk its rows, B back to the main menu on the same row."""
+    def build(mode):
+        s = rc.Script()
+        t = open_main_row(s, row)
+        entered = t
+        t = nav(s, t, [DOWN] * rows_down)
+        walked = t
+        t = nav(s, t + 10, [B], gap=60)
+        checks = [menu_is("submenu opens", entered, mk=MK[mk], sel=0),
+                  menu_is("down %d moves the cursor" % rows_down, walked, mk=MK[mk], sel=rows_down),
+                  menu_is("B returns to main on the same row", t, mk=MK["main"], sel=MAIN_ROWS[row]),
+                  no_stall(100)]
+        return s, {}, [], t + 30, checks
+    return build
+
+
+for _row, _mk, _n, _d in (("1p", "1p", 3, "1-P menu"), ("vs", "vs", 4, "VS menu"), ("toy", "toy", 2, "Trophies menu"),
+                          ("options", "options", 4, "Options menu"), ("data", "data", 3, "Data menu")):
+    flow("menu_%s" % _row, "%s: open, walk the rows, B back" % _d, ctest=(_row == "vs"))(submenu_flow(_row, _mk, _n, _d))
+
+
+# ---- Character select: the slot type (door kind) list ------------------------------------------
+# In VS Melee with four doors, A on a door's kind button (the HMN / CPU / N/A tab) opens the game's
+# "PLAYER TYPE" list (sourceport/game/include/mu_vs_cpu_picker.inc): Human, CPU, 20XX CPU, four pro
+# CPUs, Closed. The stick moves one row (held: again every 12 frames), A picks, B closes. With General
+# Codes each hand starts on its own door's button at (15 * port - 31, -2.5), so P1 opens door 1's list
+# with a plain A. The doors start Closed in a fresh profile.
+CSS_F = 544          # the game frame (f) the VS character select starts on, this boot route, --fast
+PICK_ROWS = ["Human", "CPU", "20XX CPU", "Mang0", "Cody Schwab", "Zain", "aMSa", "Closed"]
+
+
+def css_entry(s):
+    """Main -> VS -> Melee -> character select. The css section starts when 02:00 appears."""
+    t = open_main_row(s, "vs")
+    return nav(s, t, [A], gap=60)
+
+
+# The VS character select (02:00) starts at retrace 545 on this route; --frames counts from boot, so a
+# css-section time t needs CSS_AT + t frames (a bound: the run only ends later).
+CSS_AT = 560
+
+
+def tap(s, t, token, port=1, hold=3):
+    s.press("css", t, token, port=port, hold=hold)
+
+
+def picker_script(s):
+    """P1: door 1 to Human, then door 2 to CPU, with taps 40 frames apart. Returns the css end time."""
+    tap(s, 60, A)              # opens door 1's list (choice: Closed)
+    tap(s, 100, DOWN)          # Closed -> Human (the list wraps)
+    tap(s, 140, A)             # picks Human
+    f = s.move("css", 180, 15.0, 0.0)   # the hand to door 2's button (x -31 -> -16)
+    tap(s, f + 20, A)          # opens door 2's list (choice: Closed)
+    tap(s, f + 60, DOWN)       # -> Human
+    tap(s, f + 100, DOWN)      # -> CPU
+    tap(s, f + 140, A)         # picks CPU
+    tap(s, f + 180, A)         # opens door 2's list again (choice: CPU)
+    s.at("css", f + 220, DOWN)   # holds down 30 frames: steps at 0, 12 and 24 (CPU -> 20XX -> Mang0 -> Cody)
+    s.at("css", f + 250, "")
+    tap(s, f + 290, B)         # closes the list: no change
+    return f + 340
+
+
+def pick_lines(ctx):
+    return re.findall(r"vs cpu: (P\d) selected (.+)", ctx["log"])
+
+
+def picks_are(expect):
+    def fn(ctx):
+        got = [" ".join(p) for p in pick_lines(ctx)]
+        return got == expect, "picks logged: %s (want %s)" % (got, expect)
+    return Check("picks logged: %s" % ", ".join(expect), fn)
+
+
+@flow("css_slot_types", "Character select: P1 opens door 1's PLAYER TYPE list, picks Human; moves to door 2, "
+      "picks CPU; opens it again, holds down 30 frames, B closes. The 'lag, freeze, then cycles' report",
+      realtime=True, ctest=True)
+def f_css_slot(mode):
+    s = rc.Script()
+    css_entry(s)
+    end = picker_script(s)
+    checks = [reaches("02:00"),
+              picks_are(["P1 Human", "P2 CPU"]),
+              response("door 1 kind changes on the A that picks Human", 1, A, "kind", 1, nth=2, door=1),
+              response("door 2 kind changes on the A that picks CPU", 1, A, "kind", 1, nth=4, door=2),
+              door_sequence("door 1 goes Closed -> HMN, nothing else", 1, [3, 0]),
+              door_sequence("door 2 goes Closed -> CPU; B on the reopened list changes nothing", 2, [3, 1]),
+              no_stall(34, scene="02:00")]
+    visual = [visible_change("the PLAYER TYPE list shows when A opens it (door 1)", 100,
+                             lambda s: (tap(s, 60, A), 120), lambda s: (None, 120), known="RUI-1" if mode == "rui" else None),
+              visible_change("P1's hand shows over a Closed door and moves with the stick", 100,
+                             lambda s: (s.move("css", 40, 6.0, 0.0), 120), lambda s: (None, 120),
+                             known="RUI-2" if mode == "rui" else None)]
+    return s, {}, [], CSS_AT + end, checks, visual
+
+
+def visible_change(label, frame, with_fn, without_fn, min_fraction=0.002, known=None):
+    """Two --fast runs that differ only by with_fn's input, captured on css frame `frame`: at least
+    `min_fraction` of the pixels must differ, or the input did nothing a player can see."""
+    return {"label": label, "frame": frame, "with": with_fn, "without": without_fn, "min": min_fraction, "known": known}
+
+
+# ------------------------------------------------------------------------------------------------
+# Running
+# ------------------------------------------------------------------------------------------------
+class Runner:
+    def __init__(self, args, out, exe):
+        self.args, self.out, self.exe = args, out, exe
+        self.work = out / "_work"
+        self.hd_cache = self.work / "hd-cache"
+
+    def launch(self, d, mode, s, env_extra, extra, frames, realtime, capture=None):
+        """One hidden game run in folder d; returns (exit code, game log text)."""
+        if d.exists():
+            shutil.rmtree(d)
+        (d / "user").mkdir(parents=True)
+        (d / "settings.ini").write_text(rc.settings_text(mode, self.args.res, "4:3"))
+        (d / "script.txt").write_text(s.text())
+        env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_")}
+        env.update(env_extra)
+        env["MELEE_TEST_FLOW_TRACE"] = "1"
+        env["MELEE_NO_GC_ADAPTER"] = "1"
+        env["MELEE_TEST_BIG_WINDOW"] = "1"
+        if capture is not None:
+            env["MELEE_TEST_RUI_FIXED_DT"] = "1"   # the same animation frame in both runs of a pair
+        env.setdefault("MELEE_RUI_HD_CACHE_DIR", str(self.hd_cache))
+        cmd = [str(self.exe), "--iso", str(self.args.iso), "--hidden", "--volume", "0", "--no-music",
+               "--load-settings", "--settings-path", str(d / "settings.ini"), "--pc-settings",
+               "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
+               "--log-file", str(d / "game.log"), "--window", self.args.res, "--scale", "auto", "--aspect", "4:3",
+               "--rng-seed", "305419896", "--time-base", "1", "--script", str(d / "script.txt"), "--frames", str(frames)]
+        if not realtime:
+            cmd.insert(cmd.index("--hidden") + 1, "--fast")
+        if capture is not None:
+            cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture)]
+        cmd += extra
+        (d / "command.txt").write_text(subprocess.list2cmdline(cmd))
+        try:
+            with (d / "stdout.txt").open("w") as so:
+                code = subprocess.run(cmd, cwd=ROOT, env=env, stdout=so, stderr=subprocess.STDOUT, timeout=self.args.timeout,
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        except subprocess.TimeoutExpired:
+            code = "timeout"
+        log = (d / "game.log").read_text(errors="replace") if (d / "game.log").is_file() else ""
+        return code, log
+
+    def visual(self, fl, mode, k, v):
+        """A visible_change pair: returns a check result dict."""
+        imgs = {}
+        for side in ("with", "without"):
+            s = rc.Script()
+            css_entry(s)
+            _, end = v[side](s)
+            d = self.work / mode / ("%s_v%d_%s" % (fl["id"], k, side))
+            code, log = self.launch(d, mode, s, {}, [], CSS_F + max(end, v["frame"]) + 10, False, capture=CSS_F + v["frame"])
+            tr = parse_trace(log)
+            start = next((ln["f"] for ln in tr if ln["sc"] == "02:00"), None)
+            if start not in (CSS_F, CSS_F + 1):
+                return {"check": v["label"], "status": "fail",
+                        "detail": "character select started on frame %s, not %d: update CSS_F" % (start, CSS_F)}
+            caps = sorted(d.glob("cap*.ppm"))
+            if not caps:
+                return {"check": v["label"], "status": "fail", "detail": "no capture (exit %s, %s)" % (code, d)}
+            imgs[side] = Image.open(caps[0]).convert("RGB")
+        diff = ImageChops.difference(imgs["with"], imgs["without"]).convert("L").point(lambda p: 255 if p > 24 else 0)
+        frac = sum(1 for p in diff.getdata() if p) / float(diff.width * diff.height)
+        vis = self.out / "visual"
+        vis.mkdir(exist_ok=True)
+        name = "%s_%s_%d" % (mode, fl["id"], k)
+        w, h = imgs["with"].size
+        sheet = Image.new("RGB", (w * 3, h + 40), (20, 20, 20))
+        draw = ImageDraw.Draw(sheet)
+        for i, (lbl, im) in enumerate((("WITH the input", imgs["with"]), ("WITHOUT the input", imgs["without"]),
+                                       ("DIFFERENCE (white = changed)", diff.convert("RGB")))):
+            sheet.paste(im, (i * w, 40))
+            draw.text((i * w + 10, 10), "%s: %s" % (mode, lbl), fill=(255, 255, 255), font=rc.font(22))
+        sheet = sheet.resize((sheet.width // 2, sheet.height // 2))
+        sheet.save(vis / (name + ".png"))
+        ok = frac >= v["min"]
+        status = "pass" if ok else "fail"
+        if v.get("known"):
+            status = "xpass" if ok else "known"
+        return {"check": v["label"], "status": status,
+                "detail": "%s%.3f%% of pixels change (need %.3f%%), sheet visual/%s.png" % (
+                    "[%s] " % v["known"] if v.get("known") else "", 100 * frac, 100 * v["min"], name)}
+
+    def run(self, fl, mode):
+        res = fl["build"](mode)
+        s, env_extra, extra, frames, checks = res[:5]
+        visual = res[5] if len(res) > 5 else []
+        realtime = fl["realtime"] and not self.args.fast_all
+        d = self.work / mode / fl["id"]
+        t0 = time.monotonic()
+        code, log = self.launch(d, mode, s, env_extra, extra, frames, realtime)
+        trace = parse_trace(log)
+        stats, stalls = frame_stats(trace, realtime)
+        ctx = {"trace": trace, "stalls": stalls, "mode": mode, "log": log}
+        results = []
+        if not trace:
+            results.append({"check": "game ran and traced frames", "status": "fail",
+                            "detail": "exit %s, no flow lines (see %s)" % (code, d / "game.log")})
+        else:
+            for c in checks:
+                st, detail = c.run(ctx)
+                results.append({"check": c.name, "status": st, "detail": detail})
+        if code not in (0, "0") and trace:
+            results.append({"check": "game exits cleanly", "status": "fail", "detail": "exit %s" % code})
+        if not self.args.no_visual:
+            for k, v in enumerate(visual):
+                results.append(self.visual(fl, mode, k, v))
+        return {"flow": fl["id"], "mode": mode, "desc": fl["desc"], "exit": code, "seconds": round(time.monotonic() - t0, 1),
+                "realtime": realtime, "frames": frames, "stats": stats,
+                "stalls": sorted(stalls, key=lambda x: -x["ms"])[:12], "checks": results,
+                "responses": ctx.get("responses", []), "dir": str(d.relative_to(self.out)),
+                "scenes": [sc for sc, _ in scene_starts(trace)]}
+
+
+def write_report(out, runs):
+    (out / "report.json").write_text(json.dumps(runs, indent=1))
+    lines = ["# Flow audit", "",
+             "Status: PASS, FAIL, SKIP (needs the Redesigned UI snapshot), KNOWN (a listed bug, still there),",
+             "XPASS (a listed bug no longer shows: remove its marker).", "",
+             "| Flow | Mode | Pass | Fail | Known | XPass | Skip | Median ms | Max ms | Slow frames mid-scene |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
+    for r in runs:
+        n = {k: sum(1 for c in r["checks"] if c["status"] == k) for k in ("pass", "fail", "known", "xpass", "skip")}
+        st = r["stats"] or {}
+        lines.append("| %s | %s%s | %d | %d | %d | %d | %d | %s | %s | %s |" % (
+            r["flow"], r["mode"], " (60 Hz)" if r["realtime"] else "", n["pass"], n["fail"], n["known"], n["xpass"], n["skip"],
+            st.get("median_ms", "-"), st.get("max_ms", "-"), st.get("over_floor_mid_scene", "-")))
+    for r in runs:
+        lines += ["", "## %s (%s)" % (r["flow"], r["mode"]), "", r["desc"], "",
+                  "Exit %s, %s s, run folder `%s`. Scenes: %s." % (r["exit"], r["seconds"], r["dir"], " ".join(r.get("scenes", []))), ""]
+        for c in r["checks"]:
+            lines.append("- **%s** %s: %s" % (c["status"].upper(), c["check"], c["detail"]))
+        if r["stalls"]:
+            lines += ["", "Slowest frames (wall ms, scene, retrace, frames from a scene change):", ""]
+            lines += ["- %.1f ms on %s at rt %d (game thread %.1f ms, %d frames from a scene change)" %
+                      (s["ms"], s["sc"], s["rt"], s["sim"], s["edge"]) for s in r["stalls"]]
+    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--flows", default="", help="comma-separated flow ids or prefixes")
+    ap.add_argument("--rui", choices=("on", "off", "both"), default="both")
+    ap.add_argument("--ctest", action="store_true", help="the unattended set; exit 1 on any failed check")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--out")
+    ap.add_argument("--exe")
+    ap.add_argument("--iso")
+    ap.add_argument("--res", default="1280x960")
+    ap.add_argument("--jobs", type=int, default=3)
+    ap.add_argument("--timeout", type=int, default=240)
+    ap.add_argument("--fast-all", action="store_true", help="run the 60 Hz flows unthrottled too")
+    ap.add_argument("--no-visual", action="store_true", help="skip the screenshot-pair checks")
+    args = ap.parse_args()
+    if args.list:
+        for f in FLOWS:
+            print("%-22s %s%s%s" % (f["id"], f["desc"], " [60 Hz]" if f["realtime"] else "", " [ctest]" if f["ctest"] else ""))
+        return 0
+    exe = Path(args.exe) if args.exe else next((p for p in rc.EXE_CANDIDATES if p.is_file()), None)
+    if not exe or not exe.is_file():
+        print("flow_audit: no melee_source.exe (build-host-full/port/Release); pass --exe")
+        return 77 if args.ctest else 2
+    iso = args.iso or find_iso()
+    if not iso:
+        print("flow_audit: no Melee ISO (--iso or MELEE_ISO)")
+        return 77 if args.ctest else 2
+    args.iso = iso
+    want = [w for w in args.flows.split(",") if w]
+    flows = [f for f in FLOWS if (not want or any(f["id"].startswith(w) for w in want)) and (not args.ctest or f["ctest"])]
+    modes = ["rui", "vanilla"] if args.rui == "both" else [MODES[args.rui]]
+    out = Path(args.out) if args.out else ROOT / "captures/flow" / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True, exist_ok=True)
+    exe = rc.snapshot_bin(exe, out / "_bin")
+    runner = Runner(args, out, exe)
+    jobs = [(f, m) for f in flows for m in modes if m in f["modes"]]
+    print("flow_audit: %d runs -> %s" % (len(jobs), out))
+    runs = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as ex:
+        for r in ex.map(lambda j: runner.run(*j), jobs):
+            fails = [c for c in r["checks"] if c["status"] in ("fail", "xpass", "known")]
+            print("  %-20s %-8s %s  max %s ms%s" % (r["flow"], r["mode"], "FAIL" if any(c["status"] == "fail" for c in fails) else "ok",
+                  (r["stats"] or {}).get("max_ms", "-"), "".join("\n      - %s: %s" % (c["check"], c["detail"]) for c in fails)))
+            runs.append(r)
+    write_report(out, runs)
+    print("flow_audit: report %s" % (out / "report.md"))
+    return 1 if any(c["status"] == "fail" for r in runs for c in r["checks"]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
