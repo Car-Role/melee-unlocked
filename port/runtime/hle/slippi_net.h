@@ -42,7 +42,11 @@ constexpr int ROLLBACK_MAX_FRAMES = 7;
 // waits for every peer's setup hash before that peer counts as disconnected.
 constexpr uint64_t kConnectTimeoutMs = 8000;
 constexpr int ONLINE_LOCKSTEP_INTERVAL = 30;
-constexpr int REMOTE_PLAYER_MAX = 3;
+// Five remote players: Triples (6 players, Melee Unlocked only). Slippi's own layouts (the game's
+// reply, the match state) keep their room for 3 remotes and 4 players; Triples adds to them.
+constexpr int REMOTE_PLAYER_MAX = 5;
+constexpr int SLIPPI_REMOTE_MAX = 3;
+constexpr int SLIPPI_PLAYER_MAX = SLIPPI_REMOTE_MAX + 1;
 constexpr int PLAYER_COUNT_MAX = REMOTE_PLAYER_MAX + 1;
 constexpr int PAD_FULL_SIZE = 0xC;
 constexpr int PAD_DATA_SIZE = 0x8;   // buttons, sticks and triggers
@@ -101,6 +105,15 @@ enum NetMsg : uint8_t {
   // (port/runtime/host/controls_wire.h), sent only to a peer whose build message carried
   // MU_BUILD_CAPS4_CONTROLS. Reliable and ordered ahead of each selection (0x82).
   NP_MSG_MU_CONTROLS = 0xEA,
+  // Melee Unlocked only, with the SHFFL plugin (host/mu_plugin.h): Together, what the room watches or hears and
+  // where: an id and a position, never media. Sent only to a peer whose build message carried MU_BUILD_CAPS4_MEDIA.
+  NP_MSG_MU_MEDIA = 0xEB,
+  // Melee Unlocked only: a chat line (port/runtime/hle/chat_wire.h), sent only to a peer whose build
+  // message carried MU_BUILD_CAPS4_CHAT. Reliable, on the control channel; never part of the game.
+  NP_MSG_MU_CHAT = 0xEC,
+  // Melee Unlocked only: one 20 ms frame of proximity voice chat (host/voice_wire.h), in a YouGame match only,
+  // sent only to a peer whose build message carried MU_BUILD_CAPS4_VOICE. Unreliable, on the pads' channel.
+  NP_MSG_MU_VOICE = 0xED,
 };
 static_assert(NP_MSG_MU_SETUP_HASH == MU_SETUP_HASH_MSG, "one setup hash id");
 // The warm-up message's id on the wire toward (and from) Melee Unlocked 0.9.215 and 0.9.216, which have
@@ -121,10 +134,31 @@ constexpr uint8_t MU_BUILD_CAPS3_ARENA_FFA = 0x80;
 // 0x01 this game plays tap jump off and tilt stick and takes NP_MSG_MU_CONTROLS (controls::advertise).
 constexpr uint8_t MU_BUILD_CAPS4_CONTROLS = 0x01;
 // 0x04 this game plays 20XX Melee 1.03's ruleset (MU_CONTROL_20XX103). A peer without it is never
-// offered the ruleset: its game would play the match without it. (0x02 is kept for voice chat.)
+// offered the ruleset: its game would play the match without it. 
 constexpr uint8_t MU_BUILD_CAPS4_20XX103 = 0x04;
+// 0x08 an arena room's frozen setup (Pro AI or 20XX bots) plays the stage the people picked, the first
+// person's by port as in a plain Direct match. Only when every peer sends it: the stage is in the setup
+// hash, so a build that keeps the room's own draw would refuse the match.
+constexpr uint8_t MU_BUILD_CAPS4_ARENA_STAGE_PICK = 0x08;
+// 0x20 an arena room's frozen setup keeps the frozen Pokemon Stadium the people picked (the played pick's alt stage
+// mode, B-1557). Only when every peer sends it: the mode is in the setup hash, so a build that plays it unfrozen would
+// refuse the match; without it everyone plays Stadium unfrozen. (0x10 is the Music & Video plugin's.)
+constexpr uint8_t MU_BUILD_CAPS4_FROZEN_STADIUM = 0x20;
+bool frozen_stadium_advertised();   // this build sends it (tests can leave it out: MELEE_TEST_NO_FROZEN_STADIUM)
+// 0x40 this game shows and sends chat lines (NP_MSG_MU_CHAT, chat.h). A peer without it is never sent one.
+constexpr uint8_t MU_BUILD_CAPS4_CHAT = 0x40;
+// 0x80 a Friends lobby match plays the host's items and damage (lobby::Plan::rules_x). Only when every peer sends
+// it: they are in the match block, so a build that plays items off would refuse the match.
+constexpr uint8_t MU_BUILD_CAPS4_LOBBY_RULES = 0x80;
+// 0x02 this player has voice chat on and takes NP_MSG_MU_VOICE (YouGame matches only; never sent to Slippi).
+constexpr uint8_t MU_BUILD_CAPS4_VOICE = 0x02;
 // First capability byte bit Melee Unlocked 0.9.215 and 0.9.216 read as warm-up (their 0xE5 messages).
 constexpr uint8_t MU_BUILD_CAPS_UPSTREAM_WARMUP = 0x80;
+// MU_BUILD fourth capability byte: takes and sends Together messages (NP_MSG_MU_MEDIA). Announced only while the Music &
+// Video plugin is loaded (host/mu_plugin.h).
+constexpr uint8_t MU_BUILD_CAPS4_MEDIA = 0x10;
+// MU_BUILD fifth capability byte, appended after caps4: version 39 control ABI and six-seat wire protocol.
+constexpr uint8_t MU_BUILD_CAPS5_CONTROLS6 = 0x01;
 
 // sf::Packet wire format: integers big-endian, bool as one byte, strings as u32 length + bytes.
 class Packet {
@@ -397,12 +431,24 @@ class NetplayClient {
                        bool pause_rule = false, no_pause = false;   // MU_BUILD_CAPS3_PAUSE_RULE / _NO_PAUSE
                        bool arena_ffa = false;        // MU_BUILD_CAPS3_ARENA_FFA
                        bool controls = false;         // MU_BUILD_CAPS4_CONTROLS (NP_MSG_MU_CONTROLS)
+                       bool controls6 = false;        // MU_BUILD_CAPS5_CONTROLS6 (wire v2, ports 0-5)
                        bool melee103 = false;         // MU_BUILD_CAPS4_20XX103
+                       bool arena_stage_pick = false; // MU_BUILD_CAPS4_ARENA_STAGE_PICK
+                       bool frozen_stadium = false;   // MU_BUILD_CAPS4_FROZEN_STADIUM
+                       bool media = false;            // MU_BUILD_CAPS4_MEDIA: takes Together messages (a plugin)
+                       bool chat = false;             // MU_BUILD_CAPS4_CHAT (NP_MSG_MU_CHAT)
+                       bool lobby_rules = false;      // MU_BUILD_CAPS4_LOBBY_RULES
+                       bool voice = false;            // voice chat on and takes NP_MSG_MU_VOICE (MU_BUILD_CAPS3_VOICE)
+                       bool voice_big = false;        // said it takes version 2 voice frames (1.0.49 on: up to 320 kbps)
                        int8_t port_colour[2] = {-1, -1}; };   // their port colour choices (1.0.2 on), -1 none
   // Warm-up (slippi_warmup.h): tell every opponent whose build takes it that this player is warming up
   // in Training (true) or on the character select (false), and the character picked there (Slippi's
   // external id and costume, 0xFF none: Slippi itself sends a pick only at the lock-in). Any thread.
   void SendWarmup(bool warming, uint8_t character = 0xFF, uint8_t costume = 0);
+  // Together (the SHFFL plugin): a message to every peer whose build takes it. Any thread.
+  void SendMedia(const uint8_t* bytes, size_t size);
+  // A peer whose build takes Together messages is connected.
+  bool AnyMediaPeer();
   // Ends this connection at once, without the goodbye handshake (the peers are reset): the thread stops
   // and the destructor then closes the socket without waiting. For a pairing connection whose only job
   // was to meet the peer (an arena free-for-all of three): its port is wanted again right away, and
@@ -461,6 +507,11 @@ class NetplayClient {
   // received, already checked to come from the port it names.
   bool SendControls(const std::vector<uint8_t>& message);
   bool PopControls(std::vector<uint8_t>& out);
+  // Chat (chat.h): SendChat queues one chat_wire message for every peer whose build takes chat and
+  // whose port is in the message's to-mask (the send loop drops it for the rest); PopChat takes the
+  // oldest received with the port of the connection it came on (-1 when that is not known).
+  bool SendChat(const std::vector<uint8_t>& message);
+  bool PopChat(std::vector<uint8_t>& out, int* machine_port);
   bool yougame_peer() const { return yougame_peer_.load(); }
 
  private:
@@ -568,9 +619,18 @@ class NetplayClient {
   std::deque<std::vector<uint8_t>> gecko_inbox_;
   std::mutex controls_mutex_;                    // controls_inbox_ (network thread in, game thread out)
   std::deque<std::vector<uint8_t>> controls_inbox_;
-  std::atomic<int8_t> remote_warmup_[REMOTE_PLAYER_MAX] = {-1, -1, -1};   // NP_MSG_MU_WARMUP, by remote index
+  std::mutex mu_chat_mutex_;                        // mu_chat_inbox_ (network thread in, game thread out)
+  std::deque<std::pair<int, std::vector<uint8_t>>> mu_chat_inbox_;
+  std::atomic<int8_t> remote_warmup_[REMOTE_PLAYER_MAX] = {-1, -1, -1, -1, -1};   // NP_MSG_MU_WARMUP, by remote index
   std::atomic<bool> yougame_peer_{false};
-  std::atomic<int32_t> remote_pick_[REMOTE_PLAYER_MAX] = {-1, -1, -1};    // and the pick it carried
+  std::atomic<int32_t> remote_pick_[REMOTE_PLAYER_MAX] = {-1, -1, -1, -1, -1};    // and the pick it carried
+  std::atomic<bool> voice_off_said_{false};   // "your opponent has voice chat on" shown once this connection
+  std::atomic<bool> sent_voice_{false};     // this side's build said voice chat (MU_BUILD_CAPS4_VOICE)
+  std::atomic<bool> voice_session_{false};  // host::voice session started by this connection
+  uint64_t voice_hello_ms_[4] = {};          // when the version 2 hello last went to each player (one a second at most)
+  void VoiceHello(uint8_t pidx);
+  void VoiceBigUpdate();
+  void StartVoiceIfBoth();
   void SendBuild();
   // Pick previews. pick_mutex_ is a leaf: never held while taking another lock (SendAsync and
   // build_mutex_ included). It guards everything below it here.
@@ -696,6 +756,8 @@ class Matchmaking {
   std::vector<std::string> RemoteAddresses() const { std::lock_guard<std::mutex> lk(result_mutex_); return remote_ips_found_; }
   display::Provider DisplayProvider() const { return display_provider_.load(); }
   std::string GetPlayerName(uint8_t port) const;
+  // The port's connect code as the matchmaking server's ticket names it (never what a peer says of itself).
+  std::string GetPlayerCode(uint8_t port) const;
   std::vector<uint16_t> GetStages() const { std::lock_guard<std::mutex> lk(result_mutex_); return allowed_stages_; }
   // Never more than REMOTE_PLAYER_MAX: callers index fixed per-remote arrays with it.
   uint8_t RemotePlayerCount() const {
@@ -724,6 +786,7 @@ class Matchmaking {
   void startMatchmaking();
   // status: the Unranked status line while it searches (yougame_blend.h kSearch*); null for "searching".
   void startYouGameMatchmaking(const char* status = nullptr);
+  bool youGameDirect() const;   // a code the YouGame page's Friends select typed: a YouGame Direct, in the app too
   bool youGameSearch(yougame::Search* search);     // false: the search has failed (an unreadable code)
   void takeYouGameMatch(const yougame::Match& match);
   // Blended Unranked (yougame_blend.h): YouGame's and Slippi's searches at once, first opponent wins.

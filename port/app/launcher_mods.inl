@@ -42,6 +42,52 @@ bool offered_here(const CatalogMod& m) {
   (void)m;
   return true;
 }
+// Game plugins (kind "plugin", runtime/host/mu_plugin.h): built in, never in the published list, which launchers
+// from before this kind would refuse whole. A published list replaces the rest; these stay. Get needs the
+// pinned SHA-256 of the release zip (a plugin is code the game runs): Perfect Pivot 1.0.0 (11-30), SHFFL 1.0.3 (12-01: Auto, Spotify shuffle and repeat, card volume and placement, art, lyrics styles), 1.0.2 (11-30: controller buttons), 1.0.1, published 11-28 (1.0.0: a null in a service answer stopped the game).
+std::vector<CatalogMod> plugin_catalog() {
+  std::vector<CatalogMod> mods; std::string error;
+  catalog_core::parse(R"plugins({
+  "version": 2,
+  "mods": [
+    {
+      "id": "shffl",
+      "name": "SHFFL",
+      "credits": "Play Spotify and YouTube in the game, and together online.",
+      "license": "GPL-2.0-or-later",
+      "page": "https://github.com/Hero88go/melee-unlocked-shffl",
+      "repo": "Hero88go/melee-unlocked-shffl",
+      "tag": "v1.0.4",
+      "asset_pattern": "SHFFL.zip",
+      "kind": "plugin",
+      "folder": "SHFFL",
+      "one_click": true,
+      "policy": "licensed",
+      "version": "1.0.3",
+      "url": "https://github.com/Hero88go/melee-unlocked-shffl/releases/download/v1.0.4/SHFFL.zip",
+      "sha256": "5729b5247612583e58485c92eaf3bc4f61956cc9f38ba3d3a5d8d512db3207c8"
+    },
+    {
+      "id": "perfect-pivot",
+      "name": "Perfect Pivot",
+      "credits": "Translates chat between Spanish and English, offline on this PC.",
+      "license": "MPL-2.0",
+      "page": "https://github.com/Hero88go/perfect-pivot",
+      "repo": "Hero88go/perfect-pivot",
+      "tag": "v1.0.0",
+      "asset_pattern": "PerfectPivot.zip",
+      "kind": "plugin",
+      "folder": "PerfectPivot",
+      "one_click": true,
+      "policy": "licensed",
+      "version": "1.0.0",
+      "url": "https://github.com/Hero88go/perfect-pivot/releases/download/v1.0.0/PerfectPivot.zip",
+      "sha256": "057b2186e0935bdf2366a82a77ee48479e987fb80092c7d28958add46cc6263b"
+    }
+  ]
+})plugins", &mods, &error);
+  return mods;
+}
 // Built in; a newer list at kCatalogUrl (our GitHub, metadata only) can update versions and pins
 // without a launcher update. The same text is published as mods-catalog-2.json.
 std::vector<CatalogMod> default_catalog() {
@@ -256,6 +302,7 @@ std::vector<CatalogMod> default_catalog() {
     }
   ]
 })catalog", &mods, &error);
+  for (auto& m : plugin_catalog()) mods.push_back(std::move(m));
   return mods;
 }
 constexpr const wchar_t* kCatalogHost = L"raw.githubusercontent.com";
@@ -305,6 +352,14 @@ std::string hash_file(const std::wstring& path, LPCWSTR algorithm) {
   }
   BCryptCloseAlgorithmProvider(alg, 0);
   return out;
+}
+bool is_game_disc(const std::wstring& path) {
+  if (hash_file(path, BCRYPT_MD5_ALGORITHM) == kVanillaMd5) return true;
+  // Scrubbed images keep the game files while replacing unused disc padding. The
+  // existing vanilla verifier checks those files independently of their layout.
+  source_port::mods::ScanOptions options;
+  options.mods_dir = fs::u8path(mods_dir());
+  return source_port::mods::identify_vanilla(fs::path(path), options).kind == source_port::mods::Kind::Vanilla;
 }
 std::string size_text(uint64_t bytes) {
   char buf[32];
@@ -515,6 +570,28 @@ void request_view() {
 // supported yet" for as long as the new scan takes to read the disc again.
 std::atomic<int> g_scans_running{0};
 bool scanning() { return g_scans_running.load() > 0; }
+// The 20XX Hack Pack's own music in every mode, online too (Zion 12-03): once per installed disc, its songs that
+// differ from the standard disc go to MusicPacks/audio (host/disc_music_export.h), which the game plays everywhere.
+// Background work; a marker per disc hash keeps it to once. The player's own files there stay.
+void hackpack_music_once() {
+  const auto mods = installed();
+  const auto hp = mods.find("hackpack");
+  if (hp == mods.end() || hp->second.path.empty() || g_iso.empty() || hp->second.hash.size() < 16) return;
+  const fs::path packs = fs::u8path(g_dir) / "MusicPacks";
+  const fs::path marker = packs / (".music-from-hackpack-" + hp->second.hash.substr(0, 16));
+  std::error_code ec;
+  if (fs::exists(marker, ec)) return;
+  static std::atomic<bool> running{false};
+  if (running.exchange(true)) return;
+  std::thread([disc = hp->second.path, iso = g_iso, packs, marker] {
+    const auto r = host::disc_music::export_music(disc, iso, packs);
+    if (r.ok) {
+      std::ofstream(marker) << r.copied << " copied, " << r.kept << " kept, " << r.same << " same\n";
+      if (r.copied) set_status("hackpack", "The 20XX Hack Pack's music now plays in every mode, online too.");
+    }
+    running = false;
+  }).detach();
+}
 void scan_installed() {
   struct Running { Running() { ++g_scans_running; post_refresh(); } ~Running() { --g_scans_running; post_refresh(); } } running;
   source_port::mods::ScanOptions options;
@@ -539,6 +616,7 @@ void scan_installed() {
   source_port::mods::write_detected_json(options.mods_dir / ".cache/detected.json", found, options.source_port);
   post_refresh();
   if (g_main) InvalidateRect(g_main, nullptr, FALSE);
+  hackpack_music_once();
 }
 void rescan() { std::lock_guard<std::mutex> lock(g_install_mutex); scan_installed(); }
 // The one whole-disc mod switched On (ACE, Akaneia, an m-ex build, a code mod): the big PLAY starts it the way its Mods
@@ -640,7 +718,7 @@ void install_file_job(std::wstring file, std::string id, const std::string& iso,
     fs::path name = fs::path(file).stem();
     if (info.format == disc_rvz::Format::NKit && name.extension() == L".nkit") name = name.stem();
     name.concat(L".iso");
-    if (hash_file(staged.wstring(), BCRYPT_MD5_ALGORITHM) == kVanillaMd5) {
+    if (is_game_disc(staged.wstring())) {
       const fs::path target = fs::u8path(work_dir()) / "Disc" / name;
       if (!place(staged, target, &error)) { set_status(key, error); return; }
       PostMessageW(g_main, WM_APP_GAME_DISC, 0, (LPARAM) new std::string(target.u8string()));
@@ -777,7 +855,24 @@ void download_and_install(CatalogMod mod, std::string iso) {
   if (!flag) return;
   struct Done { std::string id; ~Done() { end_job(id); } } done{mod.id};
   const std::atomic<bool>* cancel = flag.get();
+  if (mod.kind == "plugin" && g_launcher_test) {
+    // Test runs only: a local release file (MELEE_LAUNCHER_TEST_PLUGIN_FILE) and its pin (..._SHA) in place of the
+    // release download; the install is the same as after a download.
+    if (const char* pin = std::getenv("MELEE_LAUNCHER_TEST_PLUGIN_SHA")) mod.sha256 = pin;
+    if (const char* file = std::getenv("MELEE_LAUNCHER_TEST_PLUGIN_FILE"); file && *file && catalog_core::valid_sha256(mod.sha256)) {
+      std::string error;
+      set_status(mod.id, "Checking the download...");
+      std::lock_guard<std::mutex> lock(g_install_mutex);
+      if (!catalog_core::install_plugin(fs::u8path(work_dir()), fs::u8path(file), mod.sha256, mod.folder, mod.version,
+                                        host::updater::unpack_download, &error)) { set_status(mod.id, error); return; }
+      set_status(mod.id, "Installed and turned on. It starts with the game.");
+      post_refresh();
+      return;
+    }
+  }
   if (!mod.one_click) { set_status(mod.id, "Use the official download page for this mod."); return; }
+  if (mod.kind == "plugin" && !catalog_core::valid_sha256(mod.sha256)) { set_status(mod.id, "No verified release yet."); return; }
+  if (mod.kind == "plugin" && g_playing) { set_status(mod.id, "Close the game first."); return; }
   if (!mod.patch_sha256.empty() && catalog_core::shipped_tool(launcher_dir(), kXdeltaTool, mod.tool_sha256).empty()) {
     set_status(mod.id, "The xdelta3 tool is missing from the launcher's tools folder (tools\\xdelta3.exe). Reinstall Melee Unlocked to get it."); return;
   }
@@ -822,7 +917,7 @@ void download_and_install(CatalogMod mod, std::string iso) {
   // Archive + its unpacked patch + the built disc, with some room to spare.
   // A pinned download of unknown size: room for the disc here; the install checks again with the real size.
   const uint64_t room = size == kSizeFromServer ? 0 : size;
-  const uint64_t need = mod.kind == "gci" ? room + 64 * kMiB : room + room + room / 8 + kDiscBytes + 256 * kMiB;
+  const uint64_t need = mod.kind == "gci" || mod.kind == "plugin" ? room + room + 64 * kMiB : room + room + room / 8 + kDiscBytes + 256 * kMiB;
   if (!enough_space(need, &error)) { set_status(mod.id, error); return; }
   std::error_code ec;
   const fs::path folder = fs::u8path(mods_dir()) / ".downloads" / (mod.id + "-" + std::to_string(GetTickCount64()));
@@ -849,6 +944,16 @@ void download_and_install(CatalogMod mod, std::string iso) {
     for (auto& m : g_catalog) if (m.id == mod.id) m.sha256 = digest;
   }
   if (cancelled(cancel)) { set_status(mod.id, "Cancelled. Nothing was installed."); return; }
+  if (mod.kind == "plugin") {
+    set_status(mod.id, "Installing...");
+    std::lock_guard<std::mutex> lock(g_install_mutex);
+    if (!catalog_core::install_plugin(fs::u8path(work_dir()), file, digest, mod.folder, mod.version, host::updater::unpack_download, &error)) {
+      set_status(mod.id, error); return;
+    }
+    set_status(mod.id, "Installed and turned on. It starts with the game.");
+    post_refresh();
+    return;
+  }
   install_file_job(file.wstring(), mod.id, iso, cancel);
 }
 void refresh_catalog() {
@@ -860,6 +965,11 @@ void refresh_catalog() {
     for (auto& m : newer) for (const auto& old : g_catalog) if (m.id == old.id) {
       if (m.credits.empty()) m.credits = old.credits;
       if (m.note.empty()) m.note = old.note;
+    }
+    for (auto& m : plugin_catalog()) {   // the built-in plugins stay (the published list never has them)
+      bool listed = false;
+      for (const auto& n : newer) listed |= n.id == m.id;
+      if (!listed) newer.push_back(std::move(m));
     }
     g_catalog = std::move(newer);
   }
@@ -879,6 +989,7 @@ struct Row { CatalogMod catalog; Installed installed; bool found = false; };
 // the whole published list over a kind they do not know.
 constexpr const char* kBuiltin20xx = "builtin-20xx-melee-103";
 bool is_builtin(const Row& row) { return row.catalog.kind == "builtin"; }
+bool is_plugin(const Row& row) { return row.catalog.kind == "plugin"; }
 bool builtin_20xx_on() {
   std::ifstream in(fs::u8path(settings_ini_path())); std::string line;
   bool on = false;
@@ -914,7 +1025,8 @@ int g_top = 0;
 bool g_tools_ok = true;
 // Layout units (S() turns them into pixels), relative to the panel's client area.
 constexpr int kPad = 20, kHeader = 78, kCardH = 126, kCardGap = 8, kFooter = 84;
-const COLORREF C_CARD = RGB(0x14, 0x1C, 0x2C), C_CARD_BORDER = RGB(0x27, 0x31, 0x4A);
+#define C_CARD launcher::theme::surface(RGB(0x14, 0x1C, 0x2C))
+#define C_CARD_BORDER launcher::theme::surface(RGB(0x27, 0x31, 0x4A))
 enum { STYLE_ACCENT = 1, STYLE_ON = 2 };
 int units(int px) { return MulDiv(px, 96, g_dpi); }
 int visible_rows() {
@@ -945,7 +1057,9 @@ void set_label(HWND h, const std::wstring& text) {
   if (text != now) SetWindowTextW(h, text.c_str());
 }
 void set_shown(HWND h, bool shown) {
-  if ((IsWindowVisible(h) != FALSE) != shown) ShowWindow(h, shown ? SW_SHOWNA : SW_HIDE);
+  // The button's own flag: IsWindowVisible also asks the parent, which WM_SETREDRAW FALSE hides while the page is laid
+  // out, so a scrolled-off row's buttons read as hidden, stayed shown, and sat over the next cards (owner 11-30).
+  if (((GetWindowLongW(h, GWL_STYLE) & WS_VISIBLE) != 0) != shown) ShowWindow(h, shown ? SW_SHOWNA : SW_HIDE);
 }
 
 // What one row's five buttons are to show: where, the label, on or off, the look, shown or not.
@@ -969,6 +1083,17 @@ void refresh_window() {
   }
   for (const auto& m : catalog) {
     Row row; row.catalog = m;
+    if (m.kind == "plugin") {   // a game plugin: Mods/Plugins/<folder> (On) or <folder>.off (Off)
+      const auto state = catalog_core::plugin_state(fs::u8path(work_dir()), m.folder);
+      if (state != catalog_core::PluginState::None) {
+        row.found = true;
+        row.installed.id = m.id; row.installed.kind = "plugin"; row.installed.name = m.name; row.installed.status = "supported";
+        row.installed.enabled = state == catalog_core::PluginState::On;
+        row.installed.version = catalog_core::plugin_version(fs::u8path(work_dir()), m.folder);
+      }
+      g_rows.push_back(std::move(row));
+      continue;
+    }
     const auto f = found.find(m.id);
     if (f != found.end()) { row.installed = f->second; row.found = true; listed.insert(f->first); }
     else if (!offered_here(m)) continue;   // nothing to Get for a mod this launcher cannot start
@@ -1040,6 +1165,15 @@ void refresh_window() {
     p[3].style = row.found && f.enabled ? STYLE_ON : 0;
     p[3].enabled = playable && !busy && !g_playing;
     const bool builtin = is_builtin(row);
+    if (is_plugin(row)) {
+      // Get / Update, Remove, On / Off. Never while the game runs (it holds the plugin's files).
+      const bool released = catalog_core::valid_sha256(m.sha256);
+      if (!row.found) { p[0].label = launcher::lang::txw(busy ? L"Cancel" : L"Get"); p[0].style = STYLE_ACCENT; p[0].enabled = busy || (released && !g_playing); }
+      else { p[0].label = launcher::lang::txw(f.enabled ? L"Turn off" : L"Turn on"); p[0].style = STYLE_ACCENT; p[0].enabled = !busy && !g_playing; }
+      p[1].label = launcher::lang::txw(up_to_date ? L"Up to date" : L"Update"); p[1].style = 0;
+      p[1].enabled = row.found && released && !up_to_date && !busy && !g_playing;
+      p[3].enabled = row.found && !busy && !g_playing;
+    }
     if (builtin) {
       const bool on = builtin_20xx_on();
       p[0].label = launcher::lang::txw(on ? L"Turn off" : L"Turn on"); p[0].style = STYLE_ACCENT; p[0].enabled = !g_playing;
@@ -1168,7 +1302,13 @@ void paint_page(HDC dc) {
     else if (row.found)
       draw_text(dc, widen(tx("Custom mod")), LR(x + 44, y + 32, text_w, 16), g_font_small, C_FAINT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
     std::string state; COLORREF state_color = C_DIM;
-    if (row.found) {
+    if (is_plugin(row)) {
+      if (row.found) {
+        state = "\xE2\x9C\x93 " + (f.version.empty() ? tx("Installed") : launcher::lang::fill(tx("Installed {version}"), launcher::lang::Args{{"version", f.version}}));
+        state += " | " + tx(f.enabled ? "On" : "Off");
+        state_color = f.enabled ? C_OK : C_DIM;
+      } else state = tx(catalog_core::valid_sha256(m.sha256) ? "Not installed" : "Not installed. No release yet.");
+    } else if (row.found) {
       state = "\xE2\x9C\x93 " + (f.version.empty() ? tx("Installed") : launcher::lang::fill(tx("Installed {version}"), launcher::lang::Args{{"version", f.version}}));
 #ifndef MELEE_NO_SLIPPI   // with one Game Build there is no engine to name
       state += " | " + std::string(f.needs_engine == "source" ? "Source Port" : f.needs_engine == "recomp" ? "Static Recomp" : tx("Both engines"));
@@ -1183,7 +1323,10 @@ void paint_page(HDC dc) {
     draw_text(dc, widen(state), LR(x + 44, y + 50, text_w, 18), g_font, state_color, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     // Last line: what is happening now, else what runs this mod.
     std::string line; COLORREF line_color = C_DIM;
-    if (builtin) {
+    if (is_plugin(row)) {
+      if (status.count(m.id)) { line = tx(status[m.id]); line_color = C_TEXT; }
+      else if (row.found) line = tx(f.enabled ? (m.id == "perfect-pivot" ? "In the game: Settings > Chat > Translate chat." : "In the game: F3, or Esc > SHFFL.") : "Off: the game starts without it.");
+    } else if (builtin) {
       line = g_engine == ENGINE_SOURCE ? tx("The same switch as Settings, Controls. Online every player must agree; never Ranked or Slippi.")
                                        : tx("Plays on the Source Port.");
       line_color = g_engine == ENGINE_SOURCE ? C_DIM : C_WARN;
@@ -1336,7 +1479,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
       // Test runs: each shown card's mod and its button labels, as the controls hold them now.
       if (FILE* out = _wfopen((launcher_dir() / "mods-buttons.txt").wstring().c_str(), L"w")) {
         for (size_t i = 0; i < g_rows.size() && i < g_buttons.size(); ++i) {
-          if (!IsWindowVisible(g_buttons[i])) continue;
+          if (!(GetWindowLongW(g_buttons[i], GWL_STYLE) & WS_VISIBLE)) continue;
           wchar_t a[128]{}, b[128]{}; GetWindowTextW(g_buttons[i], a, 128); GetWindowTextW(g_updates[i], b, 128);
           fprintf(out, "%s | %ls (%s) | %ls (%s)\n", g_rows[i].catalog.id.c_str(), a, IsWindowEnabled(g_buttons[i]) ? "on" : "off",
                   b, IsWindowEnabled(g_updates[i]) ? "on" : "off");
@@ -1389,6 +1532,27 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && !g_playing) {
           std::string error;
           if (!set_builtin_20xx(!builtin_20xx_on(), &error)) set_status(row.catalog.id, error);
+          PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+        }
+        return 0;
+      }
+      if (is_plugin(row)) {
+        const std::string pid = row.catalog.id;
+        if (base == ID_MOD_BUTTON && is_busy(pid)) { cancel_job(pid); set_status(pid, "Cancelling..."); return 0; }
+        if (g_playing) return 0;
+        std::string error;
+        if ((base == ID_MOD_BUTTON || base == ID_MOD_TOGGLE) && row.found) {
+          if (catalog_core::enable_plugin(fs::u8path(work_dir()), row.catalog.folder, !row.installed.enabled, &error))
+            set_status(pid, row.installed.enabled ? "Off. The game starts without it." : "On. It starts with the game.");
+          else set_status(pid, error);
+          PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+        } else if (base == ID_MOD_REMOVE && row.found) {
+          if (catalog_core::remove_plugin(fs::u8path(work_dir()), row.catalog.folder, &error)) set_status(pid, "Removed.");
+          else set_status(pid, error);
+          PostMessageW(w, WM_MODS_REFRESH, 0, 0);
+        } else if ((base == ID_MOD_BUTTON && !row.found) || (base == ID_MOD_UPDATE && row.found)) {
+          set_status(pid, "Starting...");
+          std::thread(download_and_install, row.catalog, g_iso).detach();
           PostMessageW(w, WM_MODS_REFRESH, 0, 0);
         }
         return 0;
@@ -1491,6 +1655,15 @@ void test_get() {
   CatalogMod mod; bool found = false;
   { std::lock_guard<std::mutex> lock(g_mutex); for (const auto& m : g_catalog) if (m.id == id) { mod = m; found = true; } }
   if (!found) { set_status(id, "test: no such catalog entry"); return; }
+  // MELEE_LAUNCHER_TEST_PLUGIN_DO=off|on|remove: that button of a plugin's card instead of Get.
+  if (const char* act = std::getenv("MELEE_LAUNCHER_TEST_PLUGIN_DO"); act && *act && mod.kind == "plugin") {
+    std::string error; const std::string a = act;
+    const bool ok = a == "remove" ? catalog_core::remove_plugin(fs::u8path(work_dir()), mod.folder, &error)
+                                  : catalog_core::enable_plugin(fs::u8path(work_dir()), mod.folder, a == "on", &error);
+    set_status(mod.id, ok ? (a == "remove" ? "Removed." : a == "on" ? "On. It starts with the game." : "Off. The game starts without it.") : error);
+    post_refresh();
+    return;
+  }
   set_status(mod.id, "Starting...");
   std::thread(download_and_install, mod, g_iso).detach();
 }

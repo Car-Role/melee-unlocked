@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MU_HOST_API_VERSION 35
+#define MU_HOST_API_VERSION 41
 #define MU_GAME_API_VERSION 10
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
@@ -447,12 +447,42 @@ typedef struct MuHostApi {
      * online match are set up) and kept for the whole match; the game applies a slot's bits only to a
      * human slot. 0 keeps every decision the game's own. */
     uint32_t (*control_flags)(void);
-    /* Version 35. Optional Redesigned UI refresh (mu_redesigned_ui.h). Display only: flags() returns
+    /* Version 35. Triples (five- and six-player VS, shim/mu_triples.c). The 5-6 player options,
+     * MU_TRIPLES_OPTION_* (display only, read live), and pads 5 and 6: the controllers assigned past
+     * the console's four ports, read once a frame beside pad_read; err nonzero when none is there. */
+    uint32_t (*triples_flags)(void);
+    void (*pad_read_extra)(MuPadStatus out[2]);
+    /* Version 36. Skins online (shim/mu_skin_visual.c): while online play or its replay runs the disc's
+     * own costume `dat_name` ("PlFxNr.dat"), the selected skin's own file for drawing only. Returns the
+     * game address of a copy in host memory outside every game heap and snapshot (0 when there is no
+     * skin to draw) and its length in *size; the game parses it as an archive in place. The copies
+     * stay until costume_visual_reset, which the game calls when it drops its costume files. */
+    uint32_t (*costume_visual)(const char* dat_name, uint32_t* size);
+    void (*costume_visual_reset)(void);
+    /* Version 37. A badge on a player slot's name tag (display only): 0 none, 1 the developer's account (the
+     * tag reads DEV in cycling rainbow colours in place of P1, shim/mu_pro_tag_robot.c). Asked each drawn frame. */
+    int32_t (*player_badge)(int32_t slot);
+    /* Version 38. Voice chat (display only): nonzero while that player slot's voice is heard now (this player's own
+     * while their microphone goes out). The name-tag pass draws a speaker above the tag (shim/mu_pro_tag_robot.c). */
+    int32_t (*player_voice)(int32_t slot);
+    /* Version 39. Six-port control word for Triples (mu_controls.h). The lower 32 bits retain the
+     * version 34 layout; bytes 4 and 5 carry P5/P6. Older hosts keep using control_flags. */
+    uint64_t (*control_flags64)(void);
+    /* Version 40. A player tag Gecko code's own tag for a slot (display only): 0 none; 1 a name, printable
+     * ASCII in out (at most cap - 1 bytes and a NUL), which the game shows as its own name tag (white letters
+     * on the port's plate, in place of the P-number); 2 a teammate's heart and 3 an arrow, which the host
+     * draws where the tag is while the game hides its P-number marker. Asked each drawn frame. */
+    int32_t (*player_tag)(int32_t slot, char* out, int32_t cap);
+    /* Version 41. Optional Redesigned UI refresh (mu_redesigned_ui.h). Display only: flags() returns
      * MU_RUI_FLAG_* (0 when off or in Clean Replays), and snapshot() receives a read-only snapshot
      * of the live menu/select/HUD/pause state once per drawn frame (never during rollback resim). */
     uint32_t (*redesigned_ui_flags)(void);
     void (*redesigned_ui_snapshot)(const MuRedesignedUiSnapshot* snap);
 } MuHostApi;
+
+#define MU_TRIPLES_OPTION_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */
+#define MU_TRIPLES_OPTION_HUD_FADE    0x2u   /* HUD Transparency in five- and six-player matches */
+#define MU_TRIPLES_OPTION_WIDE_CAMERA 0x4u   /* the camera may pull further out (offline) */
 
 /* Start each new sound in the sound frame being mixed now instead of the next one (5 ms sooner):
  * the game's sound callback owed at the end of a frame runs at the top of the next one, before

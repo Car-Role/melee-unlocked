@@ -12,6 +12,8 @@
 #include "launcher_replay_data.h"
 #include "launcher_crash_text.h"
 #include "launcher_lobby_p2p.h"
+#include "launcher_room_directory.h"
+#include "launcher_room_snapshot.h"
 #include "slippi_account.h"
 #include "updater.h"
 #include "launcher_yougame.h"
@@ -29,6 +31,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -64,6 +67,7 @@ std::string g_dir;                 // the folder the launcher and the game are i
 std::string g_iso;
 bool g_save_replays = true;
 bool g_compress_replays = false;  // launcher.ini compressreplays=1: the game keeps earlier replays as .slpz
+bool g_yg_extension = true;       // launcher.ini ygextension=0: start the game without the YouGame extension (TheeOP 11-30)
 std::string g_replay_folder;      // launcher.ini replaydir=: where replays are saved; empty = <g_dir>/Replays
 bool g_replay_as_played = false;
 int g_replay_sort = 0;
@@ -95,6 +99,7 @@ void load_ini() {
     if (launcher::yougame::load_line(line)) continue;
     if (line.rfind("iso=", 0) == 0) g_iso = line.substr(4);
     else if (line == "savereplays=0") g_save_replays = false;
+    else if (line == "ygextension=0") g_yg_extension = false;
     else if (line == "compressreplays=1") g_compress_replays = true;
     else if (line.rfind("replaydir=", 0) == 0) g_replay_folder = line.substr(10);
     else if (line == "replayasplayed=1") g_replay_as_played = true;
@@ -108,6 +113,7 @@ void save_ini() {
   std::ofstream f(ini_path(), std::ios::trunc);
   f << "iso=" << g_iso << "\n";
   if (!g_save_replays) f << "savereplays=0\n";
+  if (!g_yg_extension) f << "ygextension=0\n";
   if (g_compress_replays) f << "compressreplays=1\n";
   if (!g_replay_folder.empty()) f << "replaydir=" << g_replay_folder << "\n";
   if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -249,7 +255,10 @@ bool start_process(const std::vector<std::string>& argv) {
   // launcher's own, when there is one.
   const launcher::yougame::Account yg_account = launcher::yougame::account();
   const bool own_sign_in = yg_account.signed_in && !yg_account.app;
-  if (!own_sign_in) {
+  if (!own_sign_in && !g_yg_extension) {
+    // The switch below the YouGame line is off: the game starts without YouGame (Slippi and the by-code lobby only).
+    std::fprintf(stderr, "yougame: extension off: the game starts without YouGame\n");
+  } else if (!own_sign_in) {
     env_store.push_back("MELEE_YOUGAME_EXTENSION=1");
     std::fprintf(stderr, "yougame: the game uses the YouGame app's channel (%s)\n",
                  yg_account.app ? "connected through the app" : "not connected yet");
@@ -653,6 +662,195 @@ std::atomic<bool> g_yg_save{false};
 std::atomic<bool> g_yg_busy{false};
 std::mutex g_yg_mutex;
 std::string g_yg_status;
+launcher::room_snapshot::Lobby current_game_friends_room() {
+  const fs::path path = fs::path(g_dir) / "User" / "lobby-now.json";
+  std::error_code ec;
+  const auto age = fs::file_time_type::clock::now() - fs::last_write_time(path, ec);
+  if (ec || age >= std::chrono::seconds(10)) return {};
+  std::ifstream input(path);
+  return input ? launcher::room_snapshot::parse(nlohmann::json::parse(input, nullptr, false))
+               : launcher::room_snapshot::Lobby{};
+}
+void game_friends_room_line() {
+  const auto room = current_game_friends_room();
+  if (!room.active) return;
+  ImGui::Separator();
+  ImGui::TextColored(ImVec4(0.5f, 0.9f, 0.6f, 1), "%s", (room.name.empty() ? "Friends room" : room.name).c_str());
+  ImGui::SameLine(); ImGui::TextDisabled("%s", room.code.c_str());
+  std::string summary = room.host.empty() ? "Host unknown" : "Host " + room.host;
+  if (room.capacity > 0) summary += "  ·  " + std::to_string(room.members.size()) + "/" + std::to_string(room.capacity) + " players";
+  summary += "  ·  " + (room.mode == "teams" ? std::string("Teams") : room.mode == "squad" ? std::string("Squad Strike") : std::string("Singles"));
+  const nlohmann::json rules = nlohmann::json::parse(room.rules, nullptr, false);
+  if (rules.is_object()) {
+    summary += rules.value("mode", std::string()) == "time"
+        ? "  ·  " + std::to_string(rules.value("minutes", 0)) + " min"
+        : rules.count("stocks") ? "  ·  " + std::to_string(rules.value("stocks", 0)) + " stocks" : std::string();
+    summary += std::string("  ·  Friendly fire ") + (rules.value("friendlyFire", false) ? "on" : "off");
+  }
+  ImGui::TextWrapped("%s", summary.c_str());
+  std::string members;
+  for (const auto& m : room.members) {
+    if (!members.empty()) members += ", ";
+    members += m.name;
+    if (m.kind == "cpu") members += " (CPU)";
+    else if (m.kind == "local") members += " (Local " + std::to_string(m.local_index + 1) + ")";
+    if (room.mode == "teams") members += " (Team " + std::to_string(m.team + 1) + ")";
+  }
+  if (!members.empty()) ImGui::TextWrapped("Players: %s", members.c_str());
+  if (!room.status.empty()) ImGui::TextDisabled("%s", room.status.c_str());
+}
+
+std::mutex g_friends_rooms_mutex;
+std::vector<launcher::room_directory::Listing> g_friends_rooms;
+std::string g_friends_rooms_status;
+std::atomic<bool> g_friends_rooms_loading{false};
+std::chrono::steady_clock::time_point g_friends_rooms_last_refresh{};
+void refresh_friends_rooms() {
+  if (g_friends_rooms_loading.exchange(true)) return;
+  g_friends_rooms_last_refresh = std::chrono::steady_clock::now();
+  std::thread([] {
+    std::string body;
+    const int status = launcher::yougame::site_public_get(
+        "/api/games/melee-unlocked/social?part=rooms", &body);
+    const nlohmann::json answer = status == 200 ? nlohmann::json::parse(body, nullptr, false) : nlohmann::json();
+    std::vector<launcher::room_directory::Listing> rooms;
+    std::string message;
+    if (answer.is_object() && answer.count("rooms") && answer["rooms"].is_array()) {
+      rooms = launcher::room_directory::parse(answer["rooms"]);
+      message = rooms.empty() ? "No public Friends rooms are open." : std::to_string(rooms.size()) + " public Friends rooms.";
+    } else {
+      message = status == 0 ? "YouGame did not answer. Check your connection and refresh." : status == 200 ?
+                "YouGame returned an invalid public room list." :
+                "YouGame could not load the public rooms (HTTP " + std::to_string(status) + ").";
+    }
+    {
+      std::lock_guard<std::mutex> lock(g_friends_rooms_mutex);
+      if (status == 200) g_friends_rooms = std::move(rooms);
+      g_friends_rooms_status = std::move(message);
+    }
+    g_friends_rooms_loading.store(false);
+  }).detach();
+}
+
+bool hand_friends_room_to_game(bool join, const std::string& code, int seats, bool public_room) {
+  if (join && !::yougame::friends_room_contract::valid_join(code, seats)) return false;
+  const fs::path user_dir = fs::path(g_dir) / "User";
+  std::error_code ec;
+  fs::create_directories(user_dir, ec);
+  if (ec) return false;
+  const fs::path pending = user_dir / "open-request.json";
+  const fs::path temporary = user_dir / "open-request.json.tmp";
+  nlohmann::json request{{"action", join ? "friends-join" : "friends-create"},
+                         {"at", (long long)std::time(nullptr)}};
+  if (join) { request["room"] = code; request["seats"] = seats; }
+  else request["public"] = public_room;
+  {
+    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
+    if (!output) return false;
+    output << request.dump() << '\n';
+    output.close();
+    if (!output) { fs::remove(temporary, ec); return false; }
+  }
+  fs::permissions(temporary, fs::perms::owner_read | fs::perms::owner_write,
+                  fs::perm_options::replace, ec);
+  if (ec) { fs::remove(temporary, ec); return false; }
+  fs::rename(temporary, pending, ec);
+  if (ec) { fs::remove(temporary, ec); return false; }
+  return true;
+}
+
+void start_friends_room(bool join, const std::string& code = {}, int seats = 4, bool public_room = false) {
+  if (!launcher::yougame::account().signed_in) {
+    status("Connect YouGame on the Play page before opening or joining a Friends room.");
+    return;
+  }
+  if (playing()) {
+    if (!hand_friends_room_to_game(join, code, seats, public_room)) {
+      status("The room request could not be sent to the running game.");
+      return;
+    }
+    status("Room request sent to the running game.");
+    return;
+  }
+  if (join) play({"--join-friends-room", code, std::to_string(seats)});
+  else play({"--create-friends-room", public_room ? "public" : "private"});
+}
+
+void page_friends() {
+  using launcher::room_directory::Listing;
+  if (g_friends_rooms_last_refresh.time_since_epoch().count() == 0 ||
+      std::chrono::steady_clock::now() - g_friends_rooms_last_refresh >= std::chrono::seconds(30))
+    refresh_friends_rooms();
+  const auto account = launcher::yougame::account();
+  ImGui::TextWrapped("Open or join a YouGame Friends room. The game handles room setup, character select, and match rules.");
+  ImGui::TextDisabled("Signed in as %s", account.signed_in ? account.name.c_str() : "not connected");
+  ImGui::BeginDisabled(!account.signed_in);
+  if (ImGui::Button("Create private room")) start_friends_room(false, {}, 4, false);
+  ImGui::SameLine();
+  if (ImGui::Button("Create public room")) start_friends_room(false, {}, 4, true);
+  ImGui::EndDisabled();
+
+  static char code[32] = {};
+  static int seats = 4;
+  const char* seat_options[] = {"2 seats", "4 seats", "6 seats"};
+  int seat_option = seats == 2 ? 0 : seats == 6 ? 2 : 1;
+  ImGui::SetNextItemWidth(240);
+  ImGui::InputTextWithHint("##friends-code", "Room code", code, sizeof code);
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(130);
+  if (ImGui::Combo("##friends-seats", &seat_option, seat_options, 3)) seats = seat_option == 0 ? 2 : seat_option == 2 ? 6 : 4;
+  ImGui::SameLine();
+  ImGui::BeginDisabled(!account.signed_in);
+  if (ImGui::Button("Join code")) {
+    std::string normalized(code);
+    for (char& c : normalized) c = (char)std::tolower((unsigned char)c);
+    if (!launcher::room_directory::valid_code(normalized)) status("Enter a Friends room code with 6 to 12 letters or numbers.");
+    else {
+      std::vector<Listing> rooms;
+      { std::lock_guard<std::mutex> lock(g_friends_rooms_mutex); rooms = g_friends_rooms; }
+      for (const Listing& room : rooms) if (room.code == normalized && room.supported) {
+        seats = ::yougame::friends_room_contract::launcher_join_seats(room.mode, room.size);
+        break;
+      }
+      start_friends_room(true, normalized, seats);
+    }
+  }
+  ImGui::EndDisabled();
+
+  ImGui::Separator();
+  ImGui::Text("Public rooms");
+  ImGui::SameLine();
+  ImGui::BeginDisabled(g_friends_rooms_loading.load());
+  if (ImGui::SmallButton(g_friends_rooms_loading.load() ? "Refreshing..." : "Refresh")) refresh_friends_rooms();
+  ImGui::EndDisabled();
+  ImGui::BeginChild("friends-rooms", ImVec2(0, 0), true);
+  std::vector<Listing> rooms;
+  std::string message;
+  { std::lock_guard<std::mutex> lock(g_friends_rooms_mutex); rooms = g_friends_rooms; message = g_friends_rooms_status; }
+  if (!message.empty()) ImGui::TextDisabled("%s", message.c_str());
+  for (const Listing& room : rooms) {
+    ImGui::PushID(room.code.c_str());
+    const char* mode = room.mode == "squad" ? "Squad Strike" :
+                       room.kind == launcher::room_directory::Kind::Teams ? "Teams" :
+                       room.kind == launcher::room_directory::Kind::FreeForAll ? "Free for all" :
+                       room.kind == launcher::room_directory::Kind::Singles ? "Singles" : room.mode.c_str();
+    ImGui::Text("%s  %s  %d/%d", room.name.empty() ? "Friends room" : room.name.c_str(), mode, room.players, room.size);
+    if (!room.host.empty()) ImGui::TextDisabled("Host: %s", room.host.c_str());
+    if (!room.rules.empty()) ImGui::TextDisabled("Rules: %s", room.rules.c_str());
+    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 90);
+    ImGui::BeginDisabled(!account.signed_in || !room.joinable());
+    if (ImGui::SmallButton(room.joinable() ? "Join" : room.players >= room.size ? "Full" : "Unavailable")) {
+      std::snprintf(code, sizeof code, "%s", room.code.c_str());
+      seats = ::yougame::friends_room_contract::launcher_join_seats(room.mode, room.size);
+      start_friends_room(true, room.code, seats);
+    }
+    ImGui::EndDisabled();
+    ImGui::Separator();
+    ImGui::PopID();
+  }
+  ImGui::EndChild();
+}
+
 void yougame_line() {
 #ifdef MELEE_YOUGAME_COMING_SOON
   ImGui::TextDisabled("YouGame online: coming soon");   // not open yet: nothing to connect
@@ -663,8 +861,31 @@ void yougame_line() {
   ImGui::TextColored(a.signed_in ? ImVec4(0.75f, 0.8f, 1, 1) : ImVec4(0.6f, 0.62f, 0.7f, 1), "%s", text.c_str());
   ImGui::SameLine();
   if (a.signed_in) {
-    if (ImGui::SmallButton("Disconnect##yg")) launcher::yougame::sign_out();
+    if (ImGui::SmallButton("Disconnect##yg")) { launcher::yougame::code_forget(); launcher::yougame::sign_out(); }
   } else if (ImGui::SmallButton("Connect##yg") && !g_yg_busy.exchange(true)) {
+    // Sign-in by code (owner 11-30): the launcher's own YouGame sign-in, the route Windows launchers use, so Linux
+    // players find everyone (YouGame keeps the YouGame app's players apart from launchers'). The code shows here and
+    // yougame.co/link opens with it filled in; approve there and this launcher is signed in for good.
+    { std::lock_guard<std::mutex> lock(g_yg_mutex); g_yg_status = "Asking YouGame for a code..."; }
+    std::thread([] {
+      const launcher::yougame::CodePrompt c = launcher::yougame::code_start();
+      if (!c.ok) {
+        { std::lock_guard<std::mutex> lock(g_yg_mutex); g_yg_status = "YouGame did not give a code (" + c.error + "). Try again."; }
+        g_yg_busy.store(false);
+        return;
+      }
+      { std::lock_guard<std::mutex> lock(g_yg_mutex);
+        g_yg_status = "Your code: " + c.user_code + "  Approve it at " + c.link + " (opened in your browser)."; }
+      if (!c.link.empty()) open_path(c.link);
+      std::string why;
+      const bool ok = launcher::yougame::code_wait(&why);
+      std::fprintf(stderr, "yougame: sign-in by code: %s\n", ok ? "signed in" : why.c_str());
+      { std::lock_guard<std::mutex> lock(g_yg_mutex); g_yg_status = ok ? "Connected." : "Not connected: " + why; }
+      g_yg_busy.store(false);
+    }).detach();
+  }
+  ImGui::SameLine();
+  if (!a.signed_in && ImGui::SmallButton("Use YouGame app##yg") && !g_yg_busy.exchange(true)) {
     // Linux signs in through the YouGame app (its channel in the session's runtime folder): the launcher
     // takes the account the app is signed in with, starting the app in its tray when it is installed.
     // Seimy's report 11-22: Connect did nothing on Linux.
@@ -686,11 +907,82 @@ void yougame_line() {
   }
   ImGui::SameLine();
   if (ImGui::SmallButton("Open YouGame")) open_path(launcher::yougame::game_page());
+  // As the Windows launcher's box (TheeOP 11-30: "please allow linux players to turn it off").
+  if (ImGui::Checkbox("Launch with YouGame extension", &g_yg_extension)) g_yg_save.store(true);
   {
     std::lock_guard<std::mutex> lock(g_yg_mutex);
     if (!g_yg_status.empty() && !a.signed_in) ImGui::TextWrapped("%s", g_yg_status.c_str());
   }
+  game_friends_room_line();
   if (g_yg_save.exchange(false)) save_ini();
+}
+
+// ---------------------------------------------------------------------------- updates
+bool g_update_prompted = false;   // the one yes/no per launch, as on Windows (refresh_updater)
+void update_row() {
+  using host::updater::State;
+  const State st = host::updater::state();
+  const bool choosing = host::updater::rollback_state() == host::updater::RollbackState::Downloading;
+  const std::string line = st == State::Checking ? std::string("Checking for updates...") : host::updater::message();
+  const ImVec4 colour = st == State::UpdateAvailable ? ImVec4(1, 0.8f, 0.4f, 1)
+                      : st == State::Failed && !host::updater::check_failed() ? ImVec4(1, 0.55f, 0.5f, 1)
+                      : st == State::Checking || st == State::Failed ? ImVec4(0.6f, 0.6f, 0.7f, 1) : ImVec4(0.5f, 0.9f, 0.6f, 1);
+  ImGui::TextColored(colour, "Version %s. %s", MELEE_PORT_VERSION, line.c_str());
+  const char* label = st == State::Failed ? "Retry" : st == State::UpdateAvailable ? "Update and restart"
+                    : st == State::Checking ? "Checking..." : st == State::Downloading || st == State::ReadyToInstall ? "Updating..."
+                    : "Check for updates";
+  ImGui::BeginDisabled(choosing || st == State::Checking || st == State::Downloading || st == State::ReadyToInstall);
+  if (ImGui::Button(label)) {
+    if (st == State::UpdateAvailable) host::updater::download_and_install();
+    else { g_update_prompted = false; host::updater::check(MELEE_PORT_VERSION); }   // a release found now asks again
+  }
+  ImGui::EndDisabled();
+}
+// One yes/no per launch when a newer release exists (the Windows launcher's words). Nothing installs without a Yes.
+void update_prompt() {
+  if (!g_update_prompted && host::updater::state() == host::updater::State::UpdateAvailable) {
+    g_update_prompted = true;
+    ImGui::OpenPopup("Update available");
+  }
+  if (!ImGui::BeginPopupModal("Update available", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+  ImGui::Text("Melee Unlocked %s is available (you have %s).", host::updater::latest_version().c_str(), MELEE_PORT_VERSION);
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Update now? The game folder is updated in place; settings, saves and replays are kept.");
+  ImGui::Spacing();
+  ImGui::TextUnformatted("No keeps this version; the Update button stays on the Play page.");
+  ImGui::Spacing();
+  if (ImGui::Button("Yes", ImVec2(90, 0))) { host::updater::download_and_install(); ImGui::CloseCurrentPopup(); }
+  ImGui::SameLine();
+  if (ImGui::Button("No", ImVec2(90, 0))) ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+}
+// --update: the same update without a window (a terminal, Steam Game Mode, a machine over SSH). Asks GitHub; with
+// a newer release, installs it the way the button does and restarts what was started (this command again, which
+// then finds itself up to date). Exit 0 when up to date or handing over to update.sh, 1 when it could not.
+int update_from_command_line() {
+  using host::updater::State;
+  std::string shown;
+  const auto say = [&] {
+    const std::string m = host::updater::message();
+    if (!m.empty() && m != shown) { std::printf("%s\n", m.c_str()); std::fflush(stdout); shown = m; }
+  };
+  host::updater::check(MELEE_PORT_VERSION);
+  while (host::updater::state() == State::Checking) { say(); std::this_thread::sleep_for(std::chrono::milliseconds(100)); }
+  say();
+  if (host::updater::state() != State::UpdateAvailable) {
+    const bool current = host::updater::state() == State::UpToDate;
+    host::updater::shutdown();
+    return current ? 0 : 1;
+  }
+  host::updater::download_and_install();
+  while (host::updater::state() == State::Downloading && !host::g_exit_requested.load()) {
+    say(); std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  host::updater::shutdown();
+  say();
+  if (!host::g_exit_requested.load()) return 1;
+  std::printf("Installing Melee Unlocked %s: it starts again when the files are in place.\n", host::updater::latest_version().c_str());
+  return 0;
 }
 
 void page_play() {
@@ -752,14 +1044,9 @@ void page_play() {
     if (ImGui::Button("Default##replaydir")) { g_replay_folder.clear(); std::snprintf(folder, sizeof folder, "%s", replay_dir().c_str()); save_ini(); }
   }
   ImGui::Separator();
-  // Updates: the same release check the game's settings panel makes.
-  const auto state = host::updater::state();
-  ImGui::Text("Updates: %s", host::updater::message().c_str());
-  if (state == host::updater::State::UpdateAvailable) {
-    if (ImGui::Button(("Update to " + host::updater::latest_version()).c_str())) { host::updater::download_and_install(); }
-  } else if (state != host::updater::State::Checking && state != host::updater::State::Downloading) {
-    if (ImGui::Button("Check for updates")) host::updater::check(MELEE_PORT_VERSION);
-  }
+  // Updates, as on the Windows launcher's Play page: the version line and one button. Check for updates asks
+  // GitHub again; with a newer release found it is Update and restart (download, SHA-256 check, unpack, update.sh).
+  update_row();
   // What's new: each release's notes from GitHub (the same text as the release pages), newest first.
   const auto releases = host::updater::releases();
   if (!releases.empty() && ImGui::CollapsingHeader("What's new")) {
@@ -941,6 +1228,7 @@ int main(int argc, char** argv) {
   g_dir = exe_dir();
   host::g_log = std::fopen((g_dir + "/launcher.log").c_str(), "w");
   load_ini();
+  if (argc > 1 && std::strcmp(argv[1], "--update") == 0) return update_from_command_line();
   // Steam Game Mode: open the game directly with the saved ISO, CPU compatibility choice,
   // controller/card paths and replay preference, without creating a launcher window.
   if (argc > 1 && std::strcmp(argv[1], "--play") == 0) {
@@ -993,6 +1281,20 @@ int main(int argc, char** argv) {
 #ifndef MELEE_YOUGAME_COMING_SOON
   if (std::string why; !launcher::yougame::start_bridge(&why)) std::fprintf(stderr, "yougame: bridge did not start (%s)\n", why.c_str());
   launcher::yougame::set_restart_older(yougame_restart_older);
+  // Restore the Linux launcher’s saved device-code sign-in on every start. Keep the refresh and
+  // account lookup off the UI thread; the saved refresh token remains in the owner-only file.
+  std::thread([] {
+    launcher::yougame::use_codeflow_source();
+    std::string why;
+    if (launcher::yougame::resume_token(&why)) {
+      g_yg_save.store(true);
+      std::lock_guard<std::mutex> lock(g_yg_mutex);
+      g_yg_status = "Connected.";
+    } else if (why != "no saved sign-in by code" && why != "already connected") {
+      std::lock_guard<std::mutex> lock(g_yg_mutex);
+      g_yg_status = "YouGame sign-in could not be restored: " + why;
+    }
+  }).detach();
   // Which builds YouGame allows: when it is on an older release, get that one beside this version
   // now, so the game's offer to restart in it is ready when a player takes it.
   std::thread([exe = game_exe(), lib = g_dir + "/melee_game.so"] {
@@ -1061,7 +1363,7 @@ int main(int argc, char** argv) {
     }
   }
   int page = 0;
-  const char* pages[] = {"Play", "Replays", "Mods", "Online", "Help"};
+  const char* pages[] = {"Play", "Replays", "Mods", "Friends", "Online", "Help"};
   bool running = true;
   while (running && !host::g_exit_requested.load()) {
     SDL_Event e;
@@ -1125,11 +1427,13 @@ int main(int argc, char** argv) {
       case 0: page_play(); break;
       case 1: page_replays(); break;
       case 2: page_mods(); break;
-      case 3: page_online(); break;
+      case 3: page_friends(); break;
+      case 4: page_online(); break;
       default: page_help(); break;
     }
     ImGui::EndChild();
     ImGui::TextDisabled("%s", status_text().c_str());
+    update_prompt();
     if (!g_crash_offer.empty()) ImGui::OpenPopup("Crash report");
     if (ImGui::BeginPopupModal("Crash report", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
       ImGui::TextUnformatted(g_crash_offer.c_str());

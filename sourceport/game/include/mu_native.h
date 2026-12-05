@@ -111,6 +111,29 @@ int mu_low_poly_fighters(void);
 /* "Always show player tags": the P1 / P2 markers stay up all match (if/ifnametag.c). */
 #define MU_DISPLAY_PLAYER_TAGS 0x2u
 int mu_player_tags_always(void);
+/* Triples: VS matches of five or six players (shim/mu_triples.c). MU_TRIPLES_* are the 5-6 player
+ * options (MuHostApi.triples_flags, values as MU_TRIPLES_OPTION_* in mu_host.h). */
+#define MU_TRIPLES_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */
+#define MU_TRIPLES_HUD_FADE    0x2u   /* HUD Transparency in five- and six-player matches */
+#define MU_TRIPLES_WIDE_CAMERA 0x4u   /* the camera may pull further out (offline) */
+struct StartMeleeData;
+struct MatchEnd;
+unsigned int mu_triples_flags(void);
+int mu_triples_players(void);
+int mu_triples_active(void);
+void mu_triples_match_enter(const struct StartMeleeData* start);
+void mu_triples_match_exit(struct MatchEnd* end);
+int mu_triples_hud_layout(int kind);
+void mu_triples_indicators(unsigned int frame);
+int mu_triples_no_quake(void);
+int mu_triples_hud_fade(void);
+int mu_triples_spawn(int slot, int is_teams);
+void mu_triples_art_reset(void);
+void mu_triples_marker(int slot, void* marker_jobj);   /* if/ifnametag.c */
+void* mu_triples_digit(const void* image_desc, int digit);   /* "P5"/"P6" from a "P3" image (HSD_ImageDesc) */
+void mu_triples_tex_dump(void* root_jobj, const char* tag);   /* tests: MELEE_TEST_CSS_TEXDUMP */
+struct PADStatus;
+void mu_triples_pads(struct PADStatus* out);       /* pads 5 and 6, offline; unplugged otherwise */
 /* "Fountain of Dreams reflections": offline only; Lagless FoD stays on online (shim/mu_gecko.c). */
 #define MU_DISPLAY_FOD_REFLECTIONS 0x4u
 /* "Character select background plays through": the background is not sent back to its first frame. */
@@ -152,7 +175,7 @@ int mu_ko_explosions_hidden(void);
 int mu_hud_emblems_hidden(void);
 /* "Damage percents: Hidden" (hud_scales bit 16): no percents or emblems drawn (shim/mu_hud_scale.c). */
 int mu_hud_percents_hidden(void);
-/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 35). Display only. */
+/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 41). Display only. */
 typedef struct MuRuiOnlineMenuInfo {
     int row_count;
     int connected;
@@ -395,6 +418,7 @@ void mu_controls_match_start(void);
 int mu_control(const struct Fighter* fp, unsigned int bit);
 /* 20XX Melee 1.03 by Hax$ and Altimor, its netplay ruleset (shim/mu_20xx103.c); on per match (mu_controls.c). */
 int mu_20xx103_on(void);
+int mu_20xx103_selected(void);   /* Current CSS choice, before the next match freezes its controls. */
 void mu_20xx_input(struct Fighter* fp);
 void mu_20xx_record_pad(struct Fighter* fp);
 void mu_20xx_proc_update(struct Fighter* fp);
@@ -431,6 +455,10 @@ int mu_content_mode(int online_mode);   /* 0-4 = the Slippi mode picked, -1 = of
 int mu_content_vanilla(void);
 /* After the previous major unloads, before the next major loads any files. */
 void mu_content_begin_major(int mode);
+/* Before each state of a major preloads: a view the host changed inside an online major. */
+void mu_content_begin_state(int mode);
+/* The sound scripts and banks in audio memory follow the view served now (lb/lbaudio_ax.c). */
+void mu_audio_follow_view(void);
 
 /* m-ex content (shim/mu_mex.c): MxDt.dat read natively when the disc has it, active in the mod view. */
 void mu_mex_boot(void);
@@ -821,6 +849,8 @@ enum { MU_SLP_OPT_LOGIN = 5, MU_SLP_OPT_LOGOUT = 6, MU_SLP_OPT_UPDATE = 7, MU_SL
 #define MU_SLP_OPT_SQUAD 11
 #endif
 #endif
+/* The Lobbies page's rows (shim/mu_lobby_page.inc): display options only, past every mode and option above. */
+#define MU_SLP_OPT_LOBBY0 20
 enum { MU_SLP_APP_LOGGED_OUT, MU_SLP_APP_LOGGED_IN, MU_SLP_APP_UPDATE };
 enum { MU_SLP_MM_IDLE, MU_SLP_MM_INITIALIZING, MU_SLP_MM_MATCHMAKING, MU_SLP_MM_OPPONENT_CONNECTING,
        MU_SLP_MM_CONNECTION_SUCCESS, MU_SLP_MM_ERROR };
@@ -936,7 +966,9 @@ const char* mu_slippi_user_name(void);
 const char* mu_slippi_user_code(void);
 int mu_slippi_load_match_state(MuMatchState* out);        /* B3; 0 on success */
 const MuMatchState* mu_slippi_match_state(void);
-void mu_slippi_find_opponent(int mode, const unsigned char* code_sjis18);   /* B4 */
+void mu_slippi_find_opponent(int mode, const unsigned char* code_sjis18);
+int mu_slippi_code_capacity(void);
+void mu_slippi_find_opponent_text(int mode, const unsigned char* code, unsigned int bytes);   /* B4 */
 void mu_slippi_set_selections(const MuSlippiSelections* s);                /* B5 */
 /* ED send: the local live pick, every online character-screen frame (the host sends on change). */
 void mu_pick_preview_send(unsigned char char_id, unsigned char color, unsigned char team_id,
@@ -1048,6 +1080,7 @@ int mu_slippi_css_teams(void);               /* ... and the Teams mode */
 struct MuLobbyView;
 enum { MU_LOBBY_EXIT_NONE = 0, MU_LOBBY_EXIT_SSS = 1, MU_LOBBY_EXIT_SPLASH = 2 };
 int mu_lobby_css(void);                      /* the online major's select is the lobby's 4-door one */
+int mu_lobby_six(void);                      /* ...in a six-seat room (Triples): the six-door one */
 const struct MuLobbyView* mu_lobby_read(void);   /* this frame's view (READ), NULL when there is none */
 int mu_lobby_send(const unsigned char* request, unsigned int size);   /* 1 queued */
 void mu_lobby_css_exit(int where);           /* MU_LOBBY_EXIT_*: why the select is about to leave */

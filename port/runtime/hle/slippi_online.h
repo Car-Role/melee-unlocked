@@ -34,9 +34,10 @@ struct Config {
   // and the other gets their second choice. Only between players who both have it (MU_BUILD port colours).
   int port_colour[2] = {-1, -1};
   std::string ranked_rules_path; // optional package rules; parsed once after the startup build is set
-  // Up to three connect codes never to play in Unranked: a match with one is turned down and the
-  // search goes on. Not in Ranked, Direct, Teams or Party.
-  std::string blocked_codes[3];
+  // The Blocklist: connect codes (Slippi or YouGame) never to play in Unranked, on Slippi and on YouGame: a match with
+  // one is turned down and the search goes on. Not in Ranked, Direct, Teams or Party. No limit (owner and players
+  // 11-28: "a limit by design ruins the feature"; 3 slots before 1.0.44). Empty entries are allowed (a cleared box).
+  std::vector<std::string> blocked_codes;
 };
 Config& config();
 // This online 1v1's port colours as bits 28-31 of the display options (MU_DISPLAY_OPTION_PORT_COLOURS), 0 none.
@@ -112,12 +113,15 @@ void squad_console_reset();
 #endif
 // Gecko codes agreed for the match (gecko_session.h): call every character select frame.
 void gecko_pump();
+// Chat (chat.h): the match connection's session and lines, once a frame in any scene (game thread).
+void chat_pump();
 // The in-game slot the local player occupies in the running online match (0-3).
 int local_player_slot();
 // The shield colour the opponent on in-game `slot` sent after connecting (0x1000000 | RGB), 0 none.
 uint32_t remote_shield_color(int slot);
 // Simulation-thread snapshot for local display; names never enter the synchronized game state.
 std::array<std::string, 4> player_names_for_overlay();
+std::array<std::string, 4> player_codes_from_server();   // per port, from the server's ticket only
 // Most recent measured round trip to the opponent, in milliseconds; 0 when not connected.
 int ping_ms();
 // Every other player's ping in a Slippi match (Teams: up to three), empty when there is none.
@@ -157,7 +161,7 @@ struct WarmupLink {
   bool link_up = false;    // connected, with every opponent still there
   int mode = -1;           // Matchmaking::OnlinePlayMode
   int peers = 0;
-  WarmupPeer peer[3];
+  WarmupPeer peer[5];   // every other player of a Triples match (slippi_net.h REMOTE_PLAYER_MAX); the warm-up strip shows 3
 };
 // Whether the player can warm up now; `why` says why not (shown under the button).
 bool warmup_possible(std::string* why = nullptr);
@@ -207,6 +211,7 @@ void native_cleanup_match();
 // and starts its search. room empty: the Friends row, which holds a new room (this player hosts); else an
 // accepted invite's room (a guest). The select then drives it through MU_LOBBY_COMMAND until B leaves it.
 void arm_friends_lobby(const std::string& room);
+void set_doubles_lobby_ranked(bool ranked);   // --open-mode ranked-doubles: the Doubles home searches Ranked
 // The same lobby on a profile: Doubles (G2) is the 2-seat home (me and a partner); its Start searches for
 // opponents through Rooms, and the 4-player match runs in its own room while the home stays parked.
 void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked = false);
@@ -215,6 +220,24 @@ bool doubles_lobby_ranked();
 // The Doubles row asked for a new Doubles home (CMD_YOUGAME_FRIENDS_MENU 16): true once per press.
 bool take_doubles_lobby_request();
 bool friends_lobby_armed();
+// Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
+// room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
+bool join_friends_typed(const std::string& typed);
+void typed_join_tick();
+bool friends_lobby_between_matches();   // armed, on its select: no match running or being set up   // native_practice, every tick: two friends who typed each other's code meet
+struct FriendsRoomView {
+  bool active = false, hosting = false, in_match = false, stage_select = false, public_room = false;
+  int capacity = 0;
+  std::string code, host_name, mode, native_mode, rules, status;
+  struct Member {
+    int seat = -1, local_index = 0, team = 0;
+    std::string kind, name;
+    bool ready = false, picked = false;
+  };
+  std::vector<Member> members;
+};
+// A sanitized snapshot of the authoritative native Friends lobby for launcher presence.
+FriendsRoomView friends_room_view();
 // Another match takes over (a 1v1 friend invite accepted on the lobby's select): the lobby is let go
 // without its LEAVE, so the select's unload can't close the new connection (view.arm changed).
 void disarm_friends_lobby();
@@ -238,6 +261,8 @@ struct GameFacts {
   int64_t rng = -1;   // the match's rng offset: the same on both players' games
 };
 GameFacts last_game_facts();
+// A code match's team by port as played (an Arena room's Teams colours too); false outside a team game.
+bool match_port_teams(int out[6]);
 // Ports (bit per 0-based port) the netcode marked disconnected in the current or last match.
 unsigned disconnected_ports();
 // The character (and costume) the local player has picked on the online character select, false
@@ -284,7 +309,8 @@ bool arena_pop_from_match(std::vector<uint8_t>& out);
 // not locked in (the arena test harness only, where nobody presses Start). True if it did.
 // random_stage false: the character only, the stage left to the stage select (a rematch's loser
 // counterpicks there; the warm-up tests play it so).
-bool arena_lock_in(uint8_t character, uint8_t color, bool random_stage = true);
+// team: the team colour to lock in with (0 red, 1 blue, 2 green; tests and an Arena room's Teams), -1 the select's own.
+bool arena_lock_in(uint8_t character, uint8_t color, bool random_stage = true, int team = -1);
 // Counts arena pairings: the room bumps it each time it starts a search for a new opponent, and the
 // online character select gives the first game's stage pick to player 1, as a peer-to-peer session
 // does (a fresh pair has no previous winner). 0 outside a room.

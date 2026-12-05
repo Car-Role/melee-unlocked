@@ -371,7 +371,7 @@ void run_art_fade_tests() {
 void run_abi_and_options_tests() {
   run_clip_tests();
   run_art_fade_tests();
-  expect(MU_HOST_API_VERSION == 35u, "MU_HOST_API_VERSION is 35 (34 control options, 35 Redesigned UI)");
+  expect(MU_HOST_API_VERSION == 41u, "MU_HOST_API_VERSION is 41 (upstream 35-40 Triples to player tags, 41 Redesigned UI)");
   expect(MU_RUI_SNAPSHOT_VERSION == 8u, "MU_RUI_SNAPSHOT_VERSION is 8 (Wave 2C: Rules, Name Entry, results tab input)");
   {
     // Review round 3, H26: the lens keep-out lines (ring outer edge = centre +- (27 x 2.25 + 9)u).
