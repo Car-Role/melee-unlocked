@@ -2634,6 +2634,323 @@ inline ImVec2 css_hand_chip_lb(ImVec2 tip, float u, bool holding) {
   return ImVec2(std::round(c.x + 4.0f * u), std::round(c.y + 14.0f * u));
 }
 
+// ============================================================================
+// Hand options E to H (styles 5 to 8). Each is drawn from smooth paths: a path is a polygon whose corners
+// are rounded by tangent arcs (true curves, convex and concave) and filled with AddConcavePolyFilled. The
+// outline is a strip grown outward from the path, so a hand has one clean silhouette and no box joins.
+// Same local frame as above: the finger points up, the fingertip is the hotspot at (0, 0).
+// ============================================================================
+struct HandPt { float x, y, r; };   // a corner and its radius (local units)
+constexpr int kHandPathCap = 400;
+
+// Rounds every corner of `v` and maps the result to the screen. The result runs clockwise.
+inline int hand_path(const HandXf& xf, const HandPt* v, int nv, ImVec2 off, ImVec2* out) {
+  int n = 0;
+  auto put = [&](float lx, float ly) {
+    const ImVec2 m = xf.map(lx, ly);
+    const ImVec2 q(m.x + off.x, m.y + off.y);
+    if (n > 0 && std::fabs(q.x - out[n - 1].x) + std::fabs(q.y - out[n - 1].y) < 0.02f) return;
+    if (n < kHandPathCap) out[n++] = q;
+  };
+  for (int i = 0; i < nv; ++i) {
+    const HandPt& p = v[(i + nv - 1) % nv];
+    const HandPt& c = v[i];
+    const HandPt& q = v[(i + 1) % nv];
+    float ax = p.x - c.x, ay = p.y - c.y, bx = q.x - c.x, by = q.y - c.y;
+    const float la = std::sqrt(ax * ax + ay * ay), lb = std::sqrt(bx * bx + by * by);
+    if (la < 1e-4f || lb < 1e-4f) { put(c.x, c.y); continue; }
+    ax /= la; ay /= la; bx /= lb; by /= lb;
+    const float th = std::acos(std::clamp(ax * bx + ay * by, -1.0f, 1.0f));   // inner angle of the corner
+    float r = c.r;
+    if (r <= 0.01f || th < 0.02f || th > 3.12f) { put(c.x, c.y); continue; }
+    float t = r / std::tan(th * 0.5f);                                        // corner to tangent point
+    const float tmax = std::min(la, lb) * 0.5f;
+    if (t > tmax) { t = tmax; r = t * std::tan(th * 0.5f); }
+    float mx = ax + bx, my = ay + by;
+    const float ml = std::sqrt(mx * mx + my * my);
+    mx /= ml; my /= ml;
+    const float d = r / std::sin(th * 0.5f);
+    const float ox = c.x + mx * d, oy = c.y + my * d;                         // centre of the arc
+    const float a0 = std::atan2(c.y + ay * t - oy, c.x + ax * t - ox);
+    float da = std::atan2(c.y + by * t - oy, c.x + bx * t - ox) - a0;
+    while (da > kPi) da -= 2.0f * kPi;
+    while (da < -kPi) da += 2.0f * kPi;
+    const int seg = std::clamp((int)(std::fabs(da) * r * xf.s / 1.25f) + 1, 2, 14);
+    for (int j = 0; j <= seg; ++j) {
+      const float a = a0 + da * (float)j / (float)seg;
+      put(ox + std::cos(a) * r, oy + std::sin(a) * r);
+    }
+  }
+  if (n > 1 && std::fabs(out[0].x - out[n - 1].x) + std::fabs(out[0].y - out[n - 1].y) < 0.02f) --n;
+  float area = 0.0f;   // the fill and the outline both want a clockwise path
+  for (int i = 0; i < n; ++i) area += out[i].x * out[(i + 1) % n].y - out[(i + 1) % n].x * out[i].y;
+  if (area < 0.0f) std::reverse(out, out + n);
+  return n;
+}
+
+// Outward unit normal at every point of a clockwise closed path, and the miter length there (capped).
+inline void hand_normals(const ImVec2* p, int n, ImVec2* nrm, float* miter) {
+  for (int i = 0; i < n; ++i) {
+    const ImVec2& a = p[(i + n - 1) % n];
+    const ImVec2& b = p[i];
+    const ImVec2& c = p[(i + 1) % n];
+    float e0x = b.x - a.x, e0y = b.y - a.y, e1x = c.x - b.x, e1y = c.y - b.y;
+    const float l0 = std::sqrt(e0x * e0x + e0y * e0y), l1 = std::sqrt(e1x * e1x + e1y * e1y);
+    if (l0 > 1e-5f) { e0x /= l0; e0y /= l0; }
+    if (l1 > 1e-5f) { e1x /= l1; e1y /= l1; }
+    const float nx = e0y + e1y, ny = -(e0x + e1x);
+    const float d = std::sqrt(nx * nx + ny * ny);
+    if (d < 1e-3f) { nrm[i] = ImVec2(e0y, -e0x); miter[i] = 1.0f; continue; }
+    nrm[i] = ImVec2(nx / d, ny / d);
+    miter[i] = std::min(2.0f / d, 1.5f);
+  }
+}
+
+// The band from a path out to `w` px beyond it, with a 1 px soft edge. `tuck` px of it reach under the fill.
+inline void hand_ring(ImDrawList* dl, const ImVec2* p, int n, float w, ImU32 col, float tuck) {
+  if (n < 3 || (col & IM_COL32_A_MASK) == 0) return;
+  ImVec2 nrm[kHandPathCap];
+  float miter[kHandPathCap];
+  hand_normals(p, n, nrm, miter);
+  const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+  const ImU32 clear = col & ~IM_COL32_A_MASK;
+  dl->PrimReserve(n * 12, n * 3);
+  const unsigned int base = dl->_VtxCurrentIdx;
+  for (int i = 0; i < n; ++i) {
+    const ImVec2 m(nrm[i].x * miter[i], nrm[i].y * miter[i]);
+    dl->PrimWriteVtx(ImVec2(p[i].x - m.x * tuck, p[i].y - m.y * tuck), uv, col);
+    dl->PrimWriteVtx(ImVec2(p[i].x + m.x * (w - 0.5f), p[i].y + m.y * (w - 0.5f)), uv, col);
+    dl->PrimWriteVtx(ImVec2(p[i].x + m.x * (w + 0.5f), p[i].y + m.y * (w + 0.5f)), uv, clear);
+  }
+  for (int i = 0; i < n; ++i) {
+    const unsigned int a = base + 3u * (unsigned int)i, b = base + 3u * (unsigned int)((i + 1) % n);
+    dl->PrimWriteIdx((ImDrawIdx)a);       dl->PrimWriteIdx((ImDrawIdx)(a + 1)); dl->PrimWriteIdx((ImDrawIdx)(b + 1));
+    dl->PrimWriteIdx((ImDrawIdx)a);       dl->PrimWriteIdx((ImDrawIdx)(b + 1)); dl->PrimWriteIdx((ImDrawIdx)b);
+    dl->PrimWriteIdx((ImDrawIdx)(a + 1)); dl->PrimWriteIdx((ImDrawIdx)(a + 2)); dl->PrimWriteIdx((ImDrawIdx)(b + 2));
+    dl->PrimWriteIdx((ImDrawIdx)(a + 1)); dl->PrimWriteIdx((ImDrawIdx)(b + 2)); dl->PrimWriteIdx((ImDrawIdx)(b + 1));
+  }
+}
+
+// A shape grown by `w` px: the outline under a face, or (moved, at part alpha) its hard shadow.
+inline void hand_grown(ImDrawList* dl, const HandXf& xf, const HandPt* v, int nv, ImVec2 off, float w, ImU32 col) {
+  ImVec2 pts[kHandPathCap];
+  const int n = hand_path(xf, v, nv, off, pts);
+  if (n < 3) return;
+  dl->AddConcavePolyFilled(pts, n, col);
+  hand_ring(dl, pts, n, w, col, theme::alpha_of(col) > 0.99f ? 1.0f : 0.0f);
+}
+
+inline void hand_face(ImDrawList* dl, const HandXf& xf, const HandPt* v, int nv, ImU32 col) {
+  ImVec2 pts[kHandPathCap];
+  const int n = hand_path(xf, v, nv, ImVec2(0.0f, 0.0f), pts);
+  if (n >= 3) dl->AddConcavePolyFilled(pts, n, col);
+}
+
+// A face pulled in by up to `px` on the sides that look away from the light (`away`, a screen direction).
+// Drawn over the same shape in a darker tone it leaves a hard-edged shade, never a blur.
+inline void hand_face_lit(ImDrawList* dl, const HandXf& xf, const HandPt* v, int nv, ImVec2 away, float px, ImU32 col) {
+  ImVec2 pts[kHandPathCap], nrm[kHandPathCap];
+  float miter[kHandPathCap];
+  const int n = hand_path(xf, v, nv, ImVec2(0.0f, 0.0f), pts);
+  if (n < 3) return;
+  hand_normals(pts, n, nrm, miter);
+  for (int i = 0; i < n; ++i) {
+    const float k = std::max(0.0f, nrm[i].x * away.x + nrm[i].y * away.y) * px;
+    pts[i] = ImVec2(pts[i].x - nrm[i].x * k, pts[i].y - nrm[i].y * k);
+  }
+  dl->AddConcavePolyFilled(pts, n, col);
+}
+
+// A face with a straight two-colour run between two local points (vertex colours, so the edge stays crisp).
+inline void hand_face_grad(ImDrawList* dl, const HandXf& xf, const HandPt* v, int nv,
+                           float x0, float y0, float x1, float y1, ImU32 c0, ImU32 c1) {
+  ImVec2 pts[kHandPathCap];
+  const int n = hand_path(xf, v, nv, ImVec2(0.0f, 0.0f), pts);
+  if (n < 3) return;
+  const int v0 = dl->VtxBuffer.Size;
+  dl->AddConcavePolyFilled(pts, n, IM_COL32_WHITE);
+  ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, xf.map(x0, y0), xf.map(x1, y1), c0, c1);
+}
+
+// A crease: a round-capped stroke through local points (x0, y0, x1, y1, ...), `w` px wide.
+inline void hand_stroke(ImDrawList* dl, const HandXf& xf, const float* xy, int npts, ImU32 col, float w) {
+  ImVec2 pts[8];
+  npts = std::min(npts, 8);
+  for (int i = 0; i < npts; ++i) pts[i] = xf.map(xy[2 * i], xy[2 * i + 1]);
+  dl->AddPolyline(pts, npts, col, ImDrawFlags_None, w);
+  dl->AddCircleFilled(pts[0], w * 0.5f, col, 12);
+  dl->AddCircleFilled(pts[npts - 1], w * 0.5f, col, 12);
+}
+
+// A finger bone: a capsule from (x0, y0), width w0, to (x1, y1), width w1. Its round ends are centred there.
+inline void hand_capsule(float x0, float y0, float x1, float y1, float w0, float w1, HandPt* out) {
+  float dx = x1 - x0, dy = y1 - y0;
+  const float l = std::max(1e-4f, std::sqrt(dx * dx + dy * dy));
+  dx /= l; dy /= l;
+  const float nx = -dy, ny = dx, h0 = w0 * 0.5f, h1 = w1 * 0.5f;
+  const float ax = x0 - dx * h0, ay = y0 - dy * h0, bx = x1 + dx * h1, by = y1 + dy * h1;
+  out[0] = HandPt{ax + nx * h0, ay + ny * h0, h0 - 0.01f};
+  out[1] = HandPt{ax - nx * h0, ay - ny * h0, h0 - 0.01f};
+  out[2] = HandPt{bx - nx * h1, by - ny * h1, h1 - 0.01f};
+  out[3] = HandPt{bx + nx * h1, by + ny * h1, h1 - 0.01f};
+}
+
+inline HandXf css_hand_r3_xf(int style, ImVec2 tip, float u, bool holding) {
+  float deg = -33.0f, k = 0.84f;
+  switch (style) {
+    case 5: deg = holding ? -38.0f : -33.0f; k = holding ? 0.81f : 0.84f; break;    // E Contour
+    case 6: deg = -30.0f; break;                                                    // F Pinch: the pose is the cue
+    case 7: deg = holding ? -37.0f : -32.0f; k = holding ? 0.81f : 0.84f; break;    // G Polygon
+    default: deg = holding ? -27.0f : -22.0f; k = holding ? 0.81f : 0.84f; break;   // H Band
+  }
+  const float ang = deg * 0.017453293f;
+  return HandXf{tip, k * u, std::cos(ang), std::sin(ang)};
+}
+
+// Styles 5 to 8. Returns where the port chip parks (its left bottom corner): right of the wrist and low,
+// so it stays off the tile name bars.
+//   5 E Contour: the classic glove as one smooth silhouette, hard shade, port-colour cuff.
+//   6 F Pinch:   points when free; closes thumb and finger on the coin while it holds one.
+//   7 G Polygon: a low-polygon glove, straight edges and flat planes in four tones.
+//   8 H Band:    a compact glove, tapered finger, port-colour strap over the back of the hand, soft tone run.
+inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, bool holding, ImU32 pcol, ImU32 pdeep) {
+  const HandXf xf = css_hand_r3_xf(style, tip, u, holding);
+  const ImVec2 none(0.0f, 0.0f), shadow(5.0f * u, 6.0f * u);
+  const float ow = std::max(2.0f, 3.5f * u);   // outline, px
+  const float cw = std::max(1.5f, 2.4f * u);   // creases, px
+  const ImU32 ink = tok::void_(), shade = tok::void_(0.45f);
+  auto chip_at = [&](float lx, float ly) {
+    const ImVec2 c = xf.map(lx, ly);
+    return ImVec2(std::round(c.x + 4.0f * u), std::round(c.y + 14.0f * u));
+  };
+  static const HandPt kCuff[] = {{-8.5f, 64.5f, 3.0f}, {34.5f, 64.5f, 3.0f}, {36.5f, 78.5f, 3.0f}, {-10.5f, 78.5f, 3.0f}};
+  static const HandPt kCuffLow[] = {{-9.64f, 72.5f, 0.0f}, {35.64f, 72.5f, 0.0f}, {36.5f, 78.5f, 3.0f}, {-10.5f, 78.5f, 3.0f}};
+
+  switch (style) {
+    case 5: {   // E Contour
+      static const HandPt kGlove[] = {
+        {-8.0f, 0.0f, 8.0f}, {8.0f, 0.0f, 8.0f}, {8.8f, 27.0f, 2.5f},                                                   // finger
+        {15.0f, 24.5f, 4.0f}, {19.5f, 25.5f, 1.5f}, {24.0f, 25.5f, 4.0f}, {28.5f, 27.5f, 1.5f}, {33.0f, 28.5f, 4.5f},   // three knuckles
+        {37.5f, 36.0f, 6.0f}, {36.0f, 60.0f, 7.0f}, {30.0f, 66.0f, 6.0f}, {-4.0f, 66.0f, 6.0f}, {-9.0f, 60.0f, 5.0f},   // back of the hand, wrist
+        {-20.0f, 50.0f, 7.0f}, {-19.0f, 36.5f, 5.5f}, {-10.5f, 33.5f, 3.0f}, {-8.2f, 30.0f, 2.0f},                      // thumb
+      };
+      static const float c0[] = {8.8f, 27.0f, 9.2f, 41.0f}, c1[] = {19.5f, 26.5f, 19.8f, 35.5f},
+                         c2[] = {28.5f, 28.5f, 28.6f, 36.5f}, c3[] = {-9.5f, 35.0f, -6.5f, 45.5f, 0.5f, 52.5f};
+      const int ng = IM_ARRAYSIZE(kGlove);
+      hand_grown(dl, xf, kGlove, ng, shadow, ow, shade);
+      hand_grown(dl, xf, kCuff, 4, shadow, ow, shade);
+      hand_grown(dl, xf, kGlove, ng, none, ow, ink);
+      hand_grown(dl, xf, kCuff, 4, none, ow, ink);
+      hand_face(dl, xf, kGlove, ng, tok::mist());
+      hand_face_lit(dl, xf, kGlove, ng, ImVec2(0.64f, 0.77f), 3.0f * u, tok::paper());
+      hand_face(dl, xf, kCuff, 4, pcol);
+      hand_face(dl, xf, kCuffLow, 4, pdeep);
+      hand_stroke(dl, xf, c0, 2, ink, cw);
+      hand_stroke(dl, xf, c1, 2, ink, cw);
+      hand_stroke(dl, xf, c2, 2, ink, cw);
+      hand_stroke(dl, xf, c3, 3, ink, cw);
+      return chip_at(36.0f, 82.0f);
+    }
+    case 6: {   // F Pinch
+      static const HandPt kFist[] = {{2.0f, 30.0f, 6.0f}, {27.0f, 28.0f, 8.0f}, {37.0f, 36.0f, 7.0f}, {35.5f, 60.0f, 7.0f},
+                                     {30.0f, 66.0f, 2.0f}, {-4.0f, 66.0f, 2.0f}, {-9.0f, 58.0f, 6.0f}, {-8.0f, 38.0f, 6.0f}};
+      static const HandPt kFistHold[] = {{-2.0f, 35.0f, 6.0f}, {29.0f, 28.0f, 8.0f}, {38.5f, 36.0f, 7.0f}, {36.0f, 60.0f, 7.0f},
+                                         {30.0f, 66.0f, 2.0f}, {-4.0f, 66.0f, 2.0f}, {-10.0f, 58.0f, 6.0f}, {-10.0f, 42.0f, 6.0f}};
+      HandPt bone[4][4];
+      const HandPt* part[6];
+      int count[6], parts = 0;
+      auto add = [&](const HandPt* p, int n) { part[parts] = p; count[parts] = n; ++parts; };
+      if (!holding) {
+        hand_capsule(0.0f, 7.5f, 0.0f, 40.0f, 15.0f, 16.5f, bone[0]);       // index finger, straight
+        hand_capsule(-13.0f, 41.0f, -9.0f, 56.0f, 12.0f, 13.0f, bone[1]);   // thumb, tucked
+        add(bone[0], 4); add(kFist, IM_ARRAYSIZE(kFist)); add(bone[1], 4);
+      } else {
+        // The pinch: the finger bends in and the thumb comes up to meet it. The finger still ends at (0, 0).
+        hand_capsule(2.98f, 5.2f, 12.0f, 21.0f, 12.0f, 15.0f, bone[0]);
+        hand_capsule(12.0f, 21.0f, 16.0f, 42.0f, 15.0f, 16.5f, bone[1]);
+        hand_capsule(-11.0f, 52.0f, -20.0f, 32.0f, 13.5f, 12.5f, bone[2]);
+        hand_capsule(-20.0f, 32.0f, -8.6f, 11.6f, 12.5f, 10.5f, bone[3]);
+        add(bone[0], 4); add(bone[1], 4); add(kFistHold, IM_ARRAYSIZE(kFistHold)); add(bone[2], 4); add(bone[3], 4);
+      }
+      add(kCuff, 4);
+      for (int i = 0; i < parts; ++i) hand_grown(dl, xf, part[i], count[i], shadow, ow, shade);
+      for (int i = 0; i < parts; ++i) hand_grown(dl, xf, part[i], count[i], none, ow, ink);
+      for (int i = 0; i + 1 < parts; ++i) hand_face(dl, xf, part[i], count[i], tok::paper());
+      hand_face(dl, xf, kCuff, 4, pcol);
+      if (!holding) {
+        static const float c0[] = {8.6f, 27.0f, 9.0f, 41.0f}, c1[] = {19.0f, 27.5f, 19.3f, 36.0f},
+                           c2[] = {28.3f, 29.5f, 28.4f, 37.0f}, c3[] = {-6.5f, 37.0f, -3.5f, 48.0f, 2.0f, 54.0f};
+        hand_stroke(dl, xf, c0, 2, ink, cw);
+        hand_stroke(dl, xf, c1, 2, ink, cw);
+        hand_stroke(dl, xf, c2, 2, ink, cw);
+        hand_stroke(dl, xf, c3, 3, ink, cw);
+      } else {
+        static const float c1[] = {24.5f, 28.5f, 24.8f, 37.0f}, c2[] = {32.0f, 31.0f, 32.1f, 38.5f};
+        hand_stroke(dl, xf, c1, 2, ink, cw);
+        hand_stroke(dl, xf, c2, 2, ink, cw);
+      }
+      return chip_at(36.0f, 82.0f);
+    }
+    case 7: {   // G Polygon
+      constexpr float e = 0.6f;   // just enough to keep the corners from spiking
+      static const HandPt kSil[] = {{-4.0f, 0.0f, e}, {4.0f, 0.0f, e}, {8.0f, 5.5f, e}, {8.6f, 25.0f, e}, {14.0f, 21.5f, e},
+                                    {31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.0f, 57.0f, e}, {31.0f, 65.0f, e}, {-4.0f, 65.0f, e},
+                                    {-9.5f, 58.5f, e}, {-20.5f, 50.0f, e}, {-20.5f, 39.0f, e}, {-14.0f, 33.0f, e}, {-8.4f, 33.5f, e},
+                                    {-8.0f, 5.5f, e}};
+      static const HandPt kCuffG[] = {{-9.5f, 65.0f, e}, {35.5f, 65.0f, e}, {37.5f, 78.0f, e}, {-11.5f, 78.0f, e}};
+      static const HandPt kCuffGLow[] = {{13.0f, 65.0f, 0.0f}, {35.5f, 65.0f, e}, {37.5f, 78.0f, e}, {-11.5f, 78.0f, e}};
+      static const HandPt kFingerSide[] = {{1.8f, 0.0f, 0.0f}, {4.0f, 0.0f, e}, {8.0f, 5.5f, e}, {8.6f, 25.0f, 0.0f}, {8.8f, 35.0f, 0.0f}, {3.0f, 33.0f, 0.0f}};
+      static const HandPt kCurl[] = {{8.6f, 25.0f, 0.0f}, {14.0f, 21.5f, e}, {31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.7f, 37.0f, 0.0f}, {8.8f, 35.0f, 0.0f}};
+      static const HandPt kSide[] = {{31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.0f, 57.0f, e}, {31.0f, 65.0f, e}, {23.0f, 65.0f, 0.0f}, {30.5f, 48.0f, 0.0f}, {32.0f, 33.0f, 0.0f}};
+      static const HandPt kHollow[] = {{-8.4f, 33.5f, 0.0f}, {-7.6f, 45.0f, 0.0f}, {-2.5f, 53.0f, 0.0f}, {4.0f, 57.0f, 0.0f}, {1.0f, 45.0f, 0.0f}, {-3.0f, 36.0f, 0.0f}};
+      static const HandPt kThumbLow[] = {{-20.5f, 44.5f, 0.0f}, {-20.5f, 50.0f, e}, {-9.5f, 58.5f, e}, {-4.0f, 65.0f, e}, {5.0f, 65.0f, 0.0f}, {-2.5f, 53.0f, 0.0f}, {-12.0f, 51.0f, 0.0f}};
+      const ImU32 low = theme::lerp_color(tok::mist(), tok::haze(), 0.5f), half = theme::lerp_color(tok::paper(), tok::mist(), 0.55f);
+      const int ns = IM_ARRAYSIZE(kSil);
+      hand_grown(dl, xf, kSil, ns, shadow, ow, shade);
+      hand_grown(dl, xf, kCuffG, 4, shadow, ow, shade);
+      hand_grown(dl, xf, kSil, ns, none, ow, ink);
+      hand_grown(dl, xf, kCuffG, 4, none, ow, ink);
+      hand_face(dl, xf, kSil, ns, tok::paper());
+      hand_face(dl, xf, kFingerSide, IM_ARRAYSIZE(kFingerSide), tok::mist());   // the finger's right face
+      hand_face(dl, xf, kCurl, IM_ARRAYSIZE(kCurl), half);                      // first joints of the curled fingers
+      hand_face(dl, xf, kSide, IM_ARRAYSIZE(kSide), tok::mist());               // the hand's right side
+      hand_face(dl, xf, kHollow, IM_ARRAYSIZE(kHollow), tok::mist());           // the hollow beside the thumb
+      hand_face(dl, xf, kThumbLow, IM_ARRAYSIZE(kThumbLow), low);               // under the thumb
+      hand_face(dl, xf, kCuffG, 4, pcol);
+      hand_face(dl, xf, kCuffGLow, 4, pdeep);
+      return chip_at(37.0f, 82.0f);
+    }
+    default: {  // 8 H Band
+      static const HandPt kGlove[] = {
+        {-5.8f, 0.0f, 5.8f}, {5.8f, 0.0f, 5.8f}, {9.4f, 28.5f, 2.5f},                                                   // finger, wider at its base
+        {16.0f, 25.5f, 4.0f}, {20.5f, 26.8f, 1.5f}, {25.5f, 26.5f, 4.0f}, {30.0f, 28.6f, 1.5f}, {34.5f, 29.5f, 4.5f},   // three knuckles
+        {39.5f, 37.0f, 6.0f}, {38.6f, 60.0f, 5.0f}, {33.5f, 65.0f, 5.0f}, {-3.0f, 65.0f, 5.0f}, {-9.0f, 60.0f, 5.0f},   // back of the hand, wrist
+        {-21.0f, 50.5f, 7.0f}, {-20.5f, 38.0f, 6.0f}, {-12.0f, 34.5f, 3.5f}, {-9.2f, 30.0f, 2.0f},                      // thumb
+      };
+      static const HandPt kBand[] = {{-5.6f, 43.0f, 0.0f}, {39.25f, 42.0f, 0.0f}, {38.8f, 54.5f, 0.0f}, {1.0f, 55.5f, 0.0f}};
+      static const HandPt kBandLow[] = {{-1.0f, 51.4f, 0.0f}, {38.9f, 50.4f, 0.0f}, {38.8f, 54.5f, 0.0f}, {1.0f, 55.5f, 0.0f}};
+      static const float b0[] = {-5.6f, 43.0f, 39.25f, 42.0f}, b1[] = {1.0f, 55.5f, 38.8f, 54.5f},
+                         c0[] = {9.4f, 29.0f, 9.8f, 37.5f}, c1[] = {20.5f, 27.8f, 20.7f, 35.5f}, c2[] = {30.0f, 29.6f, 30.1f, 36.0f},
+                         c3[] = {-11.0f, 35.5f, -5.6f, 43.0f, 1.0f, 55.5f, 3.5f, 59.0f};
+      const float bw = std::max(1.5f, 2.0f * u);
+      const int ng = IM_ARRAYSIZE(kGlove);
+      hand_grown(dl, xf, kGlove, ng, shadow, ow, shade);
+      hand_grown(dl, xf, kGlove, ng, none, ow, ink);
+      hand_face_grad(dl, xf, kGlove, ng, 0.0f, 22.0f, 12.0f, 64.0f, tok::paper(),
+                     theme::lerp_color(tok::paper(), tok::mist(), 0.85f));
+      hand_face(dl, xf, kBand, 4, pcol);
+      hand_face(dl, xf, kBandLow, 4, pdeep);
+      hand_stroke(dl, xf, b0, 2, ink, bw);
+      hand_stroke(dl, xf, b1, 2, ink, bw);
+      hand_stroke(dl, xf, c3, 4, ink, cw);
+      hand_stroke(dl, xf, c0, 2, ink, cw);
+      hand_stroke(dl, xf, c1, 2, ink, cw);
+      hand_stroke(dl, xf, c2, 2, ink, cw);
+      return chip_at(37.0f, 68.0f);
+    }
+  }
+}
+
 }  // namespace ms
 
 // ============================================================================================
@@ -4110,10 +4427,11 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
         dl->AddTriangleFilled(tri2[0], tri2[1], tri2[2], col);
         dl->AddConvexPolyFilled(tail, 4, col);
       };
-      // Hand style (preview switch MELEE_RUI_CSS_HAND: 0 arrow, 1 glove, 2 line, 3 facet, 4 port).
+      // Hand style (preview switch MELEE_RUI_CSS_HAND: 0 arrow, 1 glove, 2 line, 3 facet, 4 port,
+      // 5 contour, 6 pinch, 7 polygon, 8 band).
       static const int hand_style = [] {
         const char* v = host::test_env::getenv("MELEE_RUI_CSS_HAND");
-        return (v && *v >= '0' && *v <= '4') ? (*v - '0') : 0;
+        return (v && *v >= '0' && *v <= '8') ? (*v - '0') : 0;
       }();
       ImVec2 chip_lb(tip.x + 40.0f * u, tip.y + 58.0f * u);
       if (hand_style == 0) {
@@ -4121,8 +4439,13 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
         draw_arrow(tip, 44.0f * u, 54.0f * u, tok::paper());
       } else {
         const int team = snap.css_is_teams ? (int)cp.team : -1;
-        ms::draw_css_hand(dl, hand_style, tip, u, cp.holding_puck != 0, pcol, theme::port_deep(i, team, false));
-        chip_lb = ms::css_hand_chip_lb(tip, u, cp.holding_puck != 0);
+        const ImU32 pdeep = theme::port_deep(i, team, false);
+        if (hand_style >= 5) {
+          chip_lb = ms::draw_css_hand_r3(dl, hand_style, tip, u, cp.holding_puck != 0, pcol, pdeep);
+        } else {
+          ms::draw_css_hand(dl, hand_style, tip, u, cp.holding_puck != 0, pcol, pdeep);
+          chip_lb = ms::css_hand_chip_lb(tip, u, cp.holding_puck != 0);
+        }
       }
 
       // Port chip beside the tail so it NEVER covers tile name bars (DIRECTION 6.5)
