@@ -16,7 +16,7 @@
 extern "C" {
 #endif
 
-/* Snapshot schema version. The host functions arrived in MuHostApi version 41 (after upstream's 35-40). */
+/* Snapshot schema version. The host functions arrived in MuHostApi version 42 (after upstream's 35-41). */
 #define MU_RUI_SNAPSHOT_VERSION 8u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */

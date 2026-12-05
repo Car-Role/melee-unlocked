@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MU_HOST_API_VERSION 41
+#define MU_HOST_API_VERSION 42
 #define MU_GAME_API_VERSION 10
 #define MU_SLIPPI_RESPONSE_CAPACITY 4096u
 
@@ -473,7 +473,20 @@ typedef struct MuHostApi {
      * on the port's plate, in place of the P-number); 2 a teammate's heart and 3 an arrow, which the host
      * draws where the tag is while the game hides its P-number marker. Asked each drawn frame. */
     int32_t (*player_tag)(int32_t slot, char* out, int32_t cap);
-    /* Version 41. Optional Redesigned UI refresh (mu_redesigned_ui.h). Display only: flags() returns
+    /* Version 41. MeleeVS Tag Battle: the extra Tag Bind for controller port `port` 0..3, as the
+     * kTagBind* values in melee/mod/tag_assist.h (0 off, 1 A, 2 B, 3 X, 4 Y, 5 Z, 6 L, 7 R, 8 Start,
+     * 9 D-pad up, 10 D-pad left, 11 D-pad right). It changes the simulation, so the host answers
+     * with the value every machine agreed on for that port (a Friends session pins them before frame
+     * 0), or 0 in a network match that has none. */
+    int32_t (*meleevs_tag_bind)(int32_t port);
+    /* Version 41. MeleeVS Tag Battle turned on (1) or off (0) in the game, sent only when it changes. While on,
+     * D-pad Down (and the player's Tag Bind) belongs to Tag: the host leaves it out of voice chat push to talk,
+     * the session trace marks and the Music & Video plugin's pad tracks. Display and host plumbing only. */
+    void (*meleevs_battle)(int32_t on);
+    /* Version 41. Nonzero while this online match is a Friends room's MeleeVS match (its frozen setup: 2 people,
+     * 2 CPU assists, teams). Every machine answers the same for the match; the game turns Tag Battle on from it. */
+    int32_t (*meleevs_lobby)(void);
+    /* Version 42. Optional Redesigned UI refresh (mu_redesigned_ui.h). Display only: flags() returns
      * MU_RUI_FLAG_* (0 when off or in Clean Replays), and snapshot() receives a read-only snapshot
      * of the live menu/select/HUD/pause state once per drawn frame (never during rollback resim). */
     uint32_t (*redesigned_ui_flags)(void);
