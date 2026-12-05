@@ -109,7 +109,8 @@ struct RenderOptions {
   bool redesigned_ui_menus = true;
   bool redesigned_ui_select = true;
   // The live 3D fighter in the select's doors (docs/redesigned-ui/live-3d.md), with the select on.
-  bool redesigned_ui_live3d = true;
+  // Off by default (owner, 2026-12-05): the still portrait reads better; the F1 toggle turns it on.
+  bool redesigned_ui_live3d = false;
   int redesigned_ui_hud_layout = 1;   // 0: centre (1v1 plates together at the bottom centre), 1: columns (default), 2: 4:3 pillarboxed gutter
   int redesigned_ui_hud_size = 0;     // 0: standard (default), 1: compact (two-row plates, smaller timer, one-line notifications top right)
   int redesigned_ui_motion = 0;       // 0: full, 1: reduced, 2: off

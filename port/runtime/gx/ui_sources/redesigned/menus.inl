@@ -1726,10 +1726,12 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
       }
 
       if (!live_shown) {
-        // Locked fighters loop their idle (Motion Full); a hovering cursor keeps the still, so
-        // sweeping the roster never queues a bake per fighter passed over
+        // The still portrait by default. With "Live 3D fighters" on (MU_RUI_FLAG_LIVE3D), locked fighters
+        // loop their idle (Motion Full); a hovering cursor keeps the still, so sweeping the roster never
+        // queues a bake per fighter passed over.
+        const bool live_on = (snap.active_flags & MU_RUI_FLAG_LIVE3D) != 0;
         draw_fighter_animated_shadowed(dl, bank, ckind, cp.costume, wa, wb, u, fig_alpha, 8.0f, p_bright,
-                                       cp.locked != 0, false, port_idx);
+                                       cp.locked != 0 && live_on, false, port_idx);
         // Locked in: bake the other costumes' portraits and swatches now, so X/Y cycling is instant
         if (cp.locked) bank.prefetch_fighter_costumes(ckind);
       }

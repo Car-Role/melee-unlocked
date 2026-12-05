@@ -654,6 +654,10 @@ void run_abi_and_options_tests() {
   {
     gx::RenderOptions lo{};
     lo.redesigned_ui = true;
+    gx::live_view::set_supported(true);
+    expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D) == 0u,
+           "live 3D: off by default (the still portrait)");
+    lo.redesigned_ui_live3d = true;   // the F1 toggle
     gx::live_view::set_supported(false);
     expect((gx::redesigned_ui::effective_flags(lo, false) & MU_RUI_FLAG_LIVE3D) == 0u,
            "live 3D: off on a backend without the live view");

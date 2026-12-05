@@ -81,7 +81,8 @@ def run(name, script, env_extra, frames, args=None, settings_extra="", capture=N
     if d.exists():
         shutil.rmtree(d)
     (d / "user").mkdir(parents=True)
-    (d / "settings.ini").write_text(rc.settings_text(mode, res, aspect) + settings_extra)
+    # Live 3D is off by default since 2026-12-05; the probe studies it, so it turns it on (a later line wins).
+    (d / "settings.ini").write_text(rc.settings_text(mode, res, aspect) + "redesigned_ui_live3d 1\n" + settings_extra)
     (d / "script.txt").write_text(script.text())
     env = os.environ.copy()
     for k in list(env):
