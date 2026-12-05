@@ -3793,15 +3793,24 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     const bool hov_back = (snap.css_hover_header == MU_RUI_CSS_HDR_BACK);
     theme::blade(dl, ImVec2(back_x0, hy0), ImVec2(back_x1, hy1),
                  hov_back ? tok::danger(0.28f) : tok::ink800(0.92f), hmid);
+    // Hold B to leave: the blade fills from the left as the game counts the hold (it leaves after 30
+    // frames). A short tap (taking a coin back) shows nothing: the fill starts after 4 frames.
+    const int back_hold = (int)snap.css_back_hold;
+    const bool back_filling = back_hold >= 4;
+    if (back_filling) {
+      const float p = std::clamp((float)back_hold / 31.0f, 0.0f, 1.0f);
+      theme::blade(dl, ImVec2(back_x0, hy0), ImVec2(back_x0 + p * (back_x1 - back_x0), hy1), tok::danger(0.9f), hmid);
+    }
     theme::blade_outline(dl, ImVec2(back_x0, hy0), ImVec2(back_x1, hy1),
-                         hov_back ? tok::danger() : tok::ink500(), g.stroke(hov_back ? 2.0f : 1.0f), hmid);
+                         (hov_back || back_filling) ? tok::danger() : tok::ink500(),
+                         g.stroke((hov_back || back_filling) ? 2.0f : 1.0f), hmid);
     {
       const float gw = theme::glyph_width(fonts, theme::Glyph::B, u);
       const float bw = ms::measure_type(seg_t, "BACK", seg_o);
       const float bx = back_x0 + (back_w - (gw + 12.0f * u + bw)) * 0.5f;
       theme::draw_glyph(dl, fonts, theme::Glyph::B, ImVec2(bx, hmid), u);
       theme::draw_text(dl, seg_t, ImVec2(std::round(bx + gw + 12.0f * u), std::round(hmid + seg_cap * 0.5f)),
-                       hov_back ? tok::paper() : tok::mist(), "BACK", seg_o);
+                       (hov_back || back_filling) ? tok::paper() : tok::mist(), "BACK", seg_o);
     }
 
     // 2. Rules blade (middle flex area between Mode & Back)

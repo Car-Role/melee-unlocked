@@ -903,7 +903,10 @@ typedef struct MuRedesignedUiSnapshot {
     MuRuiNameEntry name_entry;         /* populated on MU_RUI_SCREEN_NAME_ENTRY */
     uint8_t results_l_presses;         /* free-running count of L press edges (any port) on the results screen */
     uint8_t results_r_presses;         /* same for R; the host toggles its SUMMARY | ADVANCED tab on a change */
-    uint8_t pad_v8[2];
+    /* The longest B hold of a hand on the character select, in frames (the game leaves the screen
+     * after 30): the BACK blade fills with it. A spare byte, so 0 from older games: no fill. */
+    uint8_t css_back_hold;
+    uint8_t pad_v8[1];
 
     /* CSS player-type list (sourceport/game/include/mu_vs_cpu_picker.inc): A on a door's HMN/CPU
      * toggle opens it; the stick moves css_type_menu_choice, A picks, B closes. Appended only. */

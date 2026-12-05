@@ -13787,7 +13787,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     // Test hook for screenshots: MELEE_TEST_READOUT=1 shows both lines and the graph.
     static const bool test_readout = host::test_env::getenv("MELEE_TEST_READOUT") != nullptr;
     if (test_readout) { options.show_fps = true; options.show_ping = true; options.performance_overlay = true; }
-    const bool ping_line = options.show_ping && (slippi::online::is_online_match() || test_readout);
+    // With the Redesigned UI the net line under the match timer carries the ping, so this one is not
+    // drawn as well (owner 2026-12-05).
+    const bool rui_net_line = !test_readout && gx::host_skin::active() && net_overlay::summary().live;
+    const bool ping_line = options.show_ping && (slippi::online::is_online_match() || test_readout) && !rui_net_line;
     const float line_h = ImGui::GetTextLineHeight() + 2.0f;
     const float readout_h = 8.0f + line_h * 5;       // room for every line, so the graph never moves
     const bool latency_line = options.reflex_stats && streamline::reflex_latency_ms() > 0.0f;

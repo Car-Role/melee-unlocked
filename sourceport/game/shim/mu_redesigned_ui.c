@@ -324,6 +324,7 @@ int mu_rui_menus_active(void)
  * (shim/mu_live3d.c counts the frames and only reads this). */
 int mu_console_active(void);
 int mu_css_origin_host(int operation);
+int mu_css_back_hold_frames(void);   /* shim/mu_squad_css.c, inside mncharsel.c */
 const char* mu_test_getenv(const char* name);
 unsigned int mu_live3d_select_frames(void);   /* shim/mu_live3d.c */
 void mu_live3d_sss_frame(void);
@@ -2062,6 +2063,10 @@ void mu_rui_publish_frame(void)
         rui_copy_css_context(&snap);
         snap.is_online = g_rui.css_is_online;
         snap.css_rects_valid = g_rui.css_rects_valid;
+        {
+            const int hold = mu_css_back_hold_frames();
+            snap.css_back_hold = (uint8_t) (hold > 255 ? 255 : hold);
+        }
         if (g_rui.css_rects_valid) {
             __builtin_memcpy(snap.css_icon_rect, g_rui.css_icon_rect, sizeof(snap.css_icon_rect));
             __builtin_memcpy(snap.css_door_rect, g_rui.css_door_rect, sizeof(snap.css_door_rect));

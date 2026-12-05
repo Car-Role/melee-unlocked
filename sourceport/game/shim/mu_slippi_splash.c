@@ -307,6 +307,7 @@ int mu_slippi_splash_hide_stage(HSD_JObj* jobj)
 static int hud_canvas = -1;
 static HSD_Text* hud_text;
 static HSD_Text* hud_plate_texts[6];
+static HSD_Text* hud_delay_text;
 
 HSD_Text* mu_slippi_hud_text(void)
 {
@@ -329,13 +330,18 @@ static void hud_plate_jobj_cb(HSD_GObj* gobj, intptr_t pass)
 static void hud_cobj_cb(HSD_GObj* gobj, intptr_t pass)
 {
     /* Hide vanilla bottom nameplates when Redesigned HUD is active while keeping hud_text
-     * (disconnect/desync notices) and Delay readout visible. */
+     * (disconnect/desync notices) visible. The Delay readout goes too: the Redesigned HUD's net
+     * line under the timer carries the delay (owner 2026-12-05). The text is still made, so the
+     * game's heap is the same with the HUD on or off. */
     int i;
     u8 hide = (u8) (mu_rui_hud_active() ? 1 : 0);
     for (i = 0; i < 6; i++) {
         if (hud_plate_texts[i] != NULL) {
             hud_plate_texts[i]->hidden = hide;
         }
+    }
+    if (hud_delay_text != NULL) {
+        hud_delay_text->hidden = hide;
     }
     HSD_GObj_803910D8(gobj, pass);
 }
@@ -437,6 +443,7 @@ void mu_slippi_ingame_hud_init(void)
     t->active_color.a = 0x80;
     HSD_SisLib_803A6B98(t, 270.0f, 207.0f, "Delay: %df", (int) ms->delay_frames);
     HSD_SisLib_803A7548(t, 0, 0.33f, 0.33f);
+    hud_delay_text = t;
 
     lbArchive_LoadSections(*ifAll_GetArchive(), (void**) &tag_models, "ScInfPnm_scene_models",
                            NULL);
