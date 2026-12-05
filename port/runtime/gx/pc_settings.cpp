@@ -7392,18 +7392,13 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
     const bool wide_detail_theme = options.overlay_style == 4 && !state.fill_window;
     const bool redesigned_detail_theme = options.overlay_style == 8 && !state.fill_window;
     if (redesigned_detail_theme) {
-      static constexpr const char* rui_tabs[] = {
-          "Video", "Audio", "Game", "Controls", "Overlays", "Customize", "Gecko Codes", "Mods"};
       ImDrawList* draw = ImGui::GetWindowDrawList();
       const ImVec2 p = ImGui::GetWindowPos(), s = ImGui::GetWindowSize();
       const float alpha_scale = 1.0f - (float)std::clamp(options.settings_transparency, 0, 65) / 100.0f;
       const ImU32 accent = settings_accent(8);
       gx::redesigned::settings_theme::draw_panel_backdrop(draw, p, ImVec2(p.x + s.x, p.y + s.y), alpha_scale, accent);
       gx::redesigned::settings_theme::draw_header(
-          draw,
-          g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font(),
-          g_settings_rui_body_font ? g_settings_rui_body_font : g_settings_body_font,
-          p, s.x, rui_tabs[std::clamp(state.active_tab, 0, 7)], accent, g_settings_rui_mono_font);
+          draw, g_settings_rui_heading_font ? g_settings_rui_heading_font : settings_heading_font(), p, s.x);
       ImGui::SetCursorScreenPos(ImVec2(p.x + s.x - 42.0f, p.y + 18.0f));
       if (settings_close_hit("##close_redesigned", ImVec2(28.0f, 28.0f))) state.open = false;
       const bool close_hot = ImGui::IsItemHovered();
@@ -7806,7 +7801,7 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
       ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 8.0f);
       ImGui::Spacing();
     } else if (!gd_page && !clean_detail_theme && !dashboard_detail_theme &&
-               options.overlay_style != 3 && !classic_menu) {
+               options.overlay_style != 3 && !classic_menu && !redesigned_detail_theme) {
     ImGui::PushFont(settings_heading_font());
     ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(settings_accent(options.overlay_style)),
                        "%s", titles[state.active_tab]);

@@ -84,38 +84,10 @@ inline void draw_panel_backdrop(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float tran
   dl->AddRect(p0, p1, tok::ink500(a), 0.0f, 0, 1.0f);
 }
 
-// 6.13 Header: "PC SETTINGS" in heading 40u slanted with mono breadcrumb above.
-inline void draw_header(ImDrawList* dl, ImFont* display_font, ImFont* body_font,
-                        ImVec2 p0, float width, const char* active_category, ImU32 accent,
-                        ImFont* mono_font = nullptr) {
+// 6.13 Header: "PC SETTINGS" in heading 40u slanted, centred in the 68 px header beside the close
+// button. No breadcrumb and no page heading: the lit rail tab names the page.
+inline void draw_header(ImDrawList* dl, ImFont* display_font, ImVec2 p0, float width) {
   ImFont* f_disp = theme::pick_font(display_font);
-  ImFont* f_mono = theme::pick_font(mono_font ? mono_font : body_font);
-
-  // Top mono breadcrumb: MELEE UNLOCKED — PC SETTINGS — <SECTION>
-  theme::Type mt;
-  mt.font = f_mono;
-  mt.em = 12.5f;
-  mt.px = theme::font_px(mt.font, mt.em);
-  mt.tracking = 0.06f * mt.em;
-  mt.slant = false;
-
-  const float bx0 = std::round(p0.x + 22.0f);
-  const float b_base = std::round(p0.y + 21.0f);
-  const float b_cap = theme::cap_height(mt.font, mt.px);
-  const float rule_y = std::round(b_base - b_cap * 0.5f);
-  float cx = bx0;
-  cx += theme::draw_text(dl, mt, ImVec2(cx, b_base), tok::paper(), "MELEE UNLOCKED");
-  dl->AddRectFilled(ImVec2(cx + 8.0f, rule_y), ImVec2(cx + 22.0f, rule_y + 1.0f), tok::ink500());
-  cx += 30.0f;
-  cx += theme::draw_text(dl, mt, ImVec2(cx, b_base), tok::haze(), "PC SETTINGS");
-
-  if (active_category && *active_category) {
-    char upper[64];
-    to_upper_ascii(upper, sizeof upper, active_category);
-    dl->AddRectFilled(ImVec2(cx + 8.0f, rule_y), ImVec2(cx + 22.0f, rule_y + 1.0f), tok::ink500());
-    cx += 30.0f;
-    theme::draw_text(dl, mt, ImVec2(cx, b_base), accent, upper);
-  }
 
   // Main slanted heading: "PC SETTINGS" in heading 36-40px (Barlow Condensed Bold, 10 deg forward slant).
   theme::Type ht;
@@ -124,7 +96,7 @@ inline void draw_header(ImDrawList* dl, ImFont* display_font, ImFont* body_font,
   ht.px = theme::font_px(ht.font, ht.em);
   ht.tracking = 0.01f * ht.em;
   ht.slant = true;
-  theme::draw_text(dl, ht, ImVec2(std::round(p0.x + 22.0f), std::round(p0.y + 60.0f)),
+  theme::draw_text(dl, ht, ImVec2(std::round(p0.x + 22.0f), std::round(p0.y + 48.0f)),
                    tok::paper(), "PC SETTINGS");
 
   // Crisp 1px ink-500 header divider.

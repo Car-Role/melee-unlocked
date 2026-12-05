@@ -631,7 +631,7 @@ Signature: the winner blade.
 ### 6.13 F1 PC Settings
 
 - Tokens only. Window `ink-900` 97%, 0 radius, 1u `ink-500` border, (10, 10) hard shadow.
-- Header: "PC SETTINGS" in `heading` 40u slanted, with the `mono` breadcrumb above. Left rail of sections in `title` 26u; the active one on a `signal` plate with `signal-ink` text.
+- Header: "PC SETTINGS" in `heading` 40u slanted. No breadcrumb and no page heading: the lit rail tab names the page. Left rail of sections in `title` 26u; the active one on a `signal` plate with `signal-ink` text.
 - Controls: toggle is a 44 x 22u blade track (`ink-700` off, `signal` on) with a `paper` blade thumb; slider is an 8u `ink-700` track with a `paper` fill and a 4u `signal` marker, value in tabular cells at the right; dropdown is a plate with a caret; buttons are blades (`paper` primary, outlined secondary, `danger` destructive).
 - Focus ring: 2u `signal`, 2u outside. Disabled: 35% opacity.
 - Body text Barlow 500 at 16 px minimum; settings are read at desk distance and must not be condensed.
