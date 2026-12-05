@@ -29,6 +29,7 @@ struct Presentation {
   bool lens_fallback = false;
   ImVec2 window_min{};
   ImVec2 window_max{};
+  bool lens_stand_in = false;   // the renderer skips the game's lens picture this frame (6.10, round 5)
 };
 
 struct PlateState {
@@ -215,8 +216,11 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
   float art_r = half;
   if (tex && tex->Width > 0 && cov > 0.0f) art_r = std::min(half, cov * size / 24.0f);   // cov: 24 px space
   const float disc = art_r + ring;
-  dl->AddCircleFilled(ImVec2(c.x + ring, c.y + ring), disc, tok::void_(tok::kHardShadow * alpha), 20);
-  dl->AddCircleFilled(c, disc, stock_disc(hp, alpha), 20);
+  // On whole screen pixels (6.10, round 5): the discs are masks drawn texel for pixel, and the art
+  // samples the same texels in every icon of a row. The stock row passes centres already on them.
+  c = theme::snap_px(c);
+  theme::disc(dl, theme::snap_px(ImVec2(c.x + ring, c.y + ring)), disc, tok::void_(tok::kHardShadow * alpha));
+  theme::disc(dl, c, disc, stock_disc(hp, alpha));
   if (tex && tex->Width > 0) {
     // The square inscribing the disc's inner circle, with its UVs cut to match: a full rounding of
     // that square is the circle the art is clipped to.
@@ -225,8 +229,8 @@ inline void draw_stock_icon(ImDrawList* dl, assets::DiscAssetBank& bank, const M
                         ImVec2(0.5f - f, 0.5f - f), ImVec2(0.5f + f, 0.5f + f),
                         IM_COL32(255, 255, 255, (int)(255.0f * alpha)), art_r, ImDrawFlags_RoundCornersAll);
   } else {
-    dl->AddCircleFilled(c, half, tok::paper(alpha), 20);
-    dl->AddCircleFilled(c, half - 7.0f * u * k_u, tok::ink600(alpha), 20);
+    theme::disc(dl, c, half, tok::paper(alpha));
+    theme::disc(dl, c, half - 7.0f * u * k_u, tok::ink600(alpha));
   }
 }
 
@@ -246,7 +250,7 @@ inline void draw_stock_half(ImDrawList* dl, assets::DiscAssetBank& bank, const M
   const float half = size * 0.5f;
   float art_r = half;
   if (tex && tex->Width > 0 && cov > 0.0f) art_r = std::min(half, cov * size / 24.0f);   // cov: 24 px space
-  const int n = 16;
+  const int n = 32;   // as round as the mask discs beside it (review round 5, section 7)
   const float base = std::atan2(1.0f, theme::kTanSlant);   // direction of the slant line (leaning right)
   auto half_disc = [&](float r, ImVec2* pts) {
     for (int i = 0; i <= n; ++i) {
@@ -256,28 +260,40 @@ inline void draw_stock_half(ImDrawList* dl, assets::DiscAssetBank& bank, const M
     pts[n + 1] = ImVec2(c.x + off.x, c.y + off.y);
   };
   ImVec2 pts[n + 2];
-  half_disc(art_r + ring, pts);
-  dl->AddConvexPolyFilled(pts, n + 2, stock_disc(hp, alpha));
+  // A textured fan over the half: UVs from each point's place in the (un-offset) square of `span`.
+  auto fan = [&](ImTextureRef t, float span, ImU32 col) {
+    dl->PushTexture(t);
+    dl->PrimReserve(n * 3, n + 2);
+    const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
+    for (int i = 0; i < n + 2; ++i) {
+      const ImVec2 q(pts[i].x - off.x, pts[i].y - off.y);
+      dl->PrimWriteVtx(pts[i], ImVec2(0.5f + (q.x - c.x) / span, 0.5f + (q.y - c.y) / span), col);
+    }
+    for (int i = 0; i < n; ++i) {
+      dl->PrimWriteIdx((ImDrawIdx)(first + n + 1));
+      dl->PrimWriteIdx((ImDrawIdx)(first + i));
+      dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
+    }
+    dl->PopTexture();
+  };
+  // The void half is cut from the same disc mask the whole icon was drawn with (round 5, H30): on the
+  // split's first frame the halves are the icon, rim for rim, and the two cut edges meet without a seam.
+  c = theme::snap_px(c);
+  const float fb = theme::ink_detail::ui_fb_scale();
+  int side = 0;
+  if (ImTextureData* m = theme::ink_detail::ring_tiles().get(0.0f, (art_r + ring) * fb, 0, 0, &side)) {
+    half_disc(art_r + ring + 1.5f / fb, pts);   // past the mask's antialiased rim
+    fan(m->GetTexRef(), (float)side / fb, tok::void_(alpha));
+  } else {
+    half_disc(art_r + ring, pts);
+    dl->AddConvexPolyFilled(pts, n + 2, tok::void_(alpha));
+  }
   half_disc(art_r, pts);
   if (!tex || tex->Width <= 0) {
     dl->AddConvexPolyFilled(pts, n + 2, tok::paper(alpha));
     return;
   }
-  // A textured fan: UVs from each point's place in the (un-offset) icon square.
-  const ImU32 col = IM_COL32(255, 255, 255, (int)(255.0f * alpha));
-  dl->PushTexture(tex->GetTexRef());
-  dl->PrimReserve(n * 3, n + 2);
-  const ImDrawIdx first = (ImDrawIdx)dl->_VtxCurrentIdx;
-  for (int i = 0; i < n + 2; ++i) {
-    const ImVec2 q(pts[i].x - off.x, pts[i].y - off.y);
-    dl->PrimWriteVtx(pts[i], ImVec2(0.5f + (q.x - c.x) / size, 0.5f + (q.y - c.y) / size), col);
-  }
-  for (int i = 0; i < n; ++i) {
-    dl->PrimWriteIdx((ImDrawIdx)(first + n + 1));
-    dl->PrimWriteIdx((ImDrawIdx)(first + i));
-    dl->PrimWriteIdx((ImDrawIdx)(first + i + 1));
-  }
-  dl->PopTexture();
+  fan(tex->GetTexRef(), size, IM_COL32(255, 255, 255, (int)(255.0f * alpha)));
 }
 
 // The digits of a plate, laid out from the anchor: `dir` -1 grows left (right-aligned), +1 right.
@@ -704,6 +720,11 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
       const float off = pad + icon * 0.5f + i * step;
       return ImVec2(G.dir < 0 ? x_in - off : x_in + off, row_cy);
     };
+    // On screen: the first icon on a whole pixel and the step rounded once, so every icon of the row is
+    // the same picture with equal gaps, and a lost icon splits from exactly where it stood (round 5).
+    const ImVec2 first_px = theme::snap_px(M(icon_center(0.0f))), next = M(icon_center(1.0f)), first = M(icon_center(0.0f));
+    const ImVec2 step_px = theme::snap_px(ImVec2(next.x - first.x, next.y - first.y));
+    auto icon_at = [&](int i) { return ImVec2(first_px.x + (float)i * step_px.x, first_px.y + (float)i * step_px.y); };
     if (n > 5) {
       // One icon, then "x" and the count in title 28u, outlined.
       Type ct = theme::role(f, Role::Title, pu * ss, 28.0f);
@@ -715,16 +736,15 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
       const float tw = theme::text_width(ct.font, ct.px, cb, co);
       const float cap = theme::cap_height(ct.font, ct.px);
       const float cx = G.dir < 0 ? (x_in - pad - icon - 8.0f * pu - tw) : (x_in + pad + icon + 8.0f * pu);
-      const float icx = G.dir < 0 ? x_in - pad - icon * 0.5f : x_in + pad + icon * 0.5f;
-      draw_stock_icon(dl, bank, hp, M(ImVec2(icx, row_cy)), icon, pu * ss, alpha);
+      draw_stock_icon(dl, bank, hp, icon_at(0), icon, pu * ss, alpha);
       const theme::Ink ink = theme::ink_over_game(3.0f * pu, 3.0f * pu);
       theme::draw_text(dl, ct, ImVec2(cx, std::round(row_cy + cap * 0.5f)), tok::paper(alpha), cb, co, M, &ink, true, false);
     } else {
-      for (int i = 0; i < n; ++i) draw_stock_icon(dl, bank, hp, M(icon_center((float)i)), icon, pu * ss, alpha);
+      for (int i = 0; i < n; ++i) draw_stock_icon(dl, bank, hp, icon_at(i), icon, pu * ss, alpha);
       // The lost icon is the outermost one (round 2, H16): it splits along the slant where it stood,
       // its halves drift 14u apart and fade over 320 ms, and no other icon moves.
       if (ps.split_age < 0.320f && ps.split_count > hp.stocks && ps.split_count <= 5 && !mo::off()) {
-        const ImVec2 c = M(icon_center((float)(ps.split_count - 1)));
+        const ImVec2 c = icon_at(ps.split_count - 1);
         if (mo::full()) {
           const float t = mo::swift(ps.split_age / 0.320f);
           const float a = (1.0f - ps.split_age / 0.320f) * alpha;
@@ -1103,13 +1123,25 @@ inline void draw_timer(ImDrawList* dl, const theme::Fonts& f, HudState& st, cons
 }
 
 // ---- Over-fighter tags and off-screen pointers ----
+// The lens ring's two masks (6.10): 3u void, 6u port colour, 3u void around a lens picture of radius
+// `r`, the colour ring just outside the picture's rim.
+struct LensRing { float void_in, void_out, band_in, band_out; };
+inline LensRing lens_ring(float r, float u) { return {r - 3.0f * u, r + 9.0f * u, r, r + 6.0f * u}; }
+// Builds one quarter-pixel phase of the lens ring's masks for this picture (the match prewarm makes all
+// sixteen on menu frames; a lens moves, so any phase can be drawn in the match).
+inline void warm_lens_ring(const theme::SwissGrid& g, int phase) {
+  const LensRing L = lens_ring(MU_RUI_LENS_RADIUS_480 * g.H / 480.0f, g.u);
+  theme::ring_warm(L.void_in, L.void_out, phase);
+  theme::ring_warm(L.band_in, L.band_out, phase);
+}
+
 // Two passes for the 6.10 layer order (round 2): `lenses` draws the off-screen lens rings and their
 // docked chips (the bottom layer), otherwise the over-fighter chips (above the lenses, under the
 // timer and the plates).
 inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRedesignedUiSnapshot& snap,
                               const std::string (&online)[4], const theme::SwissGrid& g, float ws, bool lenses = false,
                               assets::DiscAssetBank* bank = nullptr, bool lens_fallback = false,
-                              bool colorblind = false) {
+                              bool colorblind = false, bool stand_in = false) {
   const float u = g.u;
   const bool nick = (snap.hud_pref_flags & MU_RUI_HUD_PREF_PLAYER_NICKNAMES) != 0;
   const bool cb = colorblind || theme::colorblind_ports();
@@ -1145,22 +1177,23 @@ inline void draw_fighter_tags(ImDrawList* dl, const theme::Fonts& f, const MuRed
       const ImVec2 c(g.pic_min.x + nx * g.W, g.pic_min.y + ny * g.H);
       const float r = ext->lens_r * g.H / 480.0f;
       const float band = 6.0f * u, edge = 3.0f * u;
-      if (use_lens_fallback) {
-        // H27 (DIRECTION 6.10): when the backend cannot draw Melee's off-screen magnifier picture
-        // (e.g., Vulkan), fill the lens interior with an ink-900 disc + 68u sharp-bilinear stock
-        // icon so a ring around the bare stage is never shown.
-        dl->AddCircleFilled(c, r, tok::ink900(), 28);
+      // H27 (DIRECTION 6.10): when the backend cannot draw Melee's off-screen magnifier picture
+      // (e.g., Vulkan), or the picture's pipeline is still being built this frame (round 5, H29),
+      // fill the lens interior with an ink-900 disc + 68u stock icon: never a ring around bare stage.
+      if (use_lens_fallback || stand_in) {
+        theme::disc(dl, theme::snap_px(c), r, tok::ink900());   // its rim is under the ring's void band
         if (bank) {
           draw_stock_icon(dl, *bank, hp, c, 68.0f * u, u, 1.0f);
         } else {
-          dl->AddCircleFilled(c, 34.0f * u, tok::paper(), 20);
-          dl->AddCircleFilled(c, 22.0f * u, tok::ink600(), 20);
+          theme::disc(dl, c, 34.0f * u, tok::paper());
+          theme::disc(dl, c, 22.0f * u, tok::ink600());
         }
       }
-      // 3u void, 6u port colour, 3u void: the colour ring sits just outside the picture's rim.
-      // 32 segments keeps the ring crisp while holding 4P + 2 lenses + 4 chips under the 3k budget (H28).
-      dl->AddCircle(c, r + band * 0.5f, tok::void_(), 32, band + 2.0f * edge);
-      dl->AddCircle(c, r + band * 0.5f, pc, 32, band);
+      // 3u void, 6u port colour, 3u void: the colour ring sits just outside the picture's rim. One
+      // textured quad per band (review round 4, H28).
+      const LensRing L = lens_ring(r, u);
+      theme::ring(dl, c, L.void_in, L.void_out, tok::void_());
+      theme::ring(dl, c, L.band_in, L.band_out, pc);
       // The port chip docks on the ring, overlapping it by 4u, on the side away from the HUD
       // (round 2): above it for a lens on the bottom edge or low in the frame, where the chip would
       // otherwise reach into the HUD band (below y 800); under it everywhere else, which keeps it

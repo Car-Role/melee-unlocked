@@ -74,7 +74,7 @@ inline void draw_match_screen(ImDrawList* dl, const theme::Fonts& fonts, assets:
   // over-fighter chips, timer, plates, delta chips, banners, pause. A chip never covers the timer
   // or a plate, and the game's own lens picture is under all of it.
   if (hud_on) {
-    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, true, &bank, pres.lens_fallback, pres.colorblind_ports);
+    if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, true, &bank, pres.lens_fallback, pres.colorblind_ports, pres.lens_stand_in);
     if (!frozen) hud::draw_fighter_tags(dl, fonts, snap, online, g, ws_factor, false, &bank, pres.lens_fallback, pres.colorblind_ports);
     hud::draw_timer(dl, fonts, st.hud, snap, g, hud_dt, frozen, pres.size == hud::Size::Compact);
     hud::draw_plates(dl, fonts, bank, st.hud, snap, online, g, pres, lift_px);

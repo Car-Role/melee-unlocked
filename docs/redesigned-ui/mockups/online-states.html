@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Online Play, states</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.25). The online menu of 6.4 in the states online.html does not draw.
+     default = signed out; #signin = the sign-in panel over it; #error = a search that failed; #lost = connection lost.
+     The list, the card and the console keep the positions of 6.4. */
+  .sv { display: none; }
+  body:not(.s-error):not(.s-lost) .sv.out { display: block; } body.s-signin .sv.sin { display: block; }
+  body.s-error .sv.in, body.s-lost .sv.in { display: block; } body.s-error .sv.err { display: block; } body.s-lost .sv.lost { display: block; }
+  body.s-error .x-lost, body.s-lost .x-err { display: none !important; }
+
+  .m-eyebrow { top: 150px; } .m-list { top: 272px; }
+  .desc { position: absolute; left: 64px; top: 804px; width: 700px; color: var(--mist); }
+  .gate { font: 700 18px/1 'Barlow'; letter-spacing: 0.14em; color: var(--signal-ink); display: inline-flex; align-items: center; gap: 12px; text-transform: uppercase; }
+  .gate .gc { background: var(--signal-ink); color: var(--signal); }
+
+  /* ---------- signed out: one plate in the card's place ---------- */
+  .card { left: 1010px; top: 150px; width: 846px; height: 550px; padding: 34px 32px 0; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .out .card .k { display: flex; align-items: center; gap: 10px; color: var(--haze); }
+  .out .card .id { margin-top: 26px; display: flex; align-items: flex-end; gap: 30px; }
+  .av { flex: 0 0 150px; height: 150px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); position: relative; }
+  .av.none { background-color: var(--ink-700); background-image: repeating-linear-gradient(100deg, transparent 0 8px, rgba(5,6,15,0.55) 8px 14px); }
+  .out .card .big { font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .out .card .code { margin-top: 12px; color: var(--haze); display: flex; gap: 14px; align-items: center; }
+  .card .rule { margin-top: 32px; height: 2px; background: linear-gradient(to right, var(--paper) 0 120px, rgba(244,246,255,0.14) 120px); }
+  .out .card p { margin-top: 26px; width: 660px; color: var(--mist); }
+  .out .card .act { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; background: var(--ink-900); display: flex; align-items: center; gap: 30px; padding: 0 32px; }
+  .out .card .act .hint { color: var(--paper); } .out .card .act .mono { margin-left: auto; color: var(--haze); }
+
+  /* ---------- signed in: the card of 6.4 ---------- */
+  .in .card .id { display: flex; align-items: flex-end; gap: 30px; }
+  .in .card .av .ph-tag { left: 26px; top: 8px; }
+  .in .card .tg { font: 800 120px/0.82 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .in .card .code { margin-top: 12px; color: var(--mist); display: flex; gap: 14px; align-items: center; } .in .card .code .dot { margin: 0; }
+  .rank { margin-top: 32px; display: grid; grid-template-columns: 300px 1fr; gap: 0 36px; align-items: end; }
+  .rank .tier { font: 800 84px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .rank .tier small { display: block; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.08em; color: var(--haze); margin-bottom: 12px; transform: skewX(var(--unslant)); }
+  .rank .rt { display: flex; align-items: baseline; gap: 14px; justify-content: flex-end; }
+  .rank .rt .n { font: 800 84px/0.84 'Barlow Condensed'; } .rank .rt .d { background: var(--ok); color: var(--void); font: 800 24px/32px 'Barlow Condensed'; padding: 0 10px; transform: skewX(var(--slant)); }
+  .prog { grid-column: 1 / 3; margin-top: 22px; }
+  .prog .trk { height: 10px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; }
+  .prog .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 64%; background: var(--paper); } .prog .trk b { position: absolute; left: 64%; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
+  .prog .cap { margin-top: 10px; display: flex; justify-content: space-between; color: var(--haze); }
+  .net { margin-top: 36px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0 24px; }
+  .net div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; } .net .mono { color: var(--haze); display: block; } .net .h1 { display: block; margin-top: 6px; font-size: 38px; }
+
+  /* ---------- the console (6.4) ---------- */
+  .mm { left: 1010px; width: 846px; --ec: var(--ink-500); background: rgba(16,19,43,0.94);
+    box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), inset 6px 0 0 var(--ec), 10px 10px 0 rgba(5,6,15,0.55); padding: 20px 32px 0 38px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
+  .mm.s150 { top: 790px; height: 150px; } .mm.s216 { top: 724px; height: 216px; }
+  .mm .l1 { display: flex; align-items: center; gap: 14px; color: var(--haze); height: 16px; }
+  .mm .l1 .st { color: var(--ec); display: flex; align-items: center; gap: 10px; }
+  .mm .l1 .sub { margin-left: auto; display: flex; gap: 22px; align-items: center; } .mm .l1 .sub span { display: flex; gap: 10px; align-items: center; }
+  .mm .word { margin-top: 14px; display: flex; align-items: baseline; gap: 18px; font: 800 54px/0.9 'Barlow Condensed'; text-transform: uppercase; }
+  .mm .word span { transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; } .mm .word .el b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .mm .say { margin-top: 8px; color: var(--mist); }
+  .mm .scan { margin-top: 14px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; overflow: hidden; }
+  .mm .scan i { position: absolute; left: 38%; width: 26%; top: 0; bottom: 0; background: var(--ec); }
+  .mm .steps { margin-top: 14px; display: flex; gap: 22px; color: var(--haze); } .mm .steps b { color: var(--paper); font-weight: 500; } .mm .steps .on { color: var(--signal); } .mm .steps .bad { color: var(--danger); }
+
+  /* ---------- #signin: the host's sign-in panel (6.13 controls) ---------- */
+  .sin { position: absolute; inset: 0; z-index: 10; }
+  .sin .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); }
+  .sin .h-win { left: 410px; top: 220px; width: 1100px; height: 640px; }
+  .sin .exp { position: absolute; right: 40px; top: 30px; text-align: right; color: var(--mist); } .sin .exp b { color: var(--paper); font-weight: 500; }
+  .sin .exp .trk { margin-top: 10px; width: 240px; height: 6px; background: var(--ink-600); position: relative; } .sin .exp .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 76%; background: var(--paper); }
+  .sin .lc { position: absolute; left: 40px; top: 144px; width: 620px; }
+  .sin .stp { color: var(--haze); display: flex; gap: 12px; } .sin .stp b { color: var(--signal); font-weight: 700; }
+  .sin .url { margin-top: 12px; font: 500 30px/1 'JetBrains Mono'; letter-spacing: 0.02em; color: var(--paper); }
+  .sin .cells { margin-top: 14px; display: flex; gap: 8px; transform: skewX(var(--slant)); transform-origin: 0 100%; align-items: center; }
+  .sin .cells i { display: grid; place-items: center; width: 72px; height: 104px; background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); font: 800 84px/1 'Barlow Condensed'; font-style: normal; color: var(--paper); }
+  .sin .cells u { width: 28px; height: 4px; background: var(--haze); margin: 0 6px; }
+  .sin .wait { margin-top: 14px; display: flex; align-items: center; gap: 16px; color: var(--paper); font: 500 18px/1 'Barlow'; }
+  .sin .wait .scan { width: 240px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; overflow: hidden; } .sin .wait .scan i { position: absolute; left: 38%; width: 26%; top: 0; bottom: 0; background: var(--signal); }
+  .sin .gap { height: 34px; }
+  .sin .qr { position: absolute; left: 780px; top: 144px; width: 280px; }
+  .sin .qr .box { width: 280px; height: 280px; background: var(--paper); position: relative; overflow: hidden; }
+  .sin .qr .box::before { content: ''; position: absolute; inset: 20px; background-image: linear-gradient(90deg, var(--void) 50%, transparent 50%), linear-gradient(var(--void) 50%, transparent 50%); background-size: 22px 22px, 22px 22px; background-blend-mode: normal; opacity: 0.9; }
+  .sin .qr .box b { position: absolute; width: 77px; height: 77px; background: var(--paper); box-shadow: inset 0 0 0 11px var(--void), inset 0 0 0 22px var(--paper), inset 0 0 0 39px var(--void); }
+  .sin .qr .box span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--paper); color: var(--void); padding: 6px 10px; font: 700 12px/14px 'JetBrains Mono'; letter-spacing: 0.08em; white-space: nowrap; }
+  .sin .qr p { margin-top: 14px; font: 500 16px/24px 'Barlow'; color: var(--haze); }
+  /* 4:3: the list keeps its place; the card and the console move to x 800 in 580u */
+  body.s-r43 .m-list, body.s-r43 .m-plate { width: 720px; } body.s-r43 .m-row .tail { margin-right: 170px; } body.s-r43 .desc { left: 60px; width: 620px; }
+  body.s-r43 .card, body.s-r43 .mm { left: 800px; width: 580px; } body.s-r43 .card { padding: 30px 26px 0; }
+  body.s-r43 .out .card .big { font-size: 64px; } body.s-r43 .av { flex-basis: 110px; height: 110px; } body.s-r43 .out .card p { width: 520px; } body.s-r43 .out .card .act { padding: 0 26px; gap: 20px; } body.s-r43 .out .card .act .mono { display: none; }
+  body.s-r43 .mm { padding: 20px 24px 0 30px; } body.s-r43 .mm .steps { gap: 12px; letter-spacing: 0.02em; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg calm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>ONLINE PLAY</div>
+  <div class="m-eyebrow label-l"><i></i>Online Play</div>
+  <div class="m-tabs"><div class="seg"><span class="on">YouGame</span><span>Slippi</span></div><span class="label"><b class="gc lr">L</b><b class="gc lr">R</b>Switch service</span></div>
+
+  <!-- ================= default and #signin: signed out ================= -->
+  <div class="sv out">
+    <div class="status mono"><span style="display:flex;align-items:center;gap:8px"><span class="dia hollow"></span>SIGNED OUT</span><span>V1.0.30</span></div>
+    <div class="m-list r100">
+      <div class="m-plate" style="--at:0"></div>
+      <div class="m-row sel dis"><span class="idx mono">01</span><span class="name">Ranked</span><span class="tail"><span class="gate">Sign in <b class="gc">A</b></span></span></div>
+      <div class="m-row dis"><span class="idx mono">02</span><span class="name">Unranked</span></div>
+      <div class="m-row dis"><span class="idx mono">03</span><span class="name">Teams</span></div>
+      <div class="m-row dis"><span class="idx mono">04</span><span class="name">Direct</span></div>
+      <div class="m-row dis"><span class="idx mono">05</span><span class="name">Squad Strike</span><span class="tail"><span class="m-soon">Coming soon</span></span></div>
+    </div>
+    <p class="desc body">Ranked needs a YouGame account. Sign in and this row opens. Every offline mode is one press of B away.</p>
+    <div class="m-card card">
+      <div class="k mono"><span class="dia hollow"></span>YOUGAME · NOBODY IS SIGNED IN ON THIS PC</div>
+      <div class="id"><div class="av none"></div>
+        <div><div class="big">Sign in to<br>play online</div></div></div>
+      <div class="rule"></div>
+      <p class="body">Ranked, Unranked, Teams and Friends rooms use your YouGame account. The Slippi page plays with a Slippi code and needs none.</p>
+      <div class="act"><span class="hint"><b class="gc a">A</b>Sign in</span><span class="hint"><b class="gc lr">R</b>Slippi page</span><span class="mono">TAKES ABOUT A MINUTE</span></div>
+    </div>
+    <div class="m-card mm s150">
+      <div class="l1 mono"><span class="st" style="color:var(--haze)"><span class="dia hollow"></span>NOT SEARCHING</span></div>
+      <div class="word" style="color:var(--haze)"><span>Signed out</span></div>
+      <div class="steps mono" style="margin-top:22px"><span class="on">SIGN IN</span><span>QUEUE</span><span>OPPONENT FOUND</span><span>CONNECTING</span><span>CHARACTER SELECT</span></div>
+    </div>
+  </div>
+
+  <!-- ================= #error and #lost: signed in ================= -->
+  <div class="sv in">
+    <div class="status mono x-err"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+    <div class="status mono x-lost"><span style="display:flex;align-items:center;gap:8px;color:var(--danger)"><span class="dia" style="--dc:var(--danger)"></span>OFFLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+    <div class="m-list r100">
+      <div class="m-plate" style="--at:0"></div>
+      <div class="m-row sel x-err"><span class="idx mono">01</span><span class="name">Ranked</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val">Singles</span><i class="ar r"></i></span></span></div>
+      <div class="m-row sel dis x-lost"><span class="idx mono">01</span><span class="name">Ranked</span><span class="tail"><span class="gate">Closed</span></span></div>
+      <div class="m-row x-err"><span class="idx mono">02</span><span class="name">Unranked</span></div><div class="m-row dis x-lost"><span class="idx mono">02</span><span class="name">Unranked</span></div>
+      <div class="m-row x-err"><span class="idx mono">03</span><span class="name">Teams</span></div><div class="m-row dis x-lost"><span class="idx mono">03</span><span class="name">Teams</span></div>
+      <div class="m-row"><span class="idx mono">04</span><span class="name">Direct</span></div>
+      <div class="m-row dis"><span class="idx mono">05</span><span class="name">Squad Strike</span><span class="tail"><span class="m-soon">Coming soon</span></span></div>
+    </div>
+    <p class="desc body x-err">Competitive ranked sets with matchmaking rating. Best of three, stage strikes before game one. Left / Right switches Singles and Doubles.</p>
+    <p class="desc body x-lost">Closed while the service cannot be reached. Direct still works: it connects the two of you without it.</p>
+    <div class="m-card card">
+      <div class="id">
+        <div class="av ph"><span class="ph-tag">AVATAR</span></div>
+        <div><div class="tg">Vesper</div>
+          <div class="code mono-l x-err"><span class="dot"></span>VSPR#417<span class="c-haze">· SIGNED IN</span></div>
+          <div class="code mono-l x-lost"><span class="dia hollow"></span>VSPR#417<span class="c-haze">· SIGNED IN · SERVICE NOT ANSWERING</span></div></div>
+      </div>
+      <div class="rule"></div>
+      <div class="rank">
+        <div class="tier"><small>RANK</small>Gold II</div>
+        <div class="rt"><span class="n tnum">1642.8</span><span class="d">+18.4</span><span class="mono c-haze">LAST SET</span></div>
+        <div class="prog"><div class="trk"><i></i><b></b></div><div class="cap mono"><span>GOLD II · 1598</span><span>GOLD III · 1668</span></div></div>
+      </div>
+      <div class="net">
+        <div><span class="mono">PING</span><span class="h1 tnum c-ok x-err">28 MS</span><span class="h1 x-lost" style="color:var(--haze)">—</span></div>
+        <div><span class="mono">INPUT DELAY</span><span class="h1 tnum">2 F</span></div>
+        <div><span class="mono">SETS TODAY</span><span class="h1 tnum">5 – 2</span></div>
+        <div><span class="mono">REGION</span><span class="h1">NA EAST</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="sv err">
+    <div class="m-card mm s216" style="--ec:var(--danger)">
+      <div class="l1 mono"><span class="st"><span class="dia" style="--dc:var(--danger)"></span>SEARCH FAILED</span><span>AFTER 0:31</span>
+        <span class="sub label"><span><b class="gc a">A</b>Search again</span><span><b class="gc b">B</b>Close</span></span></div>
+      <div class="word"><span>No opponent yet</span></div>
+      <p class="say body-s">The matchmaking service stopped answering while the search was open (no reply for 10 s, three tries). Nothing was played and your rating has not changed.</p>
+      <div class="scan"></div>
+      <div class="steps mono"><span><b>QUEUE</b> RANKED SINGLES</span><span class="bad">OPPONENT · FAILED HERE</span><span>CONNECTING</span><span>CHARACTER SELECT</span></div>
+    </div>
+  </div>
+  <div class="sv lost">
+    <div class="m-card mm s216" style="--ec:var(--danger)">
+      <div class="l1 mono"><span class="st"><span class="dia" style="--dc:var(--danger)"></span>NO SERVICE</span><span>SINCE 0:07</span>
+        <span class="sub label"><span><b class="gc a">A</b>Try now</span></span></div>
+      <div class="word"><span>Connection lost</span><span class="el" style="color:var(--warn)"><b>0</b>:<b>0</b><b>4</b></span></div>
+      <p class="say body-s">Trying again every few seconds; the next try is in 4 s. Ranked, Unranked and Teams are closed until the service answers.</p>
+      <div class="scan" style="--ec:var(--warn)"><i></i></div>
+      <div class="steps mono"><span class="on" style="color:var(--warn)">RECONNECTING · TRY 3</span><span>QUEUE</span><span>OPPONENT FOUND</span><span>CONNECTING</span></div>
+    </div>
+  </div>
+
+  <!-- ================= #signin ================= -->
+  <div class="sv sin">
+    <div class="scrim"></div>
+    <div class="h-win">
+      <div class="h-hd"><div class="crumbs mono"><b>YOUGAME</b><i></i>SIGN IN</div><h1>Sign in to YouGame</h1></div>
+      <div class="exp mono"><b>THIS CODE LASTS 4:32</b><div class="trk"><i></i></div></div>
+      <div class="lc">
+        <div class="stp mono"><b>1</b>ON A PHONE OR ANOTHER PC, OPEN</div>
+        <div class="url">yougame.example/link</div>
+        <div class="gap"></div>
+        <div class="stp mono"><b>2</b>TYPE THIS CODE THERE</div>
+        <div class="cells"><i>K</i><i>7</i><i>Q</i><u></u><i>2</i><i>M</i><i>9</i></div>
+        <div class="gap"></div>
+        <div class="stp mono"><b>3</b>THIS WINDOW SIGNS IN BY ITSELF</div>
+        <div class="wait"><span class="scan"><i></i></span>Waiting for the code</div>
+      </div>
+      <div class="qr"><div class="box"><b style="left:20px;top:20px"></b><b style="right:20px;top:20px"></b><b style="left:20px;bottom:20px"></b><span>QR · STAND-IN</span></div>
+        <p>Or scan this with a phone. It opens the page with the code already filled in.</p></div>
+      <div class="h-btns"><span class="h-bt sec">Back</span><span class="h-bt pri foc">Sign in on this PC</span></div>
+      <div class="h-ft">
+        <span class="hint"><b class="gc stk"></b>Move</span><span class="hint"><b class="gc a">A</b>Press</span><span class="hint"><b class="gc b">B</b><b class="key">ESC</b>Back</span>
+        <span class="sv2 mono" style="margin-left:auto;color:var(--haze)">THE GAME GETS NO INPUT WHILE THIS IS OPEN</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b><span class="f1">Sign in</span></span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="hint"><b class="gc lr">L</b><b class="gc lr">R</b>Service</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">ROLLBACK NETPLAY · CLEAN REPLAYS OFF</span>
+  </div>
+</div>
+<div class="note">ONLINE PLAY, STATES · DIRECTION 6.25 · mockup round 3 · style frame, not a game capture · #signin, #error, #lost · the address, the code and the QR are stand-ins; tags and numbers are invented</div>
+<script>
+  (function () { var h = location.hash; document.querySelector('.f1').textContent = /error/.test(h) ? 'Search again' : /lost/.test(h) ? 'Try now' : 'Sign in'; })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

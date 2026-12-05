@@ -81,7 +81,7 @@
   <!-- coins and cursors live in the game's own cursor space; the overlay only re-skins them -->
   <div class="coin p1 at" style="--c:1;--r:1;--fx:.24;--fy:.13">P1</div>
   <div class="cur p1 at" data-p="P1" style="--c:1;--r:1;--fx:.60;--fy:.34"><i></i></div>
-  <div class="coin pcpu at r3s" style="--c:2;--r:2;--fx:.36;--fy:.11">CPU</div>
+  <div class="coin pcpu at r3s" style="--c:2;--r:2;--fx:.36;--fy:.11">CP3</div>
   <div class="coin p2 at r3s not-ready" style="--c:5;--r:2;--fx:.16;--fy:-.07">P2</div>
   <div class="cur p2 at r3s not-ready" data-p="P2" style="--c:5;--r:2;--fx:.43;--fy:.25"><i></i></div>
   <div class="coin p2 at r3s only-ready" style="--c:5;--r:2;--fx:.24;--fy:.13">P2</div>
@@ -105,13 +105,13 @@
     <div class="door p2 choosing">
       <div class="top"><span class="chip p2">P2</span><span class="kind">HMN</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
       <div class="field"><div class="ht halftone"></div><div class="num">2</div><div class="live"><svg viewBox="0 0 300 330" preserveAspectRatio="xMinYMax meet"><use href="#man"/></svg><span class="ph-tag">LIVE 3D · STAND-IN</span></div>
-        <div class="cname"><small>FIRE EMBLEM</small>Marth</div></div>
+        <div class="cname"><small><svg class="em"><use href="#em2"/></svg>FIRE EMBLEM</small>Marth</div></div>
       <div class="bot"><span class="tagn">Nova</span><span class="st mono not-ready">CHOOSING</span><span class="st ok mono only-ready">LOCKED</span></div>
     </div>
     <div class="door pcpu">
       <div class="top"><span class="chip cpu">P3</span><span class="kind">CPU</span><span class="pips"><i class="on"></i><i></i><i></i><i></i><i></i></span></div>
       <div class="field"><div class="ht halftone"></div><div class="num">3</div><div class="live"><svg viewBox="0 0 300 330" preserveAspectRatio="xMinYMax meet"><use href="#man"/></svg><span class="ph-tag">LIVE 3D · STAND-IN</span></div>
-        <div class="cname fit"><small>POKEMON</small>Jigglypuff</div></div>
+        <div class="cname fit"><small><svg class="em"><use href="#em3"/></svg>POKEMON</small>Jigglypuff</div></div>
       <div class="bot"><span class="label c-haze">LEVEL</span><span class="lv"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>
         <span class="h2">9</span><span class="st ok mono short">LOCKED</span></div>
     </div>
@@ -128,11 +128,11 @@
     <span class="hint"><b class="gc x">X</b><b class="gc y">Y</b>Costume</span>
     <span class="hint"><b class="gc z">Z</b>Name</span>
     <span class="sp"></span>
-    <span class="hint not-ready" style="color:var(--haze)">Waiting for P2</span>
-    <span class="hint only-ready"><b class="gc st">START</b>Fight</span>
+    <span class="mono c-haze">VS. MODE · MELEE</span>
   </div>
 </div>
 <div class="note">CHARACTER SELECT, READY TO FIGHT · DIRECTION 6.5 · style frame, not a game capture · live-3d round 1: the door figure stands in for the live 3D fighter the game's own engine renders (an original mannequin here, no game art); tile icons are neutral stand-ins for disc art</div>
+<script src="_emblems.js"></script>
 <script src="_stage.js"></script>
 </body>
 </html>

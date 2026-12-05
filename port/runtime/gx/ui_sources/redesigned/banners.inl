@@ -222,7 +222,9 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, BannerState& st, const M
   // first published value is overwritten before a draw), so a banner is never shown later than
   // its own first drawn frame: GO! is at 1.5x on the frame it first appears.
   st.shown = (b != st.last) ? 0 : st.shown + 1;
-  const int fr = std::min((int)snap.match_banner_frame, st.shown);
+  // The prewarm's probe draws a banner at its published frame (review round 4, F16): a band whose
+  // first frame draws nothing is still laid out, at its resting frame.
+  const int fr = theme::warm_probe() ? (int)snap.match_banner_frame : std::min((int)snap.match_banner_frame, st.shown);
   if (b == MU_RUI_BANNER_READY) st.ready_seen = true;
   st.last = b;
   if (snap.hud_pref_flags & MU_RUI_HUD_PREF_NO_GO_TEXT) return;

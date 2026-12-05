@@ -23,7 +23,7 @@ constexpr double kSliceUs = 200.0; // rasterising per frame (at least one glyph)
 constexpr float kAlphabetUnderU = 100.0f;
 
 struct Key {
-  float w = 0.0f, h = 0.0f;
+  float w = 0.0f, h = 0.0f, fb = 0.0f;   // fb: the framebuffer scale (masks are built in screen pixels)
   const void* fonts = nullptr;
   uint64_t ink_gen = 0;
   int layout = -1, motion = -1, size = -1;
@@ -32,7 +32,7 @@ struct Key {
   uint8_t chars[4] = {0xFF, 0xFF, 0xFF, 0xFF};
   uint8_t costumes[4] = {0, 0, 0, 0};
   bool operator==(const Key& o) const {
-    return w == o.w && h == o.h && fonts == o.fonts && ink_gen == o.ink_gen && layout == o.layout && motion == o.motion && size == o.size &&
+    return w == o.w && h == o.h && fb == o.fb && fonts == o.fonts && ink_gen == o.ink_gen && layout == o.layout && motion == o.motion && size == o.size &&
            flags == o.flags && prefs == o.prefs && stock_scale == o.stock_scale && dmg_scale == o.dmg_scale &&
            std::memcmp(chars, o.chars, 4) == 0 && std::memcmp(costumes, o.costumes, 4) == 0;
   }
@@ -46,8 +46,9 @@ struct Stats {
 
 struct State {
   Key key{};
-  bool keyed = false;
+  bool keyed = false, keyed_before = false;
   int pass = 0, step = 0;
+  int ring_phase = 0;   // lens ring masks made so far (16 quarter-pixel phases)
   bool found = false;
   bool done = false;
   bool last_pass = false;
@@ -147,14 +148,18 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
       s.match_banner_frame = (uint8_t)(it == 0 ? 60 : 0);
       more = it == 0;
       break;
-    case 2:   // the 1v1 HUD, a hit (delta chip) and the digits 1 to 9
+    case 2:   // the 1v1 HUD, a hit (delta chip), the digits 1 to 9, P1 over five stocks (its outlined
+              // count) and P2 down to its last stock
       two(it ? 147 : 123, 58 + 31 * it);
+      s.hud_players[0].stocks = 12;
+      s.hud_players[1].stocks = (uint8_t)(it ? 1 : 2);
       s.timer_seconds = 754;
       s.timer_centiseconds = 69;
       more = it == 0;
       break;
     case 3:   // four players, free for all, a hit, digits and the 3-digit damage
       four(it ? 999 : 980, 456, 7, 38 + 24 * it, false);
+      s.hud_players[2].stocks = (uint8_t)(it ? 1 : 2);   // LAST STOCK at the column scale
       s.timer_seconds = 478;
       s.timer_centiseconds = 21;
       more = it == 0;
@@ -260,8 +265,10 @@ inline bool make_state(int idx, int it, const MuRedesignedUiSnapshot& live, cons
 
 inline void reset(State& S, const Key& k) {
   // F17 (DIRECTION 3.2 round 4): keep already-rasterised bakes held across re-keys (e.g. a CSS
-  // character lock-in or rule change) unless resolution, font set, or ink cache generation changed.
-  const bool drop_keep = !S.keyed || S.key.w != k.w || S.key.h != k.h || S.key.fonts != k.fonts || S.key.ink_gen != k.ink_gen;
+  // character lock-in or rule change) unless resolution, framebuffer scale, font set, or ink cache
+  // generation changed.
+  const bool drop_keep = !S.keyed || S.key.w != k.w || S.key.h != k.h || S.key.fb != k.fb || S.key.fonts != k.fonts ||
+                         S.key.ink_gen != k.ink_gen;
   S.key = k;
   S.keyed = true;
   S.pass = S.step = 0;
@@ -275,7 +282,11 @@ inline void reset(State& S, const Key& k) {
   if (drop_keep) {
     S.keep.clear();
     S.keep_keys.clear();
+    // The masks of the old picture size are never drawn again (review round 5, H30).
+    if (S.keyed_before) theme::ink_detail::ring_tiles().clear();
+    S.ring_phase = 0;
   }
+  S.keyed_before = true;
   match::reset(S.scratch);
   S.stats = Stats{};
 }
@@ -323,15 +334,23 @@ inline void probe_state(State& S, int idx, const theme::Fonts& fonts, assets::Di
   WarmProbe probe;
   theme::warm_probe() = &probe;
   const std::string names[4];
-  for (int it = 0; it < 2; ++it) {
+  // The lens is drawn with its stand-in too, so the stand-in's masks are made here (round 5, H29).
+  hud::Presentation probe_pres = pres;
+  probe_pres.lens_stand_in = true;
+  // The state's last snapshot is drawn twice (review round 4, F16): anything with an entrance that
+  // draws nothing on its first frame (a band wipe, a chip growing in) lays out its text on the second.
+  bool settled = false;
+  for (int it = 0;;) {
     MuRedesignedUiSnapshot s;
     const bool more = make_state(idx, it, live, S, s);
     s.frame_counter = ++S.frame;
     S.dl->_ResetForNewFrame();
     S.dl->PushClipRectFullScreen();
     S.dl->PushTexture(ImGui::GetIO().Fonts->TexRef);
-    match::draw_match_screen(S.dl.get(), fonts, bank, S.scratch, s, names, pic_min, pic_max, 1.0f / 60.0f, pres, lift, ws);
-    if (!more) break;
+    match::draw_match_screen(S.dl.get(), fonts, bank, S.scratch, s, names, pic_min, pic_max, 1.0f / 60.0f, probe_pres, lift, ws);
+    if (more) ++it;
+    else if (settled) break;
+    else settled = true;
   }
   theme::warm_probe() = nullptr;
   S.dl->_ResetForNewFrame();
@@ -382,6 +401,7 @@ inline void frame(const theme::Fonts& fonts, assets::DiscAssetBank& bank, const 
   Key k;
   k.w = pic_max.x - pic_min.x;
   k.h = pic_max.y - pic_min.y;
+  k.fb = theme::ink_detail::ui_fb_scale();
   k.fonts = fonts.bc800;
   k.ink_gen = theme::ink_generation();
   k.layout = (int)pres.layout;
@@ -400,6 +420,10 @@ inline void frame(const theme::Fonts& fonts, assets::DiscAssetBank& bank, const 
   }
   if (S.done) return;
   ++S.stats.frames;
+  if (S.ring_phase < 16) {   // one quarter-pixel phase of the lens ring's masks a frame (round 5, H30)
+    hud::warm_lens_ring(theme::compute_swiss_grid(pic_min, pic_max), S.ring_phase++);
+    return;
+  }
   if (S.head < S.queue.size()) { warm_slice(S); return; }
   if (S.last_pass) {
     if (theme::ink_pending() == 0) S.done = S.stats.done = true;
@@ -427,6 +451,7 @@ inline void forget() {
   State& S = state();
   S.keyed = false;
   S.done = false;
+  S.ring_phase = 0;
   S.dl.reset();
   S.queue.clear();
   S.head = 0;

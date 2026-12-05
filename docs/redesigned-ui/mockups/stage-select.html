@@ -14,10 +14,10 @@
   /* the grade keeps the left column and the lower half for the interface and leaves the upper right clear */
   .grade { position: absolute; inset: 0; background:
       linear-gradient(to right, rgba(5,6,15,0.94) 0%, rgba(5,6,15,0.80) 30%, rgba(5,6,15,0.0) 56%),
-      linear-gradient(to top, rgba(5,6,15,0.97) 0%, rgba(5,6,15,0.90) 44%, rgba(5,6,15,0.0) 58%); }
+      linear-gradient(to top, rgba(5,6,15,0.97) 0%, rgba(5,6,15,0.94) 48%, rgba(5,6,15,0.0) 56.5%); }
   /* the grid is drawn only where the grade is: never over the clear picture */
-  .bp-grid.masked { -webkit-mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 44%, transparent 56%);
-    mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 44%, transparent 56%); }
+  .bp-grid.masked { -webkit-mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 48%, transparent 56%);
+    mask-image: linear-gradient(to right, #000 0%, #000 30%, transparent 54%), linear-gradient(to top, #000 0%, #000 48%, transparent 56%); }
 
   .tools { position: absolute; right: 110px; top: 38px; display: flex; gap: 12px; }
   .tool { transform: skewX(var(--slant)); height: 44px; padding: 0 18px; display: flex; align-items: center; gap: 10px; background: rgba(16,19,43,0.92);
@@ -44,14 +44,15 @@
   .schem .cap { position: absolute; left: 14px; top: 10px; color: var(--blueprint); }
   .schem .cap2 { position: absolute; right: 14px; top: 10px; color: var(--haze); }
   .schem svg { position: absolute; inset: 0; }
-  .draw { stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: draw 700ms var(--e-swift) forwards; animation-delay: 160ms; }
+  .draw { stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: draw 700ms var(--e-swift) forwards; animation-delay: 120ms; }
   @keyframes draw { to { stroke-dashoffset: 0; } }
 
   /* ---------- legal strip ---------- */
   .ghdr { position: absolute; top: 572px; color: var(--haze); display: flex; gap: 12px; align-items: center; }
-  .ghdr i { height: 1px; background: rgba(244,246,255,0.22); flex: 1; } .ghdr b { color: var(--paper); font-weight: 500; }
-  .strip { position: absolute; left: 110px; top: 598px; width: 1700px; display: flex; }
-  .c { position: relative; width: 228px; height: 186px; margin-right: 12px; transform: skewX(var(--slant)); background: var(--ink-800); overflow: hidden;
+  .ghdr i { height: 1px; background: rgba(244,246,255,0.22); flex: 1; } .ghdr b { color: var(--paper); font-weight: 500; } .ghdr span { color: var(--haze); }
+  /* mockup round 3: the row is inset by the cards' shear (186u x tan 10 = 33u, half each side), so the group sits inside the 110u margins */
+  .strip { position: absolute; left: 127px; top: 598px; width: 1666px; display: flex; }
+  .c { position: relative; width: 223px; height: 186px; margin-right: 12px; transform: skewX(var(--slant)); background: var(--ink-800); overflow: hidden;
     box-shadow: inset 0 0 0 1px var(--ink-500); animation: cin var(--t-base) var(--e-snap) both; }
   .c:nth-child(2) { animation-delay: 24ms; } .c:nth-child(3) { animation-delay: 48ms; } .c:nth-child(4) { animation-delay: 72ms; }
   .c:nth-child(5) { animation-delay: 96ms; } .c:nth-child(6) { animation-delay: 120ms; } .c:nth-child(7) { animation-delay: 144ms; }
@@ -81,9 +82,31 @@
   .erow { display: flex; gap: 10px; margin-bottom: 10px; } .erow.r2 { margin-left: 70px; }
   .e { position: relative; width: 132px; height: 66px; transform: skewX(var(--slant)); overflow: hidden; background: var(--ink-800); box-shadow: inset 0 0 0 1px var(--ink-500); }
   .e .th { position: absolute; left: -10px; right: -10px; top: 0; bottom: 0; transform: skewX(var(--unslant)); }
-  .e .th.pic { background-position: -153px -22px; background-size: 330px auto;
+  .e .th.pic { background-position: -176px -32px; background-size: 360px auto;
     filter: hue-rotate(var(--h, 0deg)) saturate(0.55) brightness(calc(var(--b, 1) * 0.6)); }   /* the rest of the list stays quiet: the legal strip is the bright row */
+  /* mockup round 3: every blade carries its stage's name (title 14u on a void 82% bar), so a stage is found by reading, not by sweeping the cursor */
+  .e b { position: absolute; left: 0; right: 0; bottom: 0; height: 20px; padding: 0 9px; background: rgba(5,6,15,0.82); display: flex; align-items: center;
+    font: 700 14px/1 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase; color: var(--mist); white-space: nowrap; }
+  .e b.fit { font-size: 12px; letter-spacing: 0.01em; padding: 0 7px; }
+  .e.hov { transform: skewX(var(--slant)) translateY(-6px); box-shadow: 6px 6px 0 rgba(5,6,15,0.6); z-index: 4; }
+  .e.hov::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px var(--signal); z-index: 2; }
+  .e.hov .th.pic { filter: hue-rotate(var(--h, 0deg)) brightness(var(--b, 1)); } .e.hov b { background: var(--signal); color: var(--signal-ink); }
   .e.lockd .th { background: var(--ink-800); }
+  [hidden] { display: none !important; }
+  /* confirmed: the card is paper for micro (80 ms); then everything but the picture leaves in 80 ms and the load band wipes in */
+  body.s-confirmed .c.hov { background: var(--paper); } body.s-confirmed .c.hov .th { opacity: 0.15; } body.s-confirmed .c.hov::before { box-shadow: inset 0 0 0 4px var(--paper); }
+  body.s-confirmed .c.hov .nm { background: var(--paper); color: var(--void); } body.s-confirmed .c.hov .nm::after { background: var(--void); color: var(--paper); }
+  body.s-confirmed .ret { display: none; }
+  /* a hover change (not the screen's entrance): nothing but the schematic's ink moves */
+  body.s-hover .hero, body.s-hover .schem, body.s-hover .c { animation: none; }
+  .ghostdraw { opacity: 0.4; }
+  .chip.out { background: transparent; color: var(--paper); box-shadow: inset 0 0 0 2px var(--mist); }
+  .chip.inv { background: var(--paper); color: var(--void); }
+  .hero .name.dim { color: var(--haze); }
+  .pick { position: absolute; right: 110px; top: 96px; height: 34px; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 0; background: rgba(10,12,28,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); color: var(--mist); }
+  .pick .chip { height: 34px; transform: none; } .pick .t { font: 700 26px/1 'Barlow Condensed'; color: var(--paper); } .pick .t b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
+  body.s-counterpick .bd-tag { top: 144px; }
+  .schem .nos { position: absolute; left: 0; right: 0; top: 66px; text-align: center; color: var(--haze); }
   .e.lockd::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(100deg, transparent 0 8px, rgba(57,64,122,0.5) 8px 10px); }
 
   /* select screens share one 110u margin: breadcrumb, hero, strip and footer */
@@ -93,10 +116,25 @@
 
   /* cursor reticle (system focus = signal) */
   .ret { position: absolute; left: 690px; top: 640px; width: 56px; height: 56px; z-index: 8; animation: ret 2.4s var(--e-swift) infinite alternate; }
+  .c.hov .nm::after { content: 'A'; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--signal-ink); color: var(--signal); font: 700 13px/1 'Barlow'; }
   .ret::before, .ret::after { content: ''; position: absolute; background: var(--paper); box-shadow: 0 0 0 2px var(--void); }
   .ret::before { left: 27px; top: 0; width: 3px; height: 56px; } .ret::after { top: 27px; left: 0; height: 3px; width: 56px; }
   .ret i { position: absolute; inset: 10px; border: 3px solid var(--signal); border-radius: 50%; box-shadow: 0 0 0 2px var(--void), inset 0 0 0 2px var(--void); }
   @keyframes ret { from { transform: translate(-14px, 10px); } to { transform: translate(10px, -6px); } }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.7: name 120u; the picture is the same file at 0.75, its ledge line centred on (1040, 300); facts 2 x 2; schematic 420 x 140 at (400, 356); seven cards of 172u;
+     the 23 other stages in three rows of eight, 156 x 52u, so their names keep their size */
+  body.s-r43 .hero-art { background-size: 1440px auto; background-position: 43px 59px; background-color: #17134d; }
+  body.s-r43 .tools, body.s-r43 .pick, body.s-r43 .bd-tag { right: 60px; }
+  body.s-r43 .hero { left: 60px; width: 760px; } body.s-r43 .hero .name { font-size: 120px; margin-top: 20px; } body.s-r43 .hero .name[style] { font-size: 96px !important; margin-top: 44px !important; }
+  body.s-r43 .facts { margin-top: 24px; } body.s-r43 .schem { left: 400px; top: 356px; width: 420px; height: 140px; }
+  body.s-r43 .strip { left: 77px; width: 1287px; } body.s-r43 .c { width: 172px; margin-right: 9px; } body.s-r43 .c.gap { margin-right: 21px; }
+  body.s-r43 .c .nm { font-size: 19px; padding: 0 10px; letter-spacing: 0.01em; } body.s-r43 .c .nm .mono { display: none; } body.s-r43 .c .ph-tag { display: none; }
+  body.s-r43 .ghdr[style*="left:127px"] { left: 77px !important; width: 172px !important; } body.s-r43 .ghdr[style*="left:378px"] { left: 270px !important; width: 896px !important; }
+  body.s-r43 .ghdr[style*="left:1569px"] { left: 1187px !important; width: 172px !important; } body.s-r43 .ghdr[style*="top:806px"] { left: 60px !important; width: 1320px !important; }
+  body.s-r43 .extras { left: 68px; width: 1310px; top: 834px; display: flex; flex-wrap: wrap; gap: 8px; } body.s-r43 .erow { display: contents; } body.s-r43 .e { width: 156px; height: 52px; }
+  body.s-r43 .e .th.pic { background-position: -164px -40px; }
 </style>
 </head>
 <body>
@@ -113,7 +151,10 @@
     <div class="tool on"><b class="gc y">Y</b>Frozen Stadium · On</div>
   </div>
 
-  <div class="hero">
+  <!-- online: whose pick it is and the time left, under the tools -->
+  <div class="pick" data-in="counterpick"><span class="chip p1">P1</span><span class="label">Your pick</span><span class="t"><b>0</b>:<b>2</b><b>1</b></span></div>
+
+  <div class="hero" data-in="legal">
     <div class="legal"><span class="chip sys">Starter</span><span class="mono c-mist">TOURNAMENT LEGAL · 02 OF 06</span></div>
     <div class="name">Battlefield</div>
     <div class="series label-l"><i></i>Super Smash Bros. Melee<span class="c-haze">Special Stages</span></div>
@@ -124,49 +165,101 @@
       <div><span class="mono">SIDE BLAST</span><span class="h1 tnum">±224.0</span></div>
     </div>
   </div>
+  <div class="hero" data-in="counterpick">
+    <div class="legal"><span class="chip inv">Counterpick</span><span class="mono c-mist">TOURNAMENT LEGAL · 06 OF 06 · FROZEN</span></div>
+    <div class="name" style="font-size:132px;margin-top:40px">Pokemon Stadium</div>
+    <div class="series label-l"><i></i>Pokemon<span class="c-haze">Kanto</span></div>
+    <div class="facts">
+      <div><span class="mono">LEDGE TO LEDGE</span><span class="h1 tnum">175.5</span></div>
+      <div><span class="mono">PLATFORMS</span><span class="h1 tnum">2</span></div>
+      <div><span class="mono">CEILING</span><span class="h1 tnum">180.0</span></div>
+      <div><span class="mono">SIDE BLAST</span><span class="h1 tnum">±230.0</span></div>
+    </div>
+  </div>
+  <div class="hero" data-in="casual">
+    <div class="legal"><span class="chip out">Casual</span><span class="mono c-mist">NOT TOURNAMENT LEGAL · 11 OF 23</span></div>
+    <div class="name">Corneria</div>
+    <div class="series label-l"><i></i>Star Fox<span class="c-haze">Lylat System</span></div>
+    <div class="facts">
+      <div><span class="mono">LEDGE TO LEDGE</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">PLATFORMS</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">CEILING</span><span class="h1 tnum">200.0</span></div>
+      <div><span class="mono">SIDE BLAST</span><span class="h1 tnum">±240.0</span></div>
+    </div>
+  </div>
+  <div class="hero" data-in="random">
+    <div class="legal"><span class="chip sys">Random</span><span class="mono c-mist">ONE OF THE 6 LEGAL STAGES · STRUCK STAGES LEFT OUT</span></div>
+    <div class="name">Random</div>
+    <div class="series label-l"><i></i>Legal stages only<span class="c-haze">5 of 6 in the draw</span></div>
+    <div class="facts">
+      <div><span class="mono">LEDGE TO LEDGE</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">PLATFORMS</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">CEILING</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">SIDE BLAST</span><span class="h1 tnum">—</span></div>
+    </div>
+  </div>
+  <div class="hero" data-in="nohover">
+    <div class="legal"><span class="mono c-mist">NO STAGE UNDER THE CURSOR</span></div>
+    <div class="name dim">Select a stage</div>
+    <div class="series label-l"><i></i>29 stages<span class="c-haze">6 tournament legal</span></div>
+    <div class="facts">
+      <div><span class="mono">LEDGE TO LEDGE</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">PLATFORMS</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">CEILING</span><span class="h1 tnum">—</span></div>
+      <div><span class="mono">SIDE BLAST</span><span class="h1 tnum">—</span></div>
+    </div>
+  </div>
 
   <div class="schem">
-    <span class="cap mono">SCHEMATIC / SECTION</span><span class="cap2 mono">1 UNIT = 1.6 U</span>
+    <span class="cap mono">SCHEMATIC / SECTION</span><span class="cap2 mono" data-in="legal counterpick">1 UNIT = 1.6 U</span><span class="cap2 mono" data-in="random">CYCLES · 400 MS</span>
     <svg viewBox="0 0 532 156" fill="none">
       <g stroke="#39407A" stroke-width="1"><path d="M0 78H532M133 0V156M266 0V156M399 0V156"/></g>
-      <!-- stage body -->
-      <path class="draw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
-      <!-- platforms -->
-      <path class="draw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
-      <!-- dimension lines -->
-      <g stroke="#8E97C9" stroke-width="1"><path d="M392 68.5H424M392 112H424M408 68.5V112"/></g>
-      <g fill="#8E97C9" font-family="JetBrains Mono" font-size="12" letter-spacing="1">
-        <text x="432" y="95">27.2</text><text x="304" y="30" fill="#FFD60A">54.4</text>
+      <g data-in="legal random">
+        <!-- the drawing is there at 40% on frame 0 (the ghost); the ink retraces it once the cursor has rested for fast -->
+        <path class="ghostdraw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
+        <path class="ghostdraw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
+        <path class="draw" d="M156.5 112H375.5L358 134Q266 152 174 134Z" stroke="#F4F6FF" stroke-width="3" fill="none"/>
+        <path class="draw" d="M174 68.5H234M298 68.5H358M236 25H296" stroke="#FFD60A" stroke-width="4"/>
+        <g fill="#F4F6FF"><circle cx="156.5" cy="112" r="5"/><circle cx="375.5" cy="112" r="5"/></g>
       </g>
-      <g fill="#F4F6FF"><circle cx="156.5" cy="112" r="5"/><circle cx="375.5" cy="112" r="5"/></g>
+      <g data-in="legal">
+        <g stroke="#8E97C9" stroke-width="1"><path d="M392 68.5H424M392 112H424M408 68.5V112"/></g>
+        <g fill="#8E97C9" font-family="JetBrains Mono" font-size="12" letter-spacing="1"><text x="432" y="95">27.2</text><text x="304" y="30" fill="#FFD60A">54.4</text></g>
+      </g>
+      <g data-in="counterpick">
+        <path class="draw" d="M125.6 108H406.4L392 126H140Z" stroke="#F4F6FF" stroke-width="3" fill="rgba(91,108,255,0.18)"/>
+        <path class="draw" d="M178 68H222M310 68H354" stroke="#FFD60A" stroke-width="4"/>
+        <g fill="#F4F6FF"><circle cx="125.6" cy="108" r="5"/><circle cx="406.4" cy="108" r="5"/></g>
+        <g stroke="#8E97C9" stroke-width="1"><path d="M420 68H452M420 108H452M436 68V108"/></g>
+        <g fill="#8E97C9" font-family="JetBrains Mono" font-size="12" letter-spacing="1"><text x="460" y="93">25.0</text></g>
+      </g>
+      <!-- a stage outside the hand table: the blast-zone frame and the words -->
+      <g data-in="casual"><rect x="74" y="20" width="384" height="116" stroke="#FF3D57" stroke-width="2" stroke-dasharray="10 8"/></g>
     </svg>
+    <span class="nos mono" data-in="casual">NO SCHEMATIC · BLAST-ZONE FRAME ONLY</span>
   </div>
 
-  <div class="ghdr mono" style="left:110px;width:228px"><b>RANDOM</b><i></i></div>
-  <div class="ghdr mono" style="left:378px;width:1188px"><b>STARTERS</b><i></i><span>05</span></div>
-  <div class="ghdr mono" style="left:1594px;width:216px"><b>COUNTERPICK</b><i></i></div>
+  <div class="ghdr mono" style="left:127px;width:223px"><b>RANDOM</b><i></i></div>
+  <div class="ghdr mono" style="left:378px;width:1163px"><b>STARTERS</b><span>05</span><i></i></div>
+  <div class="ghdr mono" style="left:1569px;width:223px"><b>COUNTERPICK</b><span>01</span><i></i></div>
   <div class="strip">
-    <div class="c rnd gap"><i class="th"></i><span class="q">?</span><div class="nm">Random<span class="mono">LEGAL ONLY</span></div></div>
-    <div class="c"><i class="th pic s2"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
-    <div class="c hov"><i class="th pic s1"></i><div class="nm">Battlefield<b class="gc a" style="width:24px;height:24px;font-size:13px;background:var(--signal-ink);color:var(--signal)">A</b></div></div>
-    <div class="c"><i class="th pic s3"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
-    <div class="c"><i class="th pic s4"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Dream Land</div></div>
-    <div class="c gap struck"><i class="th pic s5"></i><span class="badge dng">STRUCK</span><div class="nm">Fountain of Dreams</div></div>
-    <div class="c" style="margin-right:0"><i class="th pic s6"></i><span class="badge frost">FROZEN</span><div class="nm">Pokemon Stadium</div></div>
+    <div id="c0" class="c rnd gap"><i class="th"></i><span class="q">?</span><div class="nm">Random<span class="mono">LEGAL ONLY</span></div></div>
+    <div id="c1" class="c"><i class="th pic s2"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div id="c2" class="c"><i class="th pic s1"></i><div class="nm">Battlefield</div></div>
+    <div id="c3" class="c"><i class="th pic s3"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
+    <div id="c4" class="c"><i class="th pic s4"></i><span class="ph-tag lt">PICTURE · STAND-IN</span><div class="nm">Dream Land</div></div>
+    <div id="c5" class="c gap struck"><i class="th pic s5"></i><span class="badge dng">STRUCK</span><div class="nm">Fountain of Dreams</div></div>
+    <div id="c6" class="c" style="margin-right:0"><i class="th pic s6"></i><span class="badge frost">FROZEN</span><div class="nm">Pokemon Stadium</div></div>
   </div>
-  <div class="ret"><i></i></div>
+  <div class="ret" id="ret"><i></i></div>
 
-  <div class="ghdr mono" style="left:110px;width:1700px;top:806px"><b>ALL STAGES</b><i></i><span>23</span></div>
+  <div class="ghdr mono" style="left:110px;width:1700px;top:806px"><b>ALL STAGES</b><span>23</span><i></i></div>
   <div class="extras">
     <div class="erow">
-      <div class="e"><i class="th pic s3"></i></div><div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s1"></i></div>
-      <div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s2"></i></div><div class="e"><i class="th pic s3"></i></div><div class="e"><i class="th pic s6"></i></div>
-      <div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s1"></i></div><div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s2"></i></div>
+      <div class="e" id="e0"><i class="th pic s3"></i><b>Peach's Castle</b></div><div class="e" id="e1"><i class="th pic s4"></i><b>Rainbow Cruise</b></div><div class="e" id="e2"><i class="th pic s6"></i><b>Kongo Jungle</b></div><div class="e" id="e3"><i class="th pic s1"></i><b>Jungle Japes</b></div><div class="e" id="e4"><i class="th pic s5"></i><b>Great Bay</b></div><div class="e" id="e5"><i class="th pic s2"></i><b>Temple</b></div><div class="e" id="e6"><i class="th pic s3"></i><b>Brinstar</b></div><div class="e" id="e7"><i class="th pic s4"></i><b class="fit">Brinstar Depths</b></div><div class="e" id="e8"><i class="th pic s6"></i><b>Yoshi's Island</b></div><div class="e" id="e9"><i class="th pic s1"></i><b>Green Greens</b></div><div class="e" id="e10"><i class="th pic s5"></i><b>Corneria</b></div><div class="e" id="e11"><i class="th pic s2"></i><b>Venom</b></div>
     </div>
     <div class="erow r2">
-      <div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s2"></i></div><div class="e"><i class="th pic s4"></i></div><div class="e"><i class="th pic s3"></i></div>
-      <div class="e"><i class="th pic s1"></i></div><div class="e"><i class="th pic s5"></i></div><div class="e"><i class="th pic s6"></i></div><div class="e"><i class="th pic s3"></i></div>
-      <div class="e"><i class="th pic s2"></i></div><div class="e lockd"><i class="th"></i></div><div class="e lockd"><i class="th"></i></div>
+      <div class="e" id="e12"><i class="th pic s3"></i><b>Mute City</b></div><div class="e" id="e13"><i class="th pic s4"></i><b>Big Blue</b></div><div class="e" id="e14"><i class="th pic s6"></i><b>Onett</b></div><div class="e" id="e15"><i class="th pic s1"></i><b>Fourside</b></div><div class="e" id="e16"><i class="th pic s5"></i><b class="fit">Icicle Mountain</b></div><div class="e" id="e17"><i class="th pic s2"></i><b class="fit">Mushroom Kingdom</b></div><div class="e" id="e18"><i class="th pic s3"></i><b class="fit">Mushroom Kingdom II</b></div><div class="e" id="e19"><i class="th pic s4"></i><b>Flat Zone</b></div><div class="e" id="e20"><i class="th pic s6"></i><b>Poke Floats</b></div><div class="e lockd"><i class="th"></i></div><div class="e lockd"><i class="th"></i></div>
     </div>
   </div>
 
@@ -181,5 +274,28 @@
 </div>
 <div class="note">STAGE SELECT · DIRECTION 6.7 · style frame, not a game capture · live-3d round 1: the backdrop and the cards stand in for stage pictures rendered by the game's own engine on the player's machine (an original blockout here, no game art) · schematic numbers are illustrative</div>
 <script src="_stage.js"></script>
+<script>
+/* states: (none) a legal stage hovered; #nohover; #random; #casual (a stage outside the legal six); #counterpick (online, your pick, Frozen Stadium) */
+(function () {
+  var T = { legal: ['c2', 690, 640, 0], confirmed: ['c2', 690, 640, 0], hover: ['c2', 690, 640, 0], nohover: [null, 1180, 498, 0], random: ['c0', 214, 640, 0], casual: ['e10', 1558, 846, 40], counterpick: ['c6', 1652, 640, -70] };
+  function apply() {
+    var st = 'legal';
+    Object.keys(T).forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    var view = (st === 'confirmed' || st === 'hover') ? 'legal' : st;
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(view) < 0); });
+    [].forEach.call(document.querySelectorAll('.hov'), function (e) { e.classList.remove('hov'); });
+    var t = T[st]; if (t[0]) document.getElementById(t[0]).classList.add('hov');
+    var r = document.getElementById('ret'); r.style.left = t[1] + 'px'; r.style.top = t[2] + 'px';
+    if (document.body.classList.contains('s-r43') && t[0]) {      /* r43ret: at 4:3 the reticle is placed on the hovered element itself */
+      var stage = document.querySelector('.stage'), sr = stage.getBoundingClientRect(), k = sr.width / stage.offsetWidth, er = document.getElementById(t[0]).getBoundingClientRect();
+      r.style.left = ((er.left - sr.left + er.width / 2) / k - 28) + 'px'; r.style.top = ((er.top - sr.top + er.height * 0.36) / k - 28) + 'px';
+    } else if (document.body.classList.contains('s-r43')) { r.style.left = '900px'; r.style.top = '470px'; }
+    var art = document.querySelector('.hero-art');
+    art.style.filter = st === 'nohover' ? 'saturate(0.2) brightness(0.5)' : st === 'random' ? 'saturate(0.2) brightness(0.5)' : 'hue-rotate(' + t[3] + 'deg)';
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
 </body>
 </html>

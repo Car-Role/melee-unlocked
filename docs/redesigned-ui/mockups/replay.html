@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Replay</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.31). Replay bar and replay HUD (replay_bar, replay_hud), drawn over hud.html itself.
+     default = a replay playing, a tip up; #live = Take over, a try in progress; #clean = Clean Replays.
+     A tool: tokens only. Everything over the game is a plate inside a 3u void outline (principle 4). */
+  body:not(.s-live):not(.s-clean) .o-live, body:not(.s-live):not(.s-clean) .o-clean, body.s-live .o-play, body.s-live .o-clean, body.s-clean .o-play, body.s-clean .o-live { display: none !important; }
+  body.s-clean .g-under, body.s-clean .bar, body.s-clean .lg { display: none; }
+
+  /* transport bar: one 36u strip on the frame's bottom edge, under the plates */
+  .bar { position: absolute; left: 0; right: 0; bottom: 0; height: 36px; background: rgba(10,12,28,0.94); box-shadow: 0 -3px 0 var(--void); display: flex; align-items: center; padding: 0 110px; gap: 22px; }
+  .bar .stt { width: 196px; display: flex; align-items: baseline; gap: 10px; font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; }
+  .bar .stt .mono { color: var(--haze); }
+  .bar .trk { position: relative; flex: 1; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); }
+  .bar .trk .f { position: absolute; left: 0; top: 0; bottom: 0; background: var(--paper); }
+  .bar .trk .h { position: absolute; top: -8px; bottom: -8px; width: 4px; background: var(--signal); }
+  .bar .trk .ko { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; transform: skewX(var(--unslant)) rotate(45deg); background: var(--pc); box-shadow: 0 0 0 2px var(--void); }
+  .bar .trk .tp { position: absolute; top: -6px; width: 2px; height: 20px; background: var(--frost); }
+  .bar .trk .win { position: absolute; top: 0; bottom: 0; background: var(--mist); opacity: 0.35; }
+  .bar .tm { width: 170px; text-align: right; font: 700 24px/1 'Barlow Condensed'; white-space: nowrap; } .bar .tm b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; } .bar .tm span { color: var(--haze); }
+  .g-tag.mode { left: 110px; top: 40px; } .g-tag.lg { right: 110px; top: 40px; padding: 0 14px; gap: 18px; }
+  .g-tag .sg .mono { color: var(--mist); text-transform: none; }
+  /* the tip: the toast of 6.14 over the game (3u void outline, no shadow) */
+  .tip { position: absolute; left: 110px; top: 96px; width: 520px; background: rgba(16,19,43,0.96); box-shadow: inset 6px 0 0 var(--signal), 0 0 0 3px var(--void); padding: 15px 18px 19px 26px; display: flex; align-items: center; gap: 16px; }
+  .tip .hd { display: flex; align-items: center; gap: 10px; } .tip .hd .chip { height: 24px; font-size: 17px; padding: 0 9px; }
+  .tip .ti { font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+  .tip .tx { margin-top: 6px; color: var(--mist); } .tip .pr { display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--mist); white-space: nowrap; }
+  .tip.line { left: 780px; top: 112px; width: 360px; padding: 9px 14px 12px 20px; } .tip.line .ti { font-size: 22px; } .tip.line .tail { margin-left: auto; color: var(--haze); }
+  .try { position: absolute; left: 780px; top: 128px; width: 360px; height: 43px; background: rgba(16,19,43,0.96); box-shadow: inset 6px 0 0 var(--signal), 0 0 0 3px var(--void); display: flex; align-items: center; gap: 12px; padding: 0 14px 0 20px; }
+  .try .ti { font: 700 22px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; } .try .mono { margin-left: auto; color: var(--haze); }
+  .try i { position: absolute; left: 6px; right: 0; bottom: 0; height: 3px; background: var(--ink-600); } .try i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 60%; background: var(--signal); }
+  .o-clean .ph-tag { left: 50%; transform: translateX(-50%); bottom: 96px; color: rgba(244,246,255,0.6); }
+  .o-clean .van { position: absolute; left: 700px; bottom: 60px; width: 520px; height: 110px; box-shadow: inset 0 0 0 1px rgba(244,246,255,0.35); }
+  /* 4:3: the legend keeps its glyphs and drops its words */
+  body.s-r43 .g-under { width: 1440px; } body.s-r43 .g-tag.mode, body.s-r43 .tip { left: 60px; } body.s-r43 .g-tag.lg { right: 60px; gap: 10px; } body.s-r43 .g-tag.lg .hint { font-size: 0; gap: 6px; }
+  body.s-r43 .bar { padding: 0 60px; } body.s-r43 .tip { width: 500px; } body.s-r43 .tip.line, body.s-r43 .try { left: 540px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <iframe class="g-under" id="u" tabindex="-1"></iframe>
+
+  <!-- ================= default: playing ================= -->
+  <div class="o-play">
+    <div class="g-tag mode"><span class="sg sys"><b>REPLAY</b></span><span class="sg">SPEED<b>1X</b></span><span class="sg">TIP<b>3 / 7</b></span></div>
+    <div class="tip"><div style="flex:1"><div class="hd"><span class="chip sys">TIP</span><span class="ti">A punish was open</span></div>
+      <div class="tx body-s">Nova missed the tech at 1:16. A grab was there for 14 frames.</div></div>
+      <span class="pr"><b class="gc a">A</b>Take over</span></div>
+  </div>
+
+  <!-- ================= #live: take over ================= -->
+  <div class="o-live">
+    <div class="g-tag mode"><span class="sg inv"><b>LIVE</b></span><span class="sg">TRY<b>2</b></span><span class="sg">HITS<b>0</b></span></div>
+    <div class="try"><span class="ti">No hits this try</span><span class="mono">NEXT TRY IN 3 S</span><i></i></div>
+  </div>
+
+  <!-- ================= #clean: Clean Replays ================= -->
+  <div class="o-clean">
+    <div class="game"><div class="stars"></div><div class="plat main"></div><div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div><div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div><div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
+      <div class="fighter" style="left:800px;top:592px"></div><div class="fighter" style="left:1010px;top:592px"></div></div>
+    <div class="van"></div><span class="ph-tag">THE GAME'S OWN HUD · NOTHING OF OURS IS DRAWN</span>
+    <div class="tip line"><div style="flex:1;display:flex;align-items:center;gap:10px"><span class="ti">Controls hidden</span><span class="mono tail">H OR B · SHOW</span></div></div>
+  </div>
+
+  <div class="g-tag lg">
+    <span class="hint o-play"><b class="gc a">A</b>Take over</span><span class="hint o-play"><b class="gc x">X</b><b class="gc y">Y</b>Tips</span><span class="hint o-play"><b class="gc dp"></b>Frame</span><span class="hint o-play"><b class="gc z">Z</b>Play</span><span class="hint o-play"><b class="gc b">B</b>Hide</span>
+    <span class="hint o-live"><b class="gc st">START</b>Retry</span><span class="hint o-live"><b class="gc st">START</b>Hold · back to the replay</span>
+  </div>
+  <div class="bar">
+    <span class="stt o-play">Playing<span class="mono">1X</span></span><span class="stt o-live">Your try<span class="mono">LIVE</span></span>
+    <span class="trk">
+      <i class="f o-play" style="width:35%"></i><i class="win o-live" style="left:34%;width:9%"></i><i class="f o-live" style="width:34%"></i>
+      <i class="ko p2" style="left:18%"></i><i class="ko p1" style="left:29%"></i><i class="ko p2" style="left:52%"></i><i class="ko p1" style="left:66%"></i><i class="ko p2" style="left:81%"></i><i class="ko p2" style="left:97%"></i>
+      <i class="tp" style="left:11%"></i><i class="tp" style="left:24%"></i><i class="tp" style="left:34%"></i><i class="tp" style="left:47%"></i><i class="tp" style="left:60%"></i><i class="tp" style="left:74%"></i><i class="tp" style="left:90%"></i>
+      <i class="h o-play" style="left:35%"></i><i class="h o-live" style="left:37%"></i>
+    </span>
+    <span class="tm"><b>1</b>:<b>1</b><b>8</b> <span>/ <b>3</b>:<b>4</b><b>2</b></span></span>
+  </div>
+</div>
+<div class="note">REPLAY · DIRECTION 6.31 · mockup round 3 · style frame, not a game capture · #live, #clean · the HUD underneath is hud.html; the tip's text is invented</div>
+<script src="_under.js"></script>
+<script>document.getElementById('u').src = 'hud.html?shot' + (/r43/.test(location.hash) ? '#r43' : '');</script>
+<script src="_stage.js"></script>
+</body>
+</html>

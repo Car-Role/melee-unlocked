@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Ranked Set</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* Mockup round 2 (DIRECTION 6.8, set screen). Three rows, read top to bottom: who (two facing doors and the set
+     between them), what and how long (the turn band), on what (the stage cards). States:
+       (none)        game 1: P2 has struck one stage, P1 strikes two and has struck one, 8 seconds left (warn)
+       #waiting      game 1, the first step: the other player acts; your door waits, the footer says so, no cursor is drawn
+       #picked       the pick, on its frame: the card is paper for micro, the band names the stage; then the load band
+       #timeout      the countdown reached 0:00: the game acts for the player at random and the band says so
+       #counterpick  game 2: the set stands 0 - 1, six stages, the winner has struck one, you pick, 4 seconds left (danger) */
+  .crumb { left: 110px; } .status { right: 110px; }
+  [hidden] { display: none !important; }
+
+  /* ---------- facing doors: the 6.5 door, 520u wide, fighters on the inner side ---------- */
+  .vd { position: absolute; top: 96px; width: 520px; height: 400px; background: var(--ink-800); animation: din var(--t-slow) var(--e-snap) both; }
+  .vd.l { left: 110px; } .vd.r { left: 1290px; animation-delay: 24ms; }
+  @keyframes din { from { opacity: 0; transform: translateY(-28px); } }
+  .vd.toact { box-shadow: 0 0 0 6px var(--signal); }                       /* the system's mark on the door that must act */
+  .vd.wait > * { opacity: 0.7; }
+  .vd .top { position: absolute; left: 0; right: 0; top: 0; height: 46px; background: var(--ink-900); display: flex; align-items: center; gap: 12px; padding: 0 14px; }
+  .vd.r .top { flex-direction: row-reverse; }
+  .vd .top .mono-l { color: var(--mist); }
+  .vd .top .rk { margin-left: auto; display: flex; align-items: center; gap: 10px; } .vd.r .top .rk { margin-left: 0; margin-right: auto; flex-direction: row-reverse; }
+  .vd .top .rk .rt { font: 700 24px/1 'Barlow Condensed'; }
+  .vd .field { position: absolute; left: 0; right: 0; top: 46px; bottom: 54px; }
+  .vd.r .field { background: linear-gradient(192deg, var(--pc) 0%, var(--pcd) 82%); }
+  .vd.r .field .ht { -webkit-mask-image: linear-gradient(260deg, transparent 20%, #000 90%); mask-image: linear-gradient(260deg, transparent 20%, #000 90%); }
+  .vd .field .num { top: -30px; } .vd.l .field .num { left: 8px; } .vd.r .field .num { right: 26px; }
+  .vd .fig { width: 300px; height: 330px; top: 10px; } .vd.l .fig { right: 6px; } .vd.r .fig { left: 6px; }
+  .vd .ph-tag { top: 10px; color: rgba(5,6,15,0.7); } .vd.l .ph-tag { right: 14px; } .vd.r .ph-tag { left: 14px; }
+  .vd .cname { position: absolute; bottom: 16px; font: 800 78px/0.84 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant));
+    text-shadow: 5px 5px 0 rgba(5,6,15,0.55); letter-spacing: 0.005em; white-space: nowrap; }
+  .vd .cname small { display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); text-shadow: 2px 2px 0 rgba(5,6,15,0.55); margin-bottom: 8px; transform: skewX(var(--unslant)); }
+  .vd.r .cname small { flex-direction: row-reverse; } .vd .cname small .em { width: 24px; height: 24px; filter: drop-shadow(2px 2px 0 rgba(5,6,15,0.55)); }
+  .vd.l .cname { left: 22px; transform-origin: 0 100%; } .vd.r .cname { right: 22px; text-align: right; transform-origin: 100% 100%; }
+  .vd .bot { position: absolute; left: 0; right: 0; bottom: 0; height: 54px; background: var(--ink-900); display: flex; align-items: center; padding: 0 16px; gap: 12px; border-top: 3px solid var(--pc); }
+  .vd.r .bot { flex-direction: row-reverse; }
+  .vd .bot .tagn { font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; }
+  .vd .bot .st { margin-left: auto; color: var(--haze); } .vd.r .bot .st { margin-left: 0; margin-right: auto; }
+  .vd .bot .st b { color: var(--paper); font-weight: 500; }
+
+  /* ---------- the set, between the doors ---------- */
+  .set { position: absolute; left: 650px; width: 620px; top: 96px; height: 400px; text-align: center; animation: fade var(--t-base) linear both; animation-delay: 60ms; }
+  @keyframes fade { from { opacity: 0; } }
+  .set .k { color: var(--haze); margin-top: 6px; } .set .k b { color: var(--paper); font-weight: 500; }
+  .set .g { margin-top: 14px; font: 800 150px/0.82 'Barlow Condensed'; text-transform: uppercase; letter-spacing: -0.005em; transform: skewX(var(--slant)); }
+  .set .sc { margin-top: 14px; display: flex; justify-content: center; align-items: center; gap: 18px; color: var(--haze); }
+  .set .sc .pp { display: flex; gap: 12px; } .set .sc .pp i { width: 14px; height: 14px; transform: rotate(45deg); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); }
+  .ord { margin: 26px auto 0; width: 440px; display: grid; gap: 0; text-align: left; }
+  .ord div { height: 42px; display: flex; align-items: center; gap: 14px; border-top: 1px solid rgba(244,246,255,0.14); color: var(--haze); }
+  .ord div:last-child { border-bottom: 1px solid rgba(244,246,255,0.14); }
+  .ord .mono { width: 22px; } .ord .chip { height: 24px; font-size: 17px; padding: 0 9px; }
+  .ord .w { font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.03em; }
+  .ord .e { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .ord .done { color: var(--mist); } .ord .now { color: var(--paper); } .ord .now .e { color: var(--signal); }
+  .ord .now .e::before { content: ''; border: 6px solid transparent; border-right: 8px solid var(--signal); }
+  .ord .next .chip { opacity: 0.5; }
+
+  /* ---------- the turn band: who acts, what they do, how long they have. The READY band's language at half height ---------- */
+  .band { position: absolute; left: -80px; right: -80px; top: 524px; height: 100px; transform: skewX(var(--slant)); background: rgba(10,12,28,0.90);
+    border-top: 2px solid var(--paper); border-bottom: 2px solid var(--paper); animation: bandin var(--t-base) var(--e-snap) both; animation-delay: 80ms; }
+  .band::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 220px;      /* the cap is on the side of the player who acts */
+    background: linear-gradient(90deg, var(--p1) 0 60%, transparent 60% 68%, var(--p1) 68% 76%, transparent 76%); }
+  .band.r::before { left: auto; right: 0; background: linear-gradient(270deg, var(--p2) 0 60%, transparent 60% 68%, var(--p2) 68% 76%, transparent 76%); }
+  @keyframes bandin { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+  .act { position: absolute; left: 196px; top: 524px; height: 100px; display: flex; align-items: center; gap: 26px; }
+  .act .w { font: 800 72px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .act .pg { display: grid; gap: 8px; color: var(--haze); }
+  .act .pg .b { display: flex; gap: 6px; } .act .pg .b i { width: 34px; height: 12px; background: var(--ink-600); transform: skewX(var(--slant)); } .act .pg .b i.on { background: var(--paper); }
+  .clock { position: absolute; right: 196px; top: 524px; height: 100px; display: flex; align-items: center; gap: 22px; }
+  .clock .lb { display: grid; gap: 10px; justify-items: end; color: var(--haze); } .clock .lb b { color: var(--warn); font-weight: 500; }
+  .clock .trk { width: 220px; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; } .clock .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 27%; background: var(--warn); }
+  .clock .t { font: 800 84px/1 'Barlow Condensed'; color: var(--warn); transform: skewX(var(--slant)); }
+  .clock .t b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .clock.calm .t { color: var(--paper); } .clock.calm .trk i { background: var(--paper); width: 77%; } .clock.calm .lb b { display: none; }
+  .clock.last .t, .clock.last .lb b { color: var(--danger); } .clock.last .trk i { background: var(--danger); width: 13%; }
+
+  /* ---------- the stages: the legal strip of 6.7, five cards across the full content width ---------- */
+  .ghdr { position: absolute; left: 110px; width: 1700px; top: 654px; color: var(--haze); display: flex; gap: 12px; align-items: center; }
+  .ghdr i { height: 1px; background: rgba(244,246,255,0.22); flex: 1; } .ghdr b { color: var(--paper); font-weight: 500; }
+  .vd.wait.toact > * { opacity: 1; }
+  .c.pk { background: var(--paper); } .c.pk .th { opacity: 0.15; } .c.pk::before { box-shadow: inset 0 0 0 4px var(--paper) !important; } .c.pk .nm { background: var(--paper) !important; color: var(--void); }
+  /* mockup round 3: the row is inset by the cards' shear (268u x tan 10 = 47u, half each side), so the group sits inside the 110u margins */
+  .strip { position: absolute; left: 134px; top: 682px; width: 1652px; display: flex; gap: 15px; }
+  .c { position: relative; width: 318px; height: 268px; transform: skewX(var(--slant)); background: var(--ink-800); overflow: hidden; box-shadow: inset 0 0 0 1px var(--ink-500);
+    outline: 2px solid var(--ink-700); outline-offset: -1px; animation: cin var(--t-base) var(--e-snap) both; }
+  .c:nth-child(2) { animation-delay: 24ms; } .c:nth-child(3) { animation-delay: 48ms; } .c:nth-child(4) { animation-delay: 72ms; } .c:nth-child(5) { animation-delay: 96ms; }
+  @keyframes cin { from { opacity: 0; transform: skewX(var(--slant)) translateY(20px); } }
+  .c .th { position: absolute; left: -24px; right: -24px; top: 0; height: 218px; transform: skewX(var(--unslant));
+    background: #0a0c26 url(_blockout.svg) -418px -26px / 900px auto no-repeat; filter: hue-rotate(var(--h, 0deg)) brightness(var(--b, 1)); }
+  .s1 { --h: 0deg; } .s2 { --h: -42deg; --b: 0.62; } .s3 { --h: -128deg; --b: 0.95; } .s4 { --h: -96deg; --b: 1.1; } .s5 { --h: 40deg; --b: 1.15; } .s6 { --h: -70deg; --b: 0.85; }
+  .c .nm { position: absolute; left: 0; right: 0; bottom: 0; height: 50px; background: rgba(5,6,15,0.9); padding: 0 20px; display: flex; align-items: center; justify-content: space-between;
+    font: 700 28px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.03em; color: var(--mist); white-space: nowrap; }
+  .strip.six .c { width: 262px; } .strip.six .c .nm { font-size: 24px; padding: 0 16px; } .strip.six .c .th { background-position: -470px -26px; }
+  .c .badge { position: absolute; right: 12px; top: 12px; height: 24px; padding: 0 9px; font: 700 15px/24px 'Barlow Condensed'; letter-spacing: 0.1em; color: var(--void); background: var(--frost); z-index: 3; }
+  .set .sc .pp i.w { background: var(--pc); box-shadow: none; }
+  .c .ph-tag { right: 34px; top: 10px; color: rgba(244,246,255,0.45); z-index: 1; }
+  /* hovered by the player who acts: the cursor is theirs, so the focus is their colour (6.5 tile rule), not signal */
+  .c.hov { outline: 0; transform: skewX(var(--slant)) translateY(-10px); box-shadow: 10px 10px 0 rgba(5,6,15,0.6); z-index: 4; }
+  .c.hov::before { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 4px var(--pc); z-index: 2; }
+  .c.hov .nm { background: var(--pc); color: var(--void); }
+  /* struck: the 6.7 state, the slash and the chip in the striker's colour, the word always printed */
+  .c.struck .th { filter: grayscale(1) brightness(0.45); }
+  .c.struck .nm { color: var(--haze); text-decoration: line-through; text-decoration-thickness: 2px; }
+  .c.struck::after { content: ''; position: absolute; left: -10%; right: -10%; top: 105px; height: 8px; background: var(--pc); transform: rotate(-32deg); box-shadow: 0 0 0 3px var(--void); }
+  .c .by { position: absolute; left: 12px; top: 12px; z-index: 3; display: flex; box-shadow: 0 0 0 3px var(--void); font: 800 18px/26px 'Barlow Condensed'; letter-spacing: 0.06em; }
+  .c .by b { background: var(--pc); color: var(--void); padding: 0 8px; font-weight: 800; } .c .by span { background: var(--ink-900); color: var(--paper); padding: 0 9px; }
+
+  /* the acting player's cursor: the stage-select reticle with a port-colour ring and the port chip at its tail */
+  .ret { position: absolute; left: 928px; top: 752px; width: 56px; height: 56px; z-index: 8; }
+  .ret::before, .ret::after { content: ''; position: absolute; background: var(--paper); box-shadow: 0 0 0 2px var(--void); }
+  .ret::before { left: 27px; top: 0; width: 3px; height: 56px; } .ret::after { top: 27px; left: 0; height: 3px; width: 56px; }
+  .ret i { position: absolute; inset: 10px; border: 3px solid var(--pc); border-radius: 50%; box-shadow: 0 0 0 2px var(--void), inset 0 0 0 2px var(--void); }
+  .ret b { position: absolute; left: 46px; top: 40px; padding: 0 9px; height: 26px; background: var(--pc); color: var(--void); font: 800 20px/26px 'Barlow Condensed'; transform: skewX(var(--slant)); box-shadow: 0 0 0 3px var(--void); }
+
+  .footer { left: 110px; right: 110px; bottom: 20px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.8: doors 400u; the centre column 480u with the game at 120u and the order 400u wide; band text 58u from x 140, countdown 68u ending at x 1300; five cards of 245u (six: 202u) */
+  body.s-r43 .vd { width: 400px; } body.s-r43 .vd.l { left: 60px; } body.s-r43 .vd.r { left: 980px; } body.s-r43 .vd .top { gap: 8px; padding: 0 10px; } body.s-r43 .vd .top .mono-l { font-size: 14px; }
+  body.s-r43 .set { left: 480px; width: 480px; } body.s-r43 .set .g { font-size: 120px; margin-top: 22px; } body.s-r43 .ord { width: 400px; margin-top: 30px; } body.s-r43 .ord .w { font-size: 23px; }
+  body.s-r43 .act { left: 140px; gap: 18px; } body.s-r43 .act .w { font-size: 58px; } body.s-r43 .clock { right: 140px; gap: 14px; } body.s-r43 .clock .t { font-size: 68px; } body.s-r43 .clock .trk { width: 150px; }
+  body.s-r43 .ghdr { left: 60px; width: 1320px; } body.s-r43 .strip { left: 84px; width: 1272px; gap: 12px; } body.s-r43 .c { width: 245px; } body.s-r43 .strip.six .c { width: 202px; }
+  body.s-r43 .c .th { background-position: -460px -26px; } body.s-r43 .strip.six .c .th { background-position: -482px -26px; } body.s-r43 .c .nm { font-size: 23px; padding: 0 14px; } body.s-r43 .strip.six .c .nm { font-size: 19px; padding: 0 10px; }
+  body.s-r43 .c .ph-tag { display: none; } body.s-r43 .ret { left: 692px; } body.s-r43 .ret[style] { left: 1227px !important; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg"></div><div class="bp-grid" style="opacity:.5"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono"><b>RANKED</b><i></i>SINGLES<i></i>STAGE STRIKE</div>
+  <div class="status mono"><span><span class="dot"></span>CONNECTED</span><span>31 MS</span><span>2 F DELAY</span></div>
+
+  <!-- P1's door. It carries the 6u signal frame while P1 must act, and is at 70% while P1 waits. -->
+  <div class="vd l p1" id="d1">
+    <div class="top"><span class="chip p1">P1</span><span class="mono-l">VSPR#417</span><span class="rk"><span class="rkb">Gold II</span><span class="rt tnum">1642.8</span></span></div>
+    <div class="field pfield"><div class="ht halftone"></div><div class="num">1</div>
+      <div class="fig flip"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMin meet"><use href="#man"/></svg></div><span class="ph-tag">LIVE 3D · STAND-IN</span>
+      <div class="cname"><small><svg class="em"><use href="#em1"/></svg>STAR FOX</small>Fox</div></div>
+    <div class="bot"><span class="tagn">Vesper</span><span class="st mono" data-in="std counterpick picked timeout"><b>TO ACT</b></span><span class="st mono" data-in="waiting">WAITING</span></div>
+  </div>
+
+  <div class="set">
+    <div class="k mono"><b>RANKED SINGLES</b> · BEST OF 3</div>
+    <div class="g" data-in="std waiting timeout">Game 1</div><div class="g" data-in="counterpick picked">Game 2</div>
+    <div class="sc mono" data-in="std waiting timeout"><span class="pp"><i></i><i></i></span><span>FIRST TO 2</span><span class="pp"><i></i><i></i></span></div>
+    <div class="sc mono" data-in="counterpick picked"><span class="pp p1"><i></i><i></i></span><span>NOVA LEADS 0 – 1</span><span class="pp p2"><i class="w"></i><i></i></span></div>
+    <div class="ord" data-in="std timeout">
+      <div class="done"><span class="mono">01</span><span class="chip p2">P2</span><span class="w">Nova struck 1</span><span class="e mono">DONE</span></div>
+      <div class="now"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper strikes 2</span><span class="e mono">NOW</span></div>
+      <div class="next"><span class="mono">03</span><span class="chip p2">P2</span><span class="w">Nova picks the stage</span><span class="e mono">NEXT</span></div>
+    </div>
+    <div class="ord" data-in="waiting">
+      <div class="now"><span class="mono">01</span><span class="chip p2">P2</span><span class="w">Nova strikes 1</span><span class="e mono">NOW</span></div>
+      <div class="next"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper strikes 2</span><span class="e mono">NEXT</span></div>
+      <div class="next"><span class="mono">03</span><span class="chip p2">P2</span><span class="w">Nova picks the stage</span><span class="e mono">NEXT</span></div>
+    </div>
+    <div class="ord" data-in="counterpick picked">
+      <div class="done"><span class="mono">01</span><span class="chip p2">P2</span><span class="w">Nova struck 1</span><span class="e mono">DONE</span></div>
+      <div class="now"><span class="mono">02</span><span class="chip p1">P1</span><span class="w">Vesper picks the stage</span><span class="e mono">NOW</span></div>
+    </div>
+  </div>
+
+  <div class="vd r p2" id="d2">
+    <div class="top"><span class="chip p2">P2</span><span class="mono-l">NOVA#404</span><span class="rk"><span class="rkb">Platinum I</span><span class="rt tnum">1712.3</span></span></div>
+    <div class="field pfield"><div class="ht halftone"></div><div class="num">2</div>
+      <div class="fig"><svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMin meet"><use href="#man"/></svg></div><span class="ph-tag">LIVE 3D · STAND-IN</span>
+      <div class="cname"><small><svg class="em"><use href="#em2"/></svg>FIRE EMBLEM</small>Marth</div></div>
+    <div class="bot"><span class="tagn">Nova</span><span class="st mono" data-in="std counterpick picked timeout">WAITING</span><span class="st mono" data-in="waiting"><b>TO ACT</b></span></div>
+  </div>
+
+  <!-- the turn band: its one end-cap is on the acting player's side -->
+  <div class="band" data-in="std counterpick picked timeout"></div><div class="band r" data-in="waiting"></div>
+  <div class="act" data-in="timeout">
+    <span class="w">Time · struck at random</span>
+    <span class="pg"><span class="b"><i class="on"></i><i class="on"></i></span><span class="mono">2 OF 2 STRUCK</span></span>
+  </div>
+  <div class="act" data-in="picked">
+    <span class="w">Vesper picked Pokemon Stadium</span>
+  </div>
+  <div class="act" data-in="std">
+    <span class="w">Vesper strikes 2 stages</span>
+    <span class="pg"><span class="b"><i class="on"></i><i></i></span><span class="mono">1 OF 2 STRUCK</span></span>
+  </div>
+  <div class="act" data-in="waiting">
+    <span class="w">Nova strikes 1 stage</span>
+    <span class="pg"><span class="b"><i></i></span><span class="mono">0 OF 1 STRUCK</span></span>
+  </div>
+  <div class="act" data-in="counterpick">
+    <span class="w">Vesper picks the stage</span>
+    <span class="pg"><span class="b"><i></i></span><span class="mono">5 STAGES OPEN</span></span>
+  </div>
+  <div class="clock" data-in="std">
+    <span class="lb"><span class="mono">TIME TO ACT · <b>HURRY</b></span><span class="trk"><i></i></span></span>
+    <span class="t"><b>0</b>:<b>0</b><b>8</b></span>
+  </div>
+  <div class="clock last" data-in="timeout">
+    <span class="lb"><span class="mono">TIME TO ACT · <b>TIME UP</b></span><span class="trk"><i style="width:0"></i></span></span>
+    <span class="t"><b>0</b>:<b>0</b><b>0</b></span>
+  </div>
+  <div class="clock calm" data-in="waiting">
+    <span class="lb"><span class="mono">TIME TO ACT</span><span class="trk"><i></i></span></span>
+    <span class="t"><b>0</b>:<b>2</b><b>3</b></span>
+  </div>
+  <div class="clock last" data-in="counterpick">
+    <span class="lb"><span class="mono">TIME TO ACT · <b>LAST SECONDS</b></span><span class="trk"><i></i></span></span>
+    <span class="t"><b>0</b>:<b>0</b><b>4</b></span>
+  </div>
+
+  <div class="ghdr mono" data-in="std timeout"><b>STARTERS</b><span>2 OF 5 STRUCK</span><i></i></div>
+  <div class="ghdr mono" data-in="waiting"><b>STARTERS</b><span>0 OF 5 STRUCK</span><i></i></div>
+  <div class="ghdr mono" data-in="counterpick picked"><b>LEGAL STAGES</b><span>1 OF 6 STRUCK</span><i></i></div>
+  <div class="strip" data-in="timeout">
+    <div class="c"><i class="th s2"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div class="c struck p1"><i class="th s1"></i><span class="by"><b>P1</b><span>STRUCK · TIME</span></span><div class="nm">Battlefield</div></div>
+    <div class="c"><i class="th s3"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
+    <div class="c struck p1"><i class="th s4"></i><span class="by"><b>P1</b><span>STRUCK</span></span><div class="nm">Dream Land</div></div>
+    <div class="c struck p2"><i class="th s5"></i><span class="by"><b>P2</b><span>STRUCK</span></span><div class="nm">Fountain of Dreams</div></div>
+  </div>
+  <div class="strip" data-in="std">
+    <div class="c"><i class="th s2"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div class="c"><i class="th s1"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Battlefield</div></div>
+    <div class="c hov p1"><i class="th s3"></i><div class="nm">Yoshi's Story<b class="gc a" style="width:26px;height:26px;font-size:14px;background:var(--void);color:var(--p1)">A</b></div></div>
+    <div class="c struck p1"><i class="th s4"></i><span class="by"><b>P1</b><span>STRUCK</span></span><div class="nm">Dream Land</div></div>
+    <div class="c struck p2"><i class="th s5"></i><span class="by"><b>P2</b><span>STRUCK</span></span><div class="nm">Fountain of Dreams</div></div>
+  </div>
+  <div class="strip" data-in="waiting">
+    <div class="c"><i class="th s2"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Final Destination</div></div>
+    <div class="c"><i class="th s1"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Battlefield</div></div>
+    <div class="c"><i class="th s3"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Yoshi's Story</div></div>
+    <div class="c"><i class="th s4"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Dream Land</div></div>
+    <div class="c"><i class="th s5"></i><span class="ph-tag">PICTURE · STAND-IN</span><div class="nm">Fountain of Dreams</div></div>
+  </div>
+  <div class="strip six" data-in="counterpick picked">
+    <div class="c"><i class="th s2"></i><div class="nm">Final Destination</div></div>
+    <div class="c struck p2"><i class="th s1"></i><span class="by"><b>P2</b><span>STRUCK</span></span><div class="nm">Battlefield</div></div>
+    <div class="c"><i class="th s3"></i><div class="nm">Yoshi's Story</div></div>
+    <div class="c"><i class="th s4"></i><div class="nm">Dream Land</div></div>
+    <div class="c"><i class="th s5"></i><div class="nm">Fountain of Dreams</div></div>
+    <div class="c hov p1"><i class="th s6"></i><span class="badge">FROZEN</span><div class="nm">Pokemon Stadium<b class="gc a" style="width:26px;height:26px;font-size:14px;background:var(--void);color:var(--p1)">A</b></div></div>
+  </div>
+  <div class="ret p1" data-in="std"><i></i><b>P1</b></div>
+  <div class="ret p1" data-in="counterpick" style="left:1628px"><i></i><b>P1</b></div>
+
+  <div class="footer">
+    <span class="hint" data-in="std"><b class="gc a">A</b>Strike</span><span class="hint" data-in="counterpick"><b class="gc a">A</b>Pick</span><span class="hint" data-in="picked timeout" style="color:var(--haze)">One moment</span>
+    <span class="hint" data-in="std counterpick"><b class="gc stk"></b>Move</span>
+    <span class="hint" data-in="waiting" style="color:var(--haze)">Waiting for Nova</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">4 STOCK · 8:00 · ITEMS OFF · UCF 0.84</span>
+  </div>
+</div>
+<div class="note">RANKED SET, STAGE STRIKE · DIRECTION 6.8 · mockup round 2 · style frame, not a game capture · the figures stand in for the live 3D fighters and the cards for stage pictures (original stand-ins, no game art); tags, ranks and numbers are invented</div>
+<script src="_man.js"></script>
+<script src="_emblems.js"></script>
+<script src="_stage.js"></script>
+<script>
+(function () {
+  var all = ['waiting', 'counterpick', 'picked', 'timeout'];
+  function apply() {
+    var st = 'std';
+    all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+    var hv = document.querySelector('.strip.six .c.hov'); if (hv) hv.classList.toggle('pk', st === 'picked');
+    document.getElementById('d1').className = 'vd l p1 ' + (st === 'waiting' ? 'wait' : 'toact');
+    document.getElementById('d2').className = 'vd r p2 ' + (st === 'waiting' ? 'toact' : 'wait');
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
+</body>
+</html>

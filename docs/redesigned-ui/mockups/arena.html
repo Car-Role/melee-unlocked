@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Arena room</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_host.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.27). The arena room (arena_panel). Inside a room both players see the game's own
+     select (decision 14), so the room lives outside the picture: default = in the two black bars beside a 4:3
+     picture; #wide = one sheet on the right edge when the picture fills the window; #turn = your turn (also #wide turn). A tool: tokens only. */
+  .stage { background: var(--void); }
+  .pic { position: absolute; left: 240px; top: 0; width: 1440px; height: 1080px; background: #14172f; box-shadow: inset 0 0 0 1px var(--ink-500); }
+  body.s-wide .pic { left: 0; width: 1920px; }
+  .pic i { position: absolute; display: block; background: #1b1f40; }
+  .pic i.d { background: #20254c; } .pic i.h { background: #232853; }
+  .pic .t { position: absolute; left: 8%; right: 8%; top: 13%; height: 37%; display: grid; grid-template-columns: repeat(9, 1fr); grid-auto-rows: 1fr; gap: 8px; } .pic .t i { position: static; }
+  .pic .t i:nth-child(n+19) { transform: translateX(52%); } .pic .t i:nth-child(n+27) { visibility: hidden; }
+  .pic .ph-tag { left: 50%; top: 54%; transform: translate(-50%, -50%); font-size: 12px; color: rgba(244,246,255,0.6); background: #14172f; padding: 6px 12px; }
+  .bar { position: absolute; top: 0; width: 240px; height: 1080px; padding: 40px 20px 0; background: var(--ink-900); }
+  .bar.l { left: 0; box-shadow: inset -1px 0 0 var(--ink-500); } .bar.r { right: 0; box-shadow: inset 1px 0 0 var(--ink-500); }
+  body.s-wide .bar { left: auto; right: 0; width: 340px; padding: 32px 28px 0; box-shadow: -3px 0 0 var(--void), inset 1px 0 0 var(--ink-500); }
+  body.s-wide .bar.l { height: 500px; } body.s-wide .bar.r { top: 500px; height: 580px; padding-top: 0; } body.s-wide .q.st { display: none; }
+  .lb { display: flex; justify-content: space-between; align-items: baseline; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); margin-top: 30px; padding-bottom: 10px; border-bottom: 1px solid rgba(244,246,255,0.22); }
+  .lb .mono { color: var(--mist); letter-spacing: 0.06em; }
+  .code { margin-top: 8px; font: 500 22px/1 'JetBrains Mono'; letter-spacing: 0.04em; color: var(--paper); }
+  .in { margin-top: 12px; display: flex; align-items: center; gap: 8px; color: var(--ok); }
+  .p { height: 48px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(244,246,255,0.08); }
+  .p .chip { height: 24px; font-size: 17px; padding: 0 8px; } .p .n { font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
+  .p .s { margin-left: auto; font: 800 44px/1 'Barlow Condensed'; }
+  .p { height: 56px; } .p.lead { box-shadow: inset 4px 0 0 var(--paper); padding-left: 10px; margin-left: -10px; }
+  .first { margin-top: 10px; color: var(--haze); }
+  body:not(.s-turn) .o-turn, body.s-turn .o-wait { display: none !important; }
+  .now { margin-top: 14px; background: var(--signal); color: var(--signal-ink); transform: skewX(var(--slant)); box-shadow: 6px 6px 0 var(--signal-deep); padding: 10px 14px 12px; }
+  .now b { display: block; font: 800 40px/0.9 'Barlow Condensed'; text-transform: uppercase; white-space: nowrap; } .now span { display: block; margin-top: 6px; font: 700 13px/16px 'JetBrains Mono'; letter-spacing: 0.06em; }
+  .cdn { margin-top: 18px; display: flex; align-items: center; gap: 12px; font: 700 34px/1 'Barlow Condensed'; } .cdn i { flex: 1; height: 8px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; } .cdn i::after { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 55%; background: var(--signal); }
+  .q { height: 42px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid rgba(244,246,255,0.08); padding: 0 8px; margin: 0 -8px; }
+  .q .mono { color: var(--haze); width: 18px; } .q .n { font: 700 24px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; color: var(--mist); }
+  .q .t { margin-left: auto; font: 500 12px/1 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--haze); }
+  .q.me { background: var(--paper); border-bottom-color: transparent; } .q.me .n, .q.me .mono, .q.me .t { color: var(--void); } .q.me .n { font-weight: 800; }
+  .q.st .n { color: var(--haze); font-weight: 600; }
+  .rules { position: absolute; left: 20px; right: 20px; bottom: 30px; color: var(--haze); line-height: 20px; } .rules b { color: var(--mist); font-weight: 500; }
+  body.s-wide .rules { display: none; }
+  .place { margin-top: 14px; font: 800 56px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .place + .mono { display: block; margin-top: 10px; color: var(--mist); }
+  .wu { margin-top: 22px; } .wu .h-bt { height: 44px; gap: 10px; } .wu .h-bt .gc { transform: skewX(var(--unslant)) scale(0.9); border-color: var(--void); color: var(--void); }
+  .cm { height: 44px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid rgba(244,246,255,0.08); font: 600 14px/1 'Barlow'; letter-spacing: 0.08em; text-transform: uppercase; color: var(--mist); white-space: nowrap; }
+  .cm .gc { flex: none; transform: scale(0.86); margin: 0 -2px; } .cm.dis { opacity: 0.35; }
+  .leave { position: absolute; left: 20px; right: 20px; bottom: 30px; } .leave .mono { display: block; margin-top: 12px; color: var(--haze); }
+  body.s-wide .leave { left: 28px; right: 28px; bottom: 24px; } body.s-wide .bar.r .lb:first-child { margin-top: 18px; }
+  body.s-wide .place { font-size: 56px; } body.s-wide .cm { height: 38px; } body.s-wide .q { height: 38px; } body.s-wide .p { height: 44px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="pic">
+    <i class="h" style="left:8%;top:4%;width:30%;height:5%"></i><i class="h" style="left:40%;top:4%;width:52%;height:5%"></i>
+    <div class="t"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <i class="d" style="left:8%;top:58%;width:19%;height:34%"></i><i class="d" style="left:29.6%;top:58%;width:19%;height:34%"></i><i class="d" style="left:51.3%;top:58%;width:19%;height:34%"></i><i class="d" style="left:73%;top:58%;width:19%;height:34%"></i>
+    <span class="ph-tag">GAME PICTURE · THE GAME'S OWN CHARACTER SELECT (DECISION 14) · STAND-IN</span>
+  </div>
+
+  <div class="bar l">
+    <div class="mono c-haze">ARENA ROOM</div>
+    <div class="code">KITE-7Q2</div>
+    <div class="in mono"><span class="dia"></span>5 IN THE ROOM</div>
+    <div class="lb">On stage<span class="mono">GAME 4</span></div>
+    <div class="p lead"><span class="chip p1">P1</span><span class="n">Kite</span><span class="s">2</span></div>
+    <div class="p"><span class="chip p2">P2</span><span class="n">Nova</span><span class="s">1</span></div>
+    <div class="first mono o-wait">FIRST TO 3 · KITE LEADS</div><div class="first mono o-turn">KITE STAYS ON</div>
+    <div class="lb">The line<span class="mono">3</span></div>
+    <div class="q me"><span class="mono">01</span><span class="n">Vesper</span><span class="t">YOU</span></div>
+    <div class="q"><span class="mono">02</span><span class="n">Juno</span></div>
+    <div class="q"><span class="mono">03</span><span class="n">Halo</span><span class="t">WARMING UP</span></div>
+    <div class="lb">In the stands<span class="mono">2</span></div>
+    <div class="q st"><span class="mono"></span><span class="n">Rook</span></div>
+    <div class="q st"><span class="mono"></span><span class="n">Sable</span></div>
+    <div class="rules mono"><b>RULES</b><br>4 STOCK · 8:00<br>WINNER STAYS ON</div>
+  </div>
+
+  <div class="bar r">
+    <div class="lb" style="margin-top:0">Your place</div>
+    <div class="o-wait"><div class="place">Next up</div><span class="mono" style="display:block;margin-top:10px;color:var(--mist)">PLAYS THE WINNER OF GAME 4</span>
+    <div class="wu"><span class="h-bt pri"><b class="gc lr">R</b>Warm up</span></div></div>
+    <div class="o-turn"><div class="now"><b>Your turn</b><span>VS KITE · PORT 2</span></div>
+    <div class="cdn"><i></i>0:03</div></div>
+    <div class="lb">Room</div>
+    <div class="cmds">
+      <div class="cm"><b class="gc x">X</b>Give up my spot</div>
+      <div class="cm"><b class="gc y">Y</b>Rules</div>
+      <div class="cm"><b class="gc z">Z</b>Add a friend</div>
+      <div class="cm dis"><b class="gc a">A</b>Ask to play</div>
+      <div class="cm"><b class="gc lr">R</b>Doubles</div>
+      <div class="cm"><b class="gc b">B</b>Close</div>
+    </div>
+    <div class="leave"><span class="h-bt dng sm">Leave the room</span><span class="mono">A TWICE TO LEAVE</span></div>
+  </div>
+</div>
+<div class="note">ARENA ROOM · DIRECTION 6.27 · mockup round 3 · style frame, not a game capture · #wide, #turn · the game picture is a stand-in for the game's own select; tags are invented</div>
+<script src="_stage.js"></script>
+</body>
+</html>

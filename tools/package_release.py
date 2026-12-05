@@ -555,7 +555,8 @@ def main():
         shutil.copy2(recipes, folder / "shadercache/recipes.bin")
         print(f"pipeline recipes: {recipes} ({recipes.stat().st_size} bytes)")
     # Vulkan: the warmed SPIR-V and its pipeline recipes, from a run on Vulkan with this build
-    # (gx_vulkan.cpp prewarm_pipelines). SPIR-V is the same on every GPU and driver; pipelines.bin is
+    # (gx_vulkan.cpp prewarm_pipelines) and tools/vk_warm_cache.py, which passes through an off-screen
+    # fighter at every MSAA count so the magnifier's lens never needs its stand-in in a first session. SPIR-V is the same on every GPU and driver; pipelines.bin is
     # the driver's own and stays out. The recipes ship as vk_recipes.shipped.bin so extracting an
     # update never overwrites the player's own vk_recipes.bin.
     ship_vulkan_cache(ROOT / "shadercache/vulkan-v1", folder / "shadercache/vulkan-v1")

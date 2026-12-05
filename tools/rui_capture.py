@@ -398,6 +398,10 @@ OVERRIDES = {
     "size_teams": "names=ACE,RIVAL,PUFF,SAGE;dmg=52,0,187,87;stocks=3,4,1,2;hits=3:9@290",
     # In-match notifications pushed on the overlay's 200th match frame (tone|title|body|prompt@frame).
     "size_toasts": "toast=p2|SAGE IS ONLINE||1@200/warn|CONNECTION UNSTABLE|142 ms|0@200",
+    # The band banners forced in mid-match (review round 4, F16): their entrance timed on every aspect.
+    "banner_complete_at": "banner=complete;banner_at=300",
+    "banner_failure_at": "banner=failure;banner_at=300",
+    "banner_sudden_at": "banner=sudden;banner_at=300",
 }
 MATRIX_DAMAGE = (0, 60, 120, 180)
 
@@ -750,6 +754,16 @@ for _size, _mod in (("std", ""), ("compact", "+compact")):
         ("size_%s" % _size, "toast_4p", "match", "four+ov:size_4p+ov:size_toasts" + _mod, "02:02", 320, "still", "HUD size %s: two notifications in a four-player match" % _size),
         ("size_%s" % _size, "toast_2p", "match", "hud+ov:size_2p+ov:size_toasts" + _mod, "02:02", 320, "still", "HUD size %s: two notifications in a 1v1" % _size),
     ]
+# Review round 4 (docs/redesigned-ui/reviews/round4.md, F16): COMPLETE, FAILURE and SUDDEN DEATH forced
+# 300 frames into a match, so the frame a band is first drawn on is timed in every aspect set. The still
+# runs another variant ('+r2' changes nothing), which adds a probe run.
+for _key, _b, _name in (("complete", 6, "COMPLETE"), ("failure", 7, "FAILURE"), ("sudden", 2, "SUDDEN DEATH")):
+    SHOTS += [
+        ("burst_banner", "%s_at" % _key, "match", "hud+ov:banner_%s_at" % _key, "ev:banner=%d" % _b, -2, "burst",
+         "%s in, forced 300 frames into the match" % _name),
+        ("banner", "%s_at" % _key, "match", "hud+ov:banner_%s_at+r2" % _key, "ev:banner=%d" % _b, 40, "still",
+         "%s at rest, forced 300 frames into the match" % _name),
+    ]
 # The vanilla Training menu, one still per value of every row (review round 2, ruling 1). Run with
 # --rui off; the wording of the Redesigned Training pause is transcribed from these.
 for _raw, _n in TRAINING_VALUES.items():
@@ -934,6 +948,8 @@ class Runner:
             shutil.rmtree(d)
         (d / "user").mkdir(parents=True)
         extra_settings = ["%s %s" % (k[len("RUI_SETTING_"):], v) for k, v in env_extra.items() if k.startswith("RUI_SETTING_")]
+        if self.args.msaa:
+            extra_settings.append("msaa %d" % self.args.msaa)
         extra_settings += [kv.replace("=", " ", 1) for kv in self.args.setting]   # --setting, last: it wins
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
@@ -963,7 +979,18 @@ class Runner:
             # Vulkan keeps a start marker in its shader cache folder (two unfinished starts and the game
             # falls back to Direct3D 12). Parallel runs sharing the default ./shadercache read each
             # other's markers, so each run gets its own.
-            cmd += ["--shader-cache", str(d / "shadercache")]
+            # --shader-cache DIR (with --jobs 1): every run builds into one cache, as a packaging warm
+            # run does (tools/vk_warm_cache.py). --vk-seed DIR: each run starts from a release's shipped
+            # Vulkan cache (its SPIR-V and recipes), as a player's first session does.
+            cache = Path(self.args.shader_cache).resolve() if self.args.shader_cache else d / "shadercache"
+            if self.args.vk_seed and not self.args.shader_cache:
+                seed, vk = Path(self.args.vk_seed), cache / "vulkan-v1"
+                vk.mkdir(parents=True, exist_ok=True)
+                for spv in seed.glob("*.spv"):
+                    shutil.copy2(spv, vk / spv.name)
+                shipped = seed / "vk_recipes.shipped.bin"
+                shutil.copy2(shipped if shipped.is_file() else seed / "vk_recipes.bin", vk / "vk_recipes.shipped.bin")
+            cmd += ["--shader-cache", str(cache)]
         if capture:
             cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture[0])]
             if capture[1] > 1:
@@ -1144,6 +1171,9 @@ def main():
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
     ap.add_argument("--stage", choices=sorted(STAGE_VARIANTS),
                     help="play every match route on this stage instead of Battlefield (e.g. ys, dl, fod)")
+    ap.add_argument("--msaa", type=int, choices=[1, 2, 4, 8], help="multisampling of the captured runs (default: the settings' own)")
+    ap.add_argument("--shader-cache", help="Vulkan: one shader cache folder for every run (use with --jobs 1)")
+    ap.add_argument("--vk-seed", help="Vulkan: seed each run's cache from this folder (*.spv and vk_recipes[.shipped].bin)")
     ap.add_argument("--exe", type=Path)
     ap.add_argument("--setting", action="append", default=[], metavar="KEY=VALUE",
                     help="add a settings line to every run, after the harness's own (it wins); repeatable")
@@ -1348,6 +1378,15 @@ def main():
             r.get("why") or r.get("warning") or ("sim frame %s, scene %s" % (r.get("sim_frame"), r.get("scene_at_capture"))
                                                  if r.get("sim_frame") is not None else "")))
     (out / "index.md").write_text("\n".join(md) + "\n", encoding="utf-8")
+    # Every frame of every run (DIRECTION.md section 9; review round 4, F19), linked from index.md.
+    try:
+        import rui_measure
+        b = rui_measure.budget_report(out)
+        rui_measure.link_index(out)
+        print("budget: %d runs, %d match frames, %d scored event frames -> %s" %
+              (b["runs"], b["match_frames"], len(b["scored"]), out / "budget.md"))
+    except Exception as e:   # the captures stand without it
+        print("budget report failed: %s" % e)
     if not args.keep_work:
         shutil.rmtree(out / "_bin", ignore_errors=True)
     got = sum(1 for r in records if r.get("file"))

@@ -6,8 +6,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
 <link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
 <style>
-  /* scrim: flat ink, no blur required. Optional engine blur (P3) only softens what is behind it. */
+  /* DIRECTION 6.11. Melee's pause is not a menu, so this is a command sheet: every row is an action with its own buttons
+     beside it, no index numbers, no legend, nothing that looks selectable. States (mockup round 3 added all but the first
+     and the last):
+       (none)     P1 pauses a 1v1          #none    nobody is known to have paused: paper
+       #p3 four   P3 pauses a four-player match; Retry in place of Hide HUD; the Camera row is not allowed and is left out
+       #camera    the stick is moving the camera: the blade is away, the brackets and the readout stay
+       #training  the Training pause, the one pause that is a menu */
+  body { --pp: var(--p1); --ppd: var(--p1d); --bw: 760px; }
+  body.s-p3 { --pp: var(--p3); --ppd: var(--p3d); }
+  body.s-none { --pp: var(--paper); --ppd: rgba(5,6,15,0.55); }
+  body.s-training { --bw: 900px; }
   .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); animation: fadein var(--t-fast) linear both; }
   @keyframes fadein { from { opacity: 0; } }
 
@@ -17,37 +28,85 @@
   .vf i { position: absolute; width: 64px; height: 64px; border: 4px solid var(--paper); }
   .vf i:nth-child(1) { left: 0; top: 0; border-right: 0; border-bottom: 0; } .vf i:nth-child(2) { right: 0; top: 0; border-left: 0; border-bottom: 0; }
   .vf i:nth-child(3) { left: 0; bottom: 0; border-right: 0; border-top: 0; } .vf i:nth-child(4) { right: 0; bottom: 0; border-left: 0; border-top: 0; }
+  body.s-four .vf i:nth-child(3), body.s-four .vf i:nth-child(4) { bottom: 236px; }      /* a plate is within 12u of a bracket: both bottom brackets rise to y 800 */
   .rec { position: absolute; right: 84px; top: 70px; display: flex; align-items: center; gap: 14px; color: var(--paper); }
   .rec .bars { display: flex; gap: 5px; } .rec .bars i { width: 7px; height: 22px; background: var(--paper); }
   .rec .mono-l b { color: var(--haze); font-weight: 500; }
 
-  /* the blade: one slanted panel from the left edge, edged in the pauser's port colour */
-  .blade-p { position: absolute; left: -140px; top: -40px; bottom: -40px; width: 760px; transform: skewX(var(--slant)); transform-origin: 0 100%;
-    background: rgba(10,12,28,0.95); box-shadow: 14px 0 0 var(--p1), 26px 0 0 rgba(5,6,15,0.5); animation: bladein var(--t-base) var(--e-snap) both; }
-  @keyframes bladein { from { transform: skewX(var(--slant)) translateX(-760px); } }
+  /* the blade: one slanted panel from the left edge, 760u wide at mid-height, edged 14u in the pauser's port colour.
+     Where a HUD mark can sit on it the edge is void instead, cut on a horizontal, so no digit ever sits on a saturated
+     stripe: inside the HUD band (below y 820) and, mockup round 3, in the timer's band (above y 110; y 170 in Training,
+     where the counters stand). */
+  .blade-p, .blade-v { position: absolute; left: -140px; top: -40px; bottom: -40px; width: calc(var(--bw) + 45px); transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .blade-p { background: rgba(10,12,28,0.95); box-shadow: 14px 0 0 var(--pp); animation: bladein var(--t-base) var(--e-snap) both; }
+  .blade-v { box-shadow: 14px 0 0 var(--void); }
+  .blade-v.lo { clip-path: inset(860px -20px 0 0); } .blade-v.hi { clip-path: inset(0 -20px calc(100% - 150px) 0); }
+  body.s-training .blade-v.hi { clip-path: inset(0 -20px calc(100% - 210px) 0); }
+  @keyframes bladein { from { transform: skewX(var(--slant)) translateX(-300px); } }
   .blade-p .bp-grid { opacity: 0.5; }
-  .pmenu { position: absolute; left: 110px; top: 150px; width: 560px; animation: fadein var(--t-fast) linear both; animation-delay: 40ms; }
-  .who { display: flex; align-items: center; gap: 14px; color: var(--mist); }
-  .ttl { margin-top: 14px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; letter-spacing: -0.005em; }
-  .rows { margin-top: 44px; position: relative; }
-  .mrow { position: relative; height: 84px; display: flex; align-items: center; gap: 22px; padding-left: 4px;
-    animation: rin var(--t-base) var(--e-snap) both; }
-  .mrow:nth-child(2) { animation-delay: 24ms; } .mrow:nth-child(3) { animation-delay: 48ms; } .mrow:nth-child(4) { animation-delay: 72ms; } .mrow:nth-child(5) { animation-delay: 96ms; }
-  @keyframes rin { from { opacity: 0; transform: translateX(-22px); } }
-  .mrow .mono { color: var(--haze); width: 26px; position: relative; z-index: 2; }
-  .mrow .n { font: 700 56px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; }
-  .mrow .k { margin-left: auto; margin-right: 40px; position: relative; z-index: 2; color: var(--haze); display: flex; gap: 8px; align-items: center; }
-  .mrow.sel .n { color: var(--void); font-weight: 800; font-size: 68px; } .mrow.sel .mono { color: var(--void); font-weight: 700; }
-  .selp { position: absolute; left: -260px; top: 0; width: 840px; height: 84px; background: var(--p1); transform: skewX(var(--slant));
-    box-shadow: 8px 8px 0 var(--p1d); animation: platein var(--t-base) var(--e-snap) both; transform-origin: 0 50%; }
-  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
-  .mrow.danger .n { color: var(--danger); opacity: 0.9; }
-  .legend { position: absolute; left: 110px; bottom: 60px; width: 500px; display: grid; gap: 12px; color: var(--mist); }
-  .legend div { display: flex; align-items: center; gap: 12px; font: 600 16px/1 'Barlow'; letter-spacing: 0.08em; text-transform: uppercase; }
-  .legend .keys { display: flex; gap: 5px; width: 190px; }
+  body.s-camera .blade-p, body.s-camera .blade-v, body.s-camera .match { display: none; }
 
-  /* HUD stays above the scrim, frozen and fully legible */
+  /* everything on the blade is clipped to the blade's current shape on every frame of the open (round 2): the clip slides with it */
+  .match, .train { position: absolute; inset: 0; animation: bladeclip var(--t-base) var(--e-snap) both; }
+  @keyframes bladeclip { from { clip-path: polygon(0 0, calc(var(--bw) - 183px) 0, calc(var(--bw) - 374px) 100%, 0 100%); } to { clip-path: polygon(0 0, calc(var(--bw) + 117px) 0, calc(var(--bw) - 74px) 100%, 0 100%); } }
+  .pmenu { position: absolute; left: 110px; top: 150px; }
+  .who { display: flex; align-items: center; gap: 14px; color: var(--mist); }
+  .who .chip { background: var(--pp); }
+  .ttl { margin-top: 14px; font: 800 150px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; letter-spacing: -0.005em; }
+
+  /* rows of 84u from y 362: the action's name at x 110, its buttons right-aligned on a line parallel to the blade's edge */
+  .rows { position: absolute; left: 110px; top: 362px; width: 520px; }
+  .mrow { position: relative; height: 84px; display: flex; align-items: center; }
+  .mrow .n { font: 700 56px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; white-space: nowrap; }
+  .mrow .k { position: absolute; right: calc(var(--i) * 14.8px); top: 0; bottom: 0; z-index: 2; color: var(--haze); display: flex; gap: 8px; align-items: center; }
+  .mrow.pri .n { color: var(--void); font-weight: 800; font-size: 68px; }
+  .mrow.pri .gc.st { background: var(--void); border-color: var(--void); color: var(--pp); height: 30px; font-size: 15px; padding: 0 12px; border-radius: 15px; }
+  .selp { position: absolute; left: -260px; top: 0; width: 846px; height: 84px; background: var(--pp); transform: skewX(var(--slant)); box-shadow: 8px 8px 0 var(--ppd); transform-origin: 0 50%; }
+  /* Quit: mockup round 3. Not danger type: with P1 pausing, a red Continue plate sat over a red Quit. The row is mist like
+     the others and is marked by a 6u danger bar and the word; the four-button chord is what makes it safe. */
+  .mrow.quit::before { content: ''; position: absolute; left: -24px; top: 20px; width: 6px; height: 44px; background: var(--danger); transform: skewX(var(--slant)); }
+  .mrow.quit .n { color: var(--paper); }
+  .v-p3 { display: none; } body.s-p3 .v-p3 { display: block; } body.s-p3 .v-std { display: none; }
+  .w-none { display: none; } body.s-none .w-none { display: flex; } body.s-none .w-std { display: none; }
+  body.s-p3 .w-p3 { display: flex; } .w-p3 { display: none; } body.s-p3 .w-std { display: none; }
+
+  /* ---------- #training: the Training pause, a real menu with a cursor (the game's own words, training-wording.md) ---------- */
+  .train { display: none; } body.s-training .train { display: block; } body.s-training .match { display: none; }
+  .train .pmenu { top: 132px; } .train .ttl { font-size: 120px; }
+  .trows { position: absolute; left: 110px; top: 282px; width: 660px; }
+  .trow { position: relative; height: 58px; display: flex; align-items: center; }
+  .trow .n { font: 700 46px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--mist); transform: skewX(var(--slant)); transform-origin: 0 100%; position: relative; z-index: 2; white-space: nowrap; }
+  /* a value sits in a fixed cell of 250u with its arrows at the cell's ends, so every left arrow lies on one line and every right arrow on another */
+  .trow .val { position: absolute; right: calc(var(--i) * 10.2px); width: 250px; top: 0; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+    font: 800 32px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; color: var(--paper); }
+  .trow .val span { transform: skewX(var(--slant)); } .trow .val small { font-size: 0.6em; font-weight: 800; } .trow .val .x { font-size: 1.25em; line-height: 0; }
+  .trow .val i { width: 0; height: 0; border: 7px solid transparent; } .trow .val i.l { border-right: 9px solid var(--haze); border-left: 0; } .trow .val i.r { border-left: 9px solid var(--haze); border-right: 0; }
+  .trow.sel .n { color: var(--void); font-weight: 800; } .trow.sel .val { color: var(--void); } .trow.sel .val i.l { border-right-color: var(--void); } .trow.sel .val i.r { border-left-color: var(--void); }
+  .tsel { position: absolute; left: -260px; top: 0; width: 990px; height: 58px; background: var(--pp); transform: skewX(var(--slant)); box-shadow: 8px 8px 0 var(--ppd); transform-origin: 0 50%; }
+  .tleg { position: absolute; left: 110px; top: 764px; display: flex; gap: 26px; color: var(--mist); }
+  .tleg span { display: flex; align-items: center; gap: 10px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); }
+
+  /* the frozen HUD: above the scrim and above the blade, at full strength */
   .hudlayer { position: absolute; inset: 0; }
+  .h-four, .h-train { display: none; } body.s-four .h-four, body.s-training .h-train { display: block; } body.s-four .h-two, body.s-training .h-two { display: none; }
+  .cols .pl { width: 300px; transform: skewX(var(--slant)) scale(0.8); text-align: left; transform-origin: 0 100%; } .cols .pl .stocks { padding-left: 10px; }
+  /* Training counters (6.18), drawn like the plates: over the blade */
+  .ct { position: absolute; top: 30px; width: 300px; margin-left: -150px; text-align: center; transform: skewX(var(--slant)); }
+  .ct .v { display: inline-flex; align-items: baseline; font: 700 68px/1 'Barlow Condensed'; color: var(--paper); }
+  .ct .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; } .ct .v small { font-size: 0.58em; font-weight: 700; margin-left: 3px; }
+  .ct .l { display: block; width: max-content; margin: 6px auto 0; height: 26px; padding: 0 12px; background: rgba(10,12,28,0.94); box-shadow: 0 0 0 3px var(--void); border-bottom: 3px solid var(--paper);
+    font: 700 18px/23px 'Barlow Condensed'; letter-spacing: 0.08em; color: var(--paper); text-transform: uppercase; }
+  .ct.hero .v { font-size: 96px; font-weight: 800; line-height: 0.84; } .ct.hero .v b { font-weight: 800; } .ct.hero { top: 26px; } .ct.side { top: 54px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.11: the blade is 400u wide at the bottom edge (590u at the top), so its edge passes left of the timer and of a two-digit
+     console plate. Content starts at x 60 and scales by 0.8; glyphs stay at 1.0; a row's buttons end 40u inside the edge. */
+  body.s-r43 { --bw: 495px; } body.s-r43.s-training { --bw: 640px; }
+  body.s-r43 .pmenu { left: 60px; } body.s-r43 .ttl { font-size: 120px; }
+  body.s-r43 .rows { left: 60px; top: 330px; width: 433px; } body.s-r43 .mrow { height: 68px; } body.s-r43 .mrow .n { font-size: 46px; } body.s-r43 .mrow.pri .n { font-size: 56px; }
+  body.s-r43 .mrow .k { right: calc(var(--i) * 12px); } body.s-r43 .selp { height: 68px; width: 706px; }
+  body.s-r43 .train .ttl { font-size: 96px; } body.s-r43 .trows { left: 60px; top: 262px; width: 588px; } body.s-r43 .trow { height: 50px; } body.s-r43 .trow .n { font-size: 37px; }
+  body.s-r43 .trow .val { right: calc(var(--i) * 8.8px); width: 220px; } body.s-r43 .tsel { height: 50px; width: 862px; } body.s-r43 .tleg { left: 60px; top: 690px; gap: 14px; }
 </style>
 </head>
 <body>
@@ -58,11 +117,15 @@
     <div class="plat" style="left:560px;top:540px;width:240px;height:18px"></div>
     <div class="plat" style="left:1120px;top:540px;width:240px;height:18px"></div>
     <div class="plat" style="left:840px;top:392px;width:240px;height:18px"></div>
-    <div class="fighter" style="left:900px;top:592px"></div>
+    <div class="fighter" style="left:1010px;top:592px"></div>
     <div class="fighter" style="left:1206px;top:432px"></div>
   </div>
   <div class="scrim"></div>
 
+  <div class="blade-p"><div class="bp-grid"></div></div>
+  <div class="blade-v lo"></div><div class="blade-v hi"></div>
+
+  <!-- the HUD and the timer are drawn above the scrim and above the blade, frozen, at full strength -->
   <div class="hudlayer">
     <div class="timer o-s"><span class="t"><b>0</b><b>6</b>:<b>4</b><b>2</b><span class="cs">.<b>1</b><b>7</b></span></span></div>
     <div class="pl l p1" style="left:504px">
@@ -90,13 +153,32 @@
       <div class="mrow danger"><span class="mono">04</span><span class="n">Quit Match</span></div>
     </div>
   </div>
-  <div class="vf"><i></i><i></i><i></i><i></i></div>
-  <div class="legend">
-    <div><span class="keys"><b class="gc lr">L</b><b class="gc lr">R</b><b class="gc a">A</b><b class="gc st">START</b></span>End match</div>
-    <div><span class="keys"><b class="gc z">Z</b></span>Hold to hide HUD</div>
-    <div><span class="keys"><b class="gc" style="background:var(--signal)">C</b></span>Rotate camera</div>
+
+  <!-- ================= Training pause: a menu ================= -->
+  <div class="train">
+    <div class="pmenu">
+      <div class="who"><span class="chip">P1</span><span class="label-l">Vesper paused</span></div>
+      <div class="ttl">Training</div>
+    </div>
+    <div class="trows">
+      <div class="trow" style="--i:0"><span class="n">Speed</span><span class="val"><i class="l"></i><span><b class="x">×</b>1</span><i class="r"></i></span></div>
+      <div class="trow" style="--i:1"><span class="n">Item</span><span class="val"><i class="l"></i><span>Food</span><i class="r"></i></span></div>
+      <div class="trow" style="--i:2"><span class="n">No. of CPUs</span><span class="val"><i class="l"></i><span>1</span><i class="r"></i></span></div>
+      <div class="trow sel" style="--i:3"><span class="tsel"></span><span class="n">CPU</span><span class="val"><i class="l"></i><span>Stand</span><i class="r"></i></span></div>
+      <div class="trow" style="--i:4"><span class="n">CPU damage</span><span class="val"><i class="l"></i><span>86<small>%</small></span><i class="r"></i></span></div>
+      <div class="trow" style="--i:5"><span class="n">Camera</span><span class="val"><i class="l"></i><span>Normal</span><i class="r"></i></span></div>
+      <div class="trow" style="--i:6"><span class="n">Reset</span></div>
+      <div class="trow" style="--i:7"><span class="n">Finish</span></div>
+    </div>
+    <div class="tleg">
+      <span><b class="gc stk v"></b>Select</span><span><b class="gc stk h"></b>Change</span><span><b class="gc a">A</b>Confirm</span><span><b class="gc st">START</b>Close</span>
+    </div>
   </div>
+
+  <div class="vf"><i></i><i></i><i></i><i></i></div>
 </div>
+<div class="dev"><a href="#">P1 pauses</a><a href="#none">no pauser</a><a href="#p3 four">P3, four players, Retry</a><a href="#camera">camera moving</a><a href="#training">Training pause</a></div>
+<div class="note">PAUSE · DIRECTION 6.11 · mockup round 3 · style frame, not a game capture · the stage and the fighters are neutral stand-ins; the stock icons are original pixel glyphs; tags are invented</div>
 <script src="_stage.js"></script>
 </body>
 </html>

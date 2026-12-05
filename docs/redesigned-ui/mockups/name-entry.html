@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Name Entry</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_hud.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* DIRECTION 6.17. A menu-class system screen: focus is signal. One screen for two jobs. The field, the count line, the
+     lit keys and the cursor are written by the script at the foot from one table per state:
+       (none)  name entry, three of four typed      #empty   nothing typed: DONE at 35%
+       #full   four typed: the cursor is on DONE     #dup     the name typed is already saved: its chip lights, DONE selects it
+       #code   connect code, NOVA#40 typed           #code error   a code that finds nobody
+     The key set and its order come from the game's own table; the grid drawn here is illustrative. */
+  .bgm { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 30% 40%, #171c56 0%, #0d1130 46%, var(--ink-900) 80%); }
+  [hidden] { display: none !important; }
+
+  .eyebrow { position: absolute; left: 64px; top: 172px; color: var(--haze); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); } .eyebrow b { color: var(--paper); font-weight: 600; }
+
+  /* the field: one blade per character, the next one to fill on a signal bar */
+  .cells { position: absolute; left: 64px; top: 220px; display: flex; gap: 12px; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .cells div { position: relative; width: 150px; height: 190px; background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: grid; place-items: center;
+    font: 800 170px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); }
+  .cells div small { position: absolute; left: 10px; top: 8px; font: 500 13px/16px 'JetBrains Mono'; letter-spacing: 0.06em; color: var(--haze); transform: skewX(var(--unslant)); }
+  .cells .cur { background: var(--ink-700); box-shadow: inset 0 0 0 2px var(--signal), 8px 8px 0 rgba(5,6,15,0.55); }
+  .cells .cur::after { content: ''; position: absolute; left: 22px; right: 22px; bottom: 26px; height: 10px; background: var(--signal); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0.25; } }
+  .cells .sep { width: 56px; background: transparent; box-shadow: none; color: var(--haze); font-size: 110px; }
+  .cells.err div:not(.sep) { box-shadow: inset 0 0 0 2px var(--danger); }
+  body.s-code .cells { gap: 8px; } body.s-code .cells div { width: 72px; height: 132px; font-size: 100px; } body.s-code .cells .sep { width: 44px; font-size: 80px; }
+  body.s-code .cells .cur::after { left: 12px; right: 12px; bottom: 18px; height: 8px; }
+  /* the count as a dimension line under the field: the blueprint's own voice (mockup round 3) */
+  .dimn { position: absolute; left: 64px; top: 430px; width: 636px; height: 18px; display: flex; align-items: center; gap: 12px; color: var(--blueprint); }
+  .dimn::before, .dimn::after { content: ''; flex: 1; height: 1px; background: var(--blueprint); }
+  .dimn i { position: absolute; top: 2px; width: 1px; height: 14px; background: var(--blueprint); } .dimn i:first-of-type { left: 0; } .dimn i:last-of-type { right: 0; }
+  .dimn b { color: var(--paper); font-weight: 500; } .dimn.err { color: var(--danger); } .dimn.err b { color: var(--danger); }
+  body.s-code .dimn { top: 372px; width: 632px; }
+
+  /* how it will read in a match: the real components, not a description */
+  .prev { position: absolute; left: 64px; top: 492px; width: 640px; border-top: 1px solid rgba(244,246,255,0.22); padding-top: 12px; }
+  .prev .mono { color: var(--haze); }
+  .prev .ex { margin-top: 20px; display: flex; align-items: center; gap: 44px; min-height: 40px; }
+  .prev .tag { display: flex; height: 34px; box-shadow: 0 0 0 3px var(--void); transform: skewX(var(--slant)); }
+  .prev .tag .port { background: var(--pc); color: var(--void); font: 800 24px/34px 'Barlow Condensed'; padding: 0 12px; letter-spacing: 0.03em; }
+  .prev .tag .name { background: rgba(10,12,28,0.94); color: var(--paper); font: 700 24px/31px 'Barlow Condensed'; padding: 0 16px; letter-spacing: 0.04em; border-bottom: 3px solid var(--pc); min-width: 30px; }
+  .prev .ftag { position: relative; }
+  .prev .cap { font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); margin-left: -26px; }
+
+  /* saved names (name entry) or recent opponents (connect code): one touch fills the field */
+  .saved { position: absolute; left: 64px; top: 650px; width: 640px; }
+  body.s-code .saved { top: 440px; }
+  .saved .hd { display: flex; gap: 12px; align-items: center; color: var(--haze); } .saved .hd b { color: var(--paper); font-weight: 500; } .saved .hd i { flex: 1; height: 1px; background: rgba(244,246,255,0.22); }
+  .saved .gr { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .saved .gr span { display: flex; align-items: center; height: 44px; padding: 0 18px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500);
+    font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mist); }
+  .saved .gr span.hit { background: var(--paper); color: var(--void); box-shadow: 6px 6px 0 rgba(5,6,15,0.55); }
+  .saved .gr .new { color: var(--haze); box-shadow: inset 0 0 0 1px var(--ink-500); background: transparent; background-image: repeating-linear-gradient(90deg, transparent 0 7px, rgba(57,64,122,0.35) 7px 8px); }
+  .saved .pick { margin-top: 16px; display: flex; align-items: center; gap: 8px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; text-transform: uppercase; color: var(--haze); }
+  /* recent opponents, at twice the size: a row each, the tag, the code, when */
+  .rec { margin-top: 12px; }
+  .rec div { height: 72px; display: flex; align-items: center; gap: 16px; border-bottom: 1px solid rgba(244,246,255,0.14); }
+  .rec .t { font: 800 44px/1 'Barlow Condensed'; text-transform: uppercase; width: 180px; } .rec .mono-l { color: var(--mist); width: 130px; } .rec .mono { color: var(--haze); margin-left: auto; }
+
+  /* ---------- the keys: blades of 100 x 104u, 10u gaps, ten to a row ---------- */
+  .keys { position: absolute; left: 766px; top: 220px; width: 1090px; display: grid; grid-template-columns: repeat(10, 100px); gap: 10px; }
+  .k { position: relative; height: 104px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: grid; place-items: center;
+    font: 700 48px/1 'Barlow Condensed'; color: var(--mist); }
+  .k.sel { background: var(--signal); color: var(--signal-ink); font-weight: 800; font-size: 60px; box-shadow: 8px 8px 0 var(--signal-deep); transform: skewX(var(--slant)) translateY(-6px); z-index: 2; }
+  .k.off { opacity: 0.28; }
+  body.s-code .k { height: 124px; } body.s-code .rec div { height: 88px; }      /* four rows of keys in a code: they and the recent opponents take the height the symbol row gave up */
+  .acts { position: absolute; left: 766px; top: 790px; width: 1090px; display: grid; grid-template-columns: 430px 210px 210px 210px; gap: 10px; }
+  body.s-code .acts { top: 756px; }
+  .ak { height: 84px; transform: skewX(var(--slant)); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); display: flex; align-items: center; justify-content: center; gap: 12px;
+    font: 700 28px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mist); }
+  .ak .gc { transform: skewX(var(--unslant)); }
+  .ak.done { background: var(--paper); color: var(--void); box-shadow: 6px 6px 0 rgba(5,6,15,0.55); } .ak.done .gc.st { border-color: var(--void); color: var(--void); }
+  .ak.done.sel { background: var(--signal); color: var(--signal-ink); box-shadow: 8px 8px 0 var(--signal-deep); transform: skewX(var(--slant)) translateY(-6px); }
+  .ak.done.sel .gc.st { border-color: var(--signal-ink); color: var(--signal-ink); }
+  .ak.off { opacity: 0.35; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.17: the field 430u wide (name: four cells of 100 x 150u, glyph 126u; code: cells of 50 x 100u, glyph 76u); keys 76 x 84u with 8u gaps from x 540; the preview keeps the HUD tag; five saved names */
+  body.s-r43 .eyebrow, body.s-r43 .cells, body.s-r43 .dimn, body.s-r43 .prev, body.s-r43 .saved { left: 60px; }
+  body.s-r43 .cells { gap: 10px; } body.s-r43 .cells div { width: 100px; height: 150px; font-size: 126px; } body.s-r43 .cells .cur::after { left: 14px; right: 14px; bottom: 20px; }
+  body.s-r43.s-code .cells { gap: 6px; } body.s-r43.s-code .cells div { width: 50px; height: 100px; font-size: 76px; } body.s-r43.s-code .cells .sep { width: 34px; font-size: 60px; }
+  body.s-r43 .dimn { top: 390px; width: 430px; } body.s-r43.s-code .dimn { top: 340px; width: 430px; font-size: 11px; letter-spacing: 0.02em; }
+  body.s-r43 .prev { top: 440px; width: 430px; } body.s-r43 .prev .ex > :nth-child(n+3) { display: none; }
+  body.s-r43 .saved { top: 580px; width: 430px; } body.s-r43.s-code .saved { top: 396px; } body.s-r43 .saved .gr span:nth-child(6) { display: none; } body.s-r43 .saved .gr span { font-size: 24px; padding: 0 14px; }
+  body.s-r43 .rec .t { font-size: 36px; width: 120px; } body.s-r43 .rec .mono-l { width: 104px; font-size: 14px; } body.s-r43 .rec .mono { display: none; }
+  body.s-r43 .keys { left: 540px; width: 832px; grid-template-columns: repeat(10, 76px); gap: 8px; } body.s-r43 .k { height: 84px; font-size: 40px; } body.s-r43 .k.sel { font-size: 50px; }
+  body.s-r43.s-code .k { height: 100px; }
+  body.s-r43 .acts { left: 540px; width: 832px; grid-template-columns: 316px 164px 164px 164px; gap: 8px; top: 692px; } body.s-r43.s-code .acts { top: 664px; } body.s-r43 .ak { height: 72px; font-size: 22px; gap: 8px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bgm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono" data-in="name"><b>MELEE UNLOCKED</b><i></i>VS. MODE<i></i>NAME ENTRY</div>
+  <div class="crumb mono" data-in="code"><b>MELEE UNLOCKED</b><i></i>ONLINE PLAY<i></i>DIRECT<i></i>CONNECT CODE</div>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <div class="eyebrow label-l" data-in="name"><i></i><b>New name</b>for the P1 door</div>
+  <div class="eyebrow label-l" data-in="code"><i></i><b>Connect code</b>of the player to meet</div>
+
+  <div class="cells" id="cells"></div>
+  <div class="dimn mono" id="dimn"></div>
+
+  <div class="prev p1" data-in="name">
+    <span class="mono">IN A MATCH IT READS</span>
+    <div class="ex">
+      <span class="tag"><span class="name" id="pv1"></span><span class="port">P1</span></span><span class="cap">HUD tag</span>
+      <span class="ftag p1" id="pv2"></span><span class="cap">Over your fighter</span>
+    </div>
+  </div>
+
+  <div class="saved" data-in="name">
+    <div class="hd mono"><b>SAVED NAMES</b><span>6 OF 120</span><i></i></div>
+    <div class="gr" id="savedgr"><span>Kite</span><span>Nova</span><span>Orrn</span><span>Jun</span><span>Wren</span><span>Vspr</span><span class="new">+ New</span></div>
+    <div class="pick"><b class="gc lr">L</b><b class="gc lr">R</b>Pick a saved name</div>
+  </div>
+  <div class="saved" data-in="code">
+    <div class="hd mono"><b>RECENT OPPONENTS</b><span>3</span><i></i></div>
+    <div class="rec">
+      <div><span class="t">Nova</span><span class="mono-l">NOVA#404</span><span class="rkb">Platinum I</span><span class="mono">TODAY · 2 SETS</span></div>
+      <div><span class="t">Kite</span><span class="mono-l">KITE#212</span><span class="rkb">Gold III</span><span class="mono">YESTERDAY</span></div>
+      <div><span class="t">Orrin</span><span class="mono-l">ORRN#880</span><span class="rkb">Gold I</span><span class="mono">3 DAYS AGO</span></div>
+    </div>
+    <div class="pick"><b class="gc lr">L</b><b class="gc lr">R</b>Pick a recent opponent</div>
+  </div>
+
+  <div class="keys" id="keys"></div>
+  <div class="acts">
+    <span class="ak" id="k-space">Space</span>
+    <span class="ak"><b class="gc b">B</b>Delete</span>
+    <span class="ak" id="k-random"><b class="gc x">X</b>Random</span>
+    <span class="ak done" id="k-done"><b class="gc st">START</b>Done</span>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Enter</span>
+    <span class="hint"><b class="gc b">B</b>Delete</span>
+    <span class="hint" data-in="name"><b class="gc x">X</b>Random</span>
+    <span class="hint"><b class="gc st">START</b>Done</span>
+    <span class="sp"></span>
+    <!-- what a keyboard does, in the footer's right slot (it was a sentence under the keys) -->
+    <span class="hint" style="color:var(--haze)"><b class="key">A–Z</b><b class="key">0–9</b>Type<b class="key" style="margin-left:14px">⌫</b>Delete<b class="key" style="margin-left:14px">ENTER</b>Done</span>
+  </div>
+</div>
+<div class="dev"><a href="#">Name, typing</a><a href="#empty">Empty</a><a href="#full">Full</a><a href="#dup">Already saved</a><a href="#code">Connect code</a><a href="#code error">Code not found</a></div>
+<div class="note">NAME ENTRY AND CONNECT CODE · DIRECTION 6.17 · mockup round 3 · style frame, not a game capture · names and codes are invented; the key grid is illustrative</div>
+<script src="_stage.js"></script>
+<script>
+(function () {
+  var ROWS = ['ABCDEFGHIJ', 'KLMNOPQRST', 'UVWXYZ.-\'!', '0123456789', '?&+/:;=*()'];
+  /* field (typed characters), cursor key ('' = on DONE), count line */
+  var S = {
+    name:  { f: 'VSP',  k: 'R', n: '<b>3 / 4</b> CHARACTERS' },
+    empty: { f: '',     k: 'A', n: '<b>0 / 4</b> CHARACTERS · DONE OPENS WITH THE FIRST' },
+    full:  { f: 'VSPR', k: '',  n: '<b>4 / 4</b> CHARACTERS · FULL' },
+    dup:   { f: 'VSPR', k: '',  n: '<b>VSPR</b> IS ALREADY SAVED · DONE SELECTS IT', hit: 'Vspr' },
+    code:  { f: 'NOVA#40', k: '4', n: '<b>NOVA#40</b> · ONE MORE DIGIT, OR START NOW' },
+    error: { f: 'NOVA#409', k: '', n: '<b>NO PLAYER WITH THIS CODE</b> · CHECK IT AND TRY AGAIN', err: 1 }
+  };
+  function apply() {
+    var c = document.body.classList, code = c.contains('s-code');
+    var key = code ? (c.contains('s-error') ? 'error' : 'code') : c.contains('s-empty') ? 'empty' : c.contains('s-full') ? 'full' : c.contains('s-dup') ? 'dup' : 'name';
+    var st = S[key], max = code ? 8 : 4, h = '', i;
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in') !== (code ? 'code' : 'name')); });
+    for (i = 0; i < max; i++) {
+      var ch = st.f[i] || '';
+      if (ch === '#') { h += '<div class="sep">#</div>'; continue; }
+      h += '<div' + (i === st.f.length ? ' class="cur"' : '') + '>' + (code ? '' : '<small>0' + (i + 1) + '</small>') + ch + '</div>';
+    }
+    var cells = document.getElementById('cells'); cells.innerHTML = h; cells.className = 'cells' + (st.err ? ' err' : '');
+    var d = document.getElementById('dimn'); d.className = 'dimn mono' + (st.err ? ' err' : ''); d.innerHTML = '<i></i><span>' + st.n + '</span><i></i>';
+    /* keys: in a code only the keys the next cell accepts stay lit, and the symbol row is not drawn */
+    var afterHash = st.f.indexOf('#') >= 0, kh = '';
+    ROWS.forEach(function (row, r) {
+      if (code && r === 4) return;
+      row.split('').forEach(function (g) {
+        var letter = /[A-Z]/.test(g), digit = /[0-9]/.test(g);
+        var ok = !code || (key !== 'error' && (afterHash ? digit : (letter || (digit && st.f.length > 0))));
+        kh += '<span class="k' + (g === st.k ? ' sel' : '') + (ok ? '' : ' off') + '">' + g.replace('&', '&amp;') + '</span>';
+      });
+    });
+    document.getElementById('keys').innerHTML = kh;
+    document.getElementById('k-space').className = 'ak' + (code ? ' off' : '');
+    document.getElementById('k-random').className = 'ak' + (code ? ' off' : '');
+    var valid = code ? (/^[A-Z]+#[0-9]+$/.test(st.f) && !st.err) : st.f.length > 0;
+    document.getElementById('k-done').className = 'ak done' + (valid ? '' : ' off') + (st.k === '' && valid ? ' sel' : '');
+    if (!code) {
+      document.getElementById('pv1').textContent = st.f || ' '; document.getElementById('pv2').textContent = st.f || 'P1';
+      [].forEach.call(document.querySelectorAll('#savedgr span'), function (e) { e.classList.toggle('hit', !!st.hit && e.textContent === st.hit); });
+    }
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
+</body>
+</html>

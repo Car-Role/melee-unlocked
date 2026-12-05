@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Event Match</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.22). Event match select: a windowed list of 51 (eight rows of 84u, a scroll rail),
+     the event as a hero block, and one ruler that shows all 51 at once. #locked = a locked event under the plate. */
+  body:not(.s-locked) .only-lk { display: none !important; } body.s-locked .only-op { display: none !important; }
+  body.s-archives .only-op, body.s-archives .only-lk, body.s-archives .only-ev { display: none !important; } body:not(.s-archives) .only-ar { display: none !important; }
+  .still { position: relative; margin-top: 16px; width: 640px; height: 360px; background: var(--ink-700); overflow: hidden; box-shadow: 10px 10px 0 rgba(5,6,15,0.55); }
+  .still img { position: absolute; left: -330px; top: -120px; width: 1300px; } .still .ph-tag { left: 14px; bottom: 12px; }
+  .still .pl { position: absolute; left: 24px; top: 24px; display: flex; align-items: center; gap: 10px; font: 600 14px/1 'Barlow'; letter-spacing: 0.14em; color: var(--paper); background: var(--ink-900); padding: 8px 12px; }
+  .hero .t2 { margin-top: 22px; font: 800 84px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .hero .m-facts.three { grid-template-columns: repeat(3, minmax(0, 1fr)); width: 640px; }
+  .evs { display: flex; align-items: center; gap: 12px; font: 500 16px/20px 'JetBrains Mono'; letter-spacing: 0.04em; color: var(--mist); }
+  .evs.no { color: var(--haze); }
+  .m-row.sel .evs { color: var(--signal-ink); font-weight: 700; } .m-row.sel .evs .dia { --dc: var(--signal-ink); }
+  .m-row.sel .evs .dia.hollow { box-shadow: inset 0 0 0 2px var(--signal-ink); }
+  .m-row .tail { margin-right: 156px; }
+
+  .hero { position: absolute; left: 980px; top: 236px; width: 876px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .hero .pos { color: var(--signal); }
+  .hero .t { margin-top: 14px; font: 800 112px/0.86 'Barlow Condensed'; text-transform: uppercase; letter-spacing: -0.005em; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; text-shadow: 10px 10px 0 rgba(5,6,15,0.55); }
+  .hero .desc { margin-top: 22px; width: 620px; color: var(--mist); }
+  .hero .m-rule { margin-top: 24px; }
+  .hero .m-facts { margin-top: 22px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .hero .m-facts .h1 { font-size: 32px; display: flex; align-items: center; gap: 10px; } .hero .m-facts .em { color: var(--mist); }
+  .win { margin-top: 26px; display: flex; gap: 18px; align-items: baseline; } .win .mono { color: var(--signal); flex: none; } .win .body { color: var(--paper); }
+  .rec { left: 980px; top: 690px; width: 876px; height: 132px; padding: 0 32px; display: flex; align-items: center; gap: 28px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
+  .rec .k { color: var(--haze); display: grid; gap: 8px; } .rec .k b { color: var(--paper); font-weight: 500; }
+  .rec .v { font: 800 84px/0.84 'Barlow Condensed'; transform: skewX(var(--slant)); }
+  .rec .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .rec .okb { background: var(--ok); color: var(--void); font: 800 24px/34px 'Barlow Condensed'; letter-spacing: 0.06em; padding: 0 12px; transform: skewX(var(--slant)); display: flex; align-items: center; gap: 10px; }
+  .rec .okb .dia { --dc: var(--void); }
+  .rec .r { margin-left: auto; text-align: right; }
+  .rec.lock { background-image: repeating-linear-gradient(100deg, transparent 0 8px, rgba(5,6,15,0.5) 8px 14px); }
+  .rec.lock .v { font-size: 64px; color: var(--mist); text-transform: uppercase; }
+
+  /* the ruler: all 51 events on one line */
+  .rul { position: absolute; left: 980px; top: 868px; width: 876px; }
+  .rul .tks { display: flex; gap: 5px; height: 30px; align-items: flex-end; }
+  .rul .tks i { display: block; flex: 1; height: 18px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; }
+  .rul .tks i.c { background: var(--paper); } .rul .tks i.o { background: var(--haze); opacity: 0.55; }
+  .rul .tks i.n { background: var(--signal); height: 30px; }
+  .rul .tks i.n::after { content: attr(data-n); position: absolute; left: 50%; bottom: 36px; transform: translateX(-50%) skewX(var(--unslant)); font: 700 13px/1 'JetBrains Mono'; color: var(--signal); }
+  .rul .cap { margin-top: 12px; display: flex; justify-content: space-between; color: var(--haze); } .rul .cap b { color: var(--paper); font-weight: 500; }
+  .rul .lgd { display: flex; gap: 18px; } .rul .lgd span { display: flex; align-items: center; gap: 8px; }
+  .rul .lgd i { display: block; width: 8px; height: 12px; transform: skewX(var(--slant)); }
+  /* 4:3 */
+  body.s-r43 .hero { left: 820px; width: 556px; } body.s-r43 .hero .t { font-size: 76px; } body.s-r43 .hero .desc { width: 540px; }
+  body.s-r43 .hero .m-facts { grid-template-columns: 1fr 1fr; gap: 16px 24px; } body.s-r43 .win { margin-top: 20px; }
+  body.s-r43 .rec { left: 820px; top: 720px; width: 556px; height: 112px; padding: 0 24px; gap: 20px; } body.s-r43 .rec .v { font-size: 64px; } body.s-r43 .rec .r { display: none; }
+  body.s-r43 .rul { left: 820px; width: 556px; } body.s-r43 .rul .tks { gap: 4px; } body.s-r43 .rul .lgd { display: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg calm"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="crumb mono only-ev"><b>MELEE UNLOCKED</b><i></i>1-P MODE<i></i>EVENT MATCH</div><div class="crumb mono only-ar"><b>MELEE UNLOCKED</b><i></i>DATA<i></i>ARCHIVES</div>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <div class="m-eyebrow label-l only-ev"><i></i>Event Match</div><div class="m-eyebrow label-l only-ar"><i></i>Archives</div>
+  <div class="m-rail only-ev" style="top:240px;height:672px"><i class="only-op" style="top:105px;height:105px"></i><i class="only-lk" style="top:171px;height:105px"></i></div>
+
+  <div class="m-list r84 only-op">
+    <div class="m-plate" style="--at:3"></div>
+    <div class="m-row"><span class="idx mono">09</span><span class="name">Hide ’n’ Sheik</span><span class="tail"><span class="evs"><span class="dia"></span>0:31.40</span></span></div>
+    <div class="m-row"><span class="idx mono">10</span><span class="name">All-Star Match 1</span><span class="tail"><span class="evs"><span class="dia"></span>1:12.06</span></span></div>
+    <div class="m-row"><span class="idx mono">11</span><span class="name">King of the Mountain</span><span class="tail"><span class="evs"><span class="dia"></span>1:00.00</span></span></div>
+    <div class="m-row sel"><span class="idx mono">12</span><span class="name">Seconds, Anyone?</span><span class="tail"><span class="evs"><span class="dia"></span>0:04.83</span></span></div>
+    <div class="m-row"><span class="idx mono">13</span><span class="name">Yoshi’s Egg</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row"><span class="idx mono">14</span><span class="name">Trophy Tussle 1</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row"><span class="idx mono">15</span><span class="name">Girl Power</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row dis"><span class="idx mono">16</span><span class="name">Kirby Air Ride</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+  </div>
+  <div class="m-list r84 only-lk">
+    <div class="m-plate" style="--at:3"></div>
+    <div class="m-row"><span class="idx mono">13</span><span class="name">Yoshi’s Egg</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row"><span class="idx mono">14</span><span class="name">Trophy Tussle 1</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row"><span class="idx mono">15</span><span class="name">Girl Power</span><span class="tail"><span class="evs no"><span class="dia hollow"></span>NOT CLEARED</span></span></div>
+    <div class="m-row sel dis"><span class="idx mono">16</span><span class="name">Kirby Air Ride</span><span class="tail"><span class="m-soon" style="color:var(--signal-ink);box-shadow:inset 0 0 0 2px var(--signal-ink)">Locked</span></span></div>
+    <div class="m-row dis"><span class="idx mono">17</span><span class="name">Bounty Hunters</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+    <div class="m-row dis"><span class="idx mono">18</span><span class="name">Link’s Adventure</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+    <div class="m-row dis"><span class="idx mono">19</span><span class="name">Peach’s Peril</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+    <div class="m-row dis"><span class="idx mono">20</span><span class="name">All-Star Match 2</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+  </div>
+
+  <div class="hero only-op">
+    <span class="mono pos">EVENT 12 / 51</span>
+    <div class="t">Seconds, Anyone?</div>
+    <p class="desc body">Your opponent has somewhere to be. See him off before the clock runs out.</p>
+    <div class="m-rule"></div>
+    <div class="m-facts">
+      <div><span class="mono">YOU</span><span class="h1">Your choice</span></div>
+      <div><span class="mono">AGAINST</span><span class="h1"><svg class="em"><use href="#em3"/></svg>C. Falcon</span></div>
+      <div><span class="mono">STAGE</span><span class="h1">Mute City</span></div>
+      <div><span class="mono">RULES</span><span class="h1">1 stock · 0:07</span></div>
+    </div>
+    <div class="win"><span class="mono">TO WIN</span><span class="body">KO your opponent inside seven seconds.</span></div>
+  </div>
+  <div class="m-card rec only-op">
+    <span class="k mono"><b>YOUR BEST</b><span>7 TRIES</span></span>
+    <span class="v"><b>0</b>:<b>0</b><b>4</b>.<b>8</b><b>3</b></span>
+    <span class="okb"><span class="dia"></span>CLEARED</span>
+    <span class="k mono r"><b>A NEW BEST</b><span>ANY TIME UNDER 0:04.83</span></span>
+  </div>
+
+  <div class="hero only-lk">
+    <span class="mono pos">EVENT 16 / 51</span>
+    <div class="t" style="opacity:.42">Kirby Air Ride</div>
+    <p class="desc body">Locked. Its rules and its opponent stay hidden until it opens.</p>
+    <div class="m-rule"></div>
+    <div class="m-facts" style="opacity:.42">
+      <div><span class="mono">YOU</span><span class="h1">—</span></div>
+      <div><span class="mono">AGAINST</span><span class="h1">—</span></div>
+      <div><span class="mono">STAGE</span><span class="h1">—</span></div>
+      <div><span class="mono">RULES</span><span class="h1">—</span></div>
+    </div>
+    <div class="win"><span class="mono">TO OPEN</span><span class="body">Clear 3 more of events 11 to 15.</span></div>
+  </div>
+  <div class="m-card rec lock only-lk">
+    <span class="k mono"><b>LOCKED</b><span>3 TO GO</span></span>
+    <span class="v">Clear 3 more</span>
+    <span class="k mono r"><b>EVENTS 11 TO 15</b><span>2 OF 5 CLEARED</span></span>
+  </div>
+
+  <div class="m-list r84 only-ar">
+    <div class="m-plate" style="--at:1"></div>
+    <div class="m-row"><span class="idx mono">01</span><span class="name">Opening movie</span><span class="tail"><span class="evs">1:44</span></span></div>
+    <div class="m-row sel"><span class="idx mono">02</span><span class="name">How to play</span><span class="tail"><span class="evs">4:10</span></span></div>
+    <div class="m-row"><span class="idx mono">03</span><span class="name">Special movie</span><span class="tail"><span class="evs">2:58</span></span></div>
+    <div class="m-row"><span class="idx mono">04</span><span class="name">Classic endings</span><span class="tail"><span class="evs">14 OF 25</span></span></div>
+    <div class="m-row"><span class="idx mono">05</span><span class="name">Adventure endings</span><span class="tail"><span class="evs">6 OF 25</span></span></div>
+    <div class="m-row dis"><span class="idx mono">06</span><span class="name">All-Star endings</span><span class="tail"><span class="m-soon">Locked</span></span></div>
+  </div>
+  <div class="hero only-ar">
+    <span class="mono pos">ARCHIVE 02 / 06</span>
+    <div class="still"><img src="_blockout.svg" alt=""><span class="pl"><b class="gc a">A</b>PLAY</span><span class="ph-tag">THE MOVIE'S FIRST FRAME · STAND-IN</span></div>
+    <div class="t2">How to play</div>
+    <div class="m-facts three" style="margin-top:18px"><div><span class="mono">LENGTH</span><span class="h1">4:10</span></div><div><span class="mono">WATCHED</span><span class="h1">Twice</span></div><div><span class="mono">SOUND</span><span class="h1">Stereo</span></div></div>
+  </div>
+  <div class="rul only-ev">
+    <div class="tks" id="tk"></div>
+    <div class="cap mono"><span><b>12 OF 51 CLEARED</b></span>
+      <span class="lgd"><span><i style="background:var(--paper)"></i>CLEARED</span><span><i style="background:var(--haze);opacity:.55"></i>OPEN</span><span><i style="background:var(--ink-600)"></i>LOCKED</span><span><i style="background:var(--signal)"></i>THIS ONE</span></span></div>
+  </div>
+
+  <div class="footer">
+    <span class="hint only-op"><b class="gc a">A</b>Play</span>
+    <span class="hint only-lk" style="opacity:.35"><b class="gc a">A</b>Play</span>
+    <span class="hint only-ev"><b class="gc lr">L</b><b class="gc lr">R</b>Ten at a time</span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="sp"></span>
+    <span class="mono c-haze only-ev">EVENT MATCH · 12 OF 51 CLEARED</span><span class="mono c-haze only-ar">ARCHIVES · 5 OF 6 OPEN · SNAPSHOTS USE THIS SCREEN</span>
+  </div>
+</div>
+<div class="note">EVENT MATCH · DIRECTION 6.22 · mockup round 3 · style frame, not a game capture · #locked, #archives · event names are the game's own words; times are invented; the emblem is designer A's stand-in (_emblems.js)</div>
+<script src="_emblems.js"></script>
+<script>
+  (function () {
+    var lk = /locked/.test(location.hash), sel = lk ? 16 : 12, o = '';
+    for (var i = 1; i <= 51; i++) o += '<i class="' + (i === sel ? 'n' : i <= 12 ? 'c' : i <= 15 ? 'o' : '') + '" data-n="' + i + '"></i>';
+    document.getElementById('tk').innerHTML = o;
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

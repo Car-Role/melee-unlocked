@@ -179,7 +179,8 @@ def ship_vulkan_cache(source, target):
     """The warmed Vulkan SPIR-V and its recipes (as tools/package_release.py ships them for Windows):
     SPIR-V is the same on every GPU and driver, so a first Linux session on Vulkan builds its common
     pipelines before the first frame. The recipes ship as vk_recipes.shipped.bin, which an extracted
-    update never writes over the player's own vk_recipes.bin."""
+    update never writes over the player's own vk_recipes.bin. Warm it with tools/vk_warm_cache.py too,
+    so the magnifier's lens is in it at every MSAA count."""
     recipes = source / 'vk_recipes.bin'
     if not recipes.is_file():
         print(f'vulkan cache: none at {source} (first Vulkan sessions compile their shaders)')

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Data and Options</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<link rel="stylesheet" href="_menus.css">
+<style>
+  /* Mockup round 3 (DIRECTION 6.24). The leaves of Data and Options.
+     default = VS. Records (a table: the plate crosses it as one row); #sound = Sound Test;
+     #options = the Options menu with a row's control in the peek; #erase = the confirm for a destructive row. */
+  .sv { display: none; }
+  body:not(.s-sound):not(.s-options):not(.s-erase) .sv.re { display: block; } body.s-sound .sv.so { display: block; }
+  body.s-options .sv.op, body.s-erase .sv.op { display: block; } body.s-erase .sv.er { display: block; }
+  body:not(.s-options):not(.s-erase) .flr { display: none; }
+  body.s-erase .p-so { display: none; } body:not(.s-erase) .p-er { display: none; }
+
+  /* ---------- VS. Records ---------- */
+  .who { position: absolute; left: 64px; top: 240px; width: 540px; animation: m-rowin var(--t-base) var(--e-snap) both; }
+  .who .pos { color: var(--signal); }
+  .who .nm { margin-top: 14px; font: 800 132px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; text-shadow: 12px 12px 0 rgba(5,6,15,0.55); }
+  .who .ser { margin-top: 24px; display: flex; align-items: center; gap: 12px; color: var(--mist); }
+  .who .pct { margin-top: 44px; display: flex; align-items: baseline; gap: 16px; }
+  .who .pct .n { font: 800 150px/0.84 'Barlow Condensed'; transform: skewX(var(--slant)); transform-origin: 0 100%; } .who .pct .n b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .who .pct .n small { font-size: 76px; margin-left: 6px; } .who .pct .mono { color: var(--haze); line-height: 20px; }
+  .who .m-facts { margin-top: 40px; grid-template-columns: 1fr 1fr; gap: 22px 24px; } .who .m-facts .h1 { font-size: 34px; }
+  .tb { left: 660px; top: 240px; width: 1196px; height: 700px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .tb .hr, .tb .tr { display: grid; grid-template-columns: 56px 300px repeat(6, 1fr) 30px; align-items: center; padding: 0 0 0 28px; }
+  .tb .hr { height: 52px; color: var(--haze); border-bottom: 1px solid rgba(244,246,255,0.22); } .tb .hr span { text-align: right; } .tb .hr span:nth-child(-n+2) { text-align: left; }
+  .tb .hr .srt { color: var(--paper); }
+  .tb .tr { position: relative; height: 46px; border-bottom: 1px solid rgba(244,246,255,0.08); }
+  .tb .tr .rk { color: var(--haze); } .tb .tr .f { display: flex; align-items: center; gap: 14px; font: 700 26px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+  .tb .tr .f .stock { transform: scale(0.8); margin: -4px; }
+  .tb .tr .v { text-align: right; font: 700 26px/1 'Barlow Condensed'; color: var(--mist); } .tb .tr .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
+  .tb .tr .v.srt { color: var(--paper); }
+  .tb .tr.sel { border-bottom-color: transparent; }
+  .tb .tr.sel::before { content: ''; position: absolute; left: -16px; right: -16px; top: -3px; bottom: -3px; background: var(--signal); transform: skewX(var(--slant)); box-shadow: 8px 8px 0 var(--signal-deep); }
+  .tb .tr.sel > * { position: relative; color: var(--signal-ink); } .tb .tr.sel .f { font-weight: 800; }
+  .tb .srail { position: absolute; right: 12px; top: 64px; bottom: 12px; width: 4px; background: var(--ink-600); } .tb .srail i { position: absolute; left: 0; right: 0; top: 0; height: 56%; background: var(--paper); }
+
+  /* ---------- Sound Test ---------- */
+  .so .m-row .tail { margin-right: 156px; color: var(--mist); font: 500 16px/20px 'JetBrains Mono'; letter-spacing: 0.04em; }
+  .so .m-row.sel .tail { color: var(--signal-ink); font-weight: 700; gap: 14px; }
+  .eq { display: flex; align-items: flex-end; gap: 3px; height: 22px; } .eq i { display: block; width: 5px; background: var(--signal-ink); }
+  .np { position: absolute; left: 980px; top: 236px; width: 876px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  .np .pos { color: var(--signal); }
+  .np .t { margin-top: 14px; font: 800 112px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; text-shadow: 10px 10px 0 rgba(5,6,15,0.55); }
+  .np .time { margin-top: 30px; display: flex; align-items: baseline; gap: 14px; font: 700 54px/1 'Barlow Condensed'; } .np .time b { display: inline-block; width: 0.47em; text-align: center; font-weight: 700; }
+  .np .time .of { color: var(--haze); font-size: 34px; } .np .time .mono { color: var(--haze); margin-left: auto; }
+  .np .trk { margin-top: 16px; height: 10px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; }
+  .np .trk i { position: absolute; left: 0; top: 0; bottom: 0; width: 31%; background: var(--paper); } .np .trk b { position: absolute; left: 31%; top: -6px; bottom: -6px; width: 4px; background: var(--signal); }
+  .lv { left: 980px; top: 560px; width: 876px; height: 196px; padding: 26px 32px; animation: m-peekin var(--t-slow) var(--e-snap) both; animation-delay: 120ms; }
+  .lv .hd { display: flex; justify-content: space-between; color: var(--haze); } .lv .hd b { color: var(--paper); font-weight: 500; }
+  .lv .ch { margin-top: 18px; display: flex; align-items: center; gap: 16px; } .lv .ch + .ch { margin-top: 14px; }
+  .lv .ch .mono { width: 14px; color: var(--mist); } .lv .ch .bars { flex: 1; display: flex; gap: 4px; height: 30px; transform: skewX(var(--slant)); }
+  .lv .ch .bars i { display: block; flex: 1; background: var(--ink-600); } .lv .ch .bars i.on { background: var(--paper); } .lv .ch .bars i.pk { background: var(--signal); }
+  .lv .ch .db { width: 64px; text-align: right; font: 700 24px/1 'Barlow Condensed'; }
+  .so .m-facts { position: absolute; left: 980px; top: 800px; width: 876px; grid-template-columns: repeat(3, minmax(0, 1fr)); } .so .m-facts .h1 { font-size: 32px; }
+
+  /* ---------- Options ---------- */
+  .ctl { margin-top: 22px; display: grid; grid-template-columns: 130px 1fr; gap: 22px 0; align-items: center; width: 760px; }
+  .ctl > .mono { color: var(--haze); }
+  .segs { display: inline-flex; transform: skewX(var(--slant)); height: 44px; }
+  .segs span { display: flex; align-items: center; padding: 0 22px; font: 700 24px/1 'Barlow Condensed'; letter-spacing: 0.06em; text-transform: uppercase; color: var(--haze); background: rgba(16,19,43,0.92); box-shadow: inset 0 0 0 1px var(--ink-500); }
+  .segs span.on { background: var(--paper); color: var(--void); box-shadow: none; }
+  .bal { display: flex; align-items: center; gap: 16px; } .bal .label { color: var(--mist); }
+  .bal .trk { position: relative; flex: 1; height: 8px; background: var(--ink-700); transform: skewX(var(--slant)); }
+  .bal .trk::before { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 1px; background: var(--haze); }
+  .bal .trk i { position: absolute; left: 42%; right: 50%; top: 0; bottom: 0; background: var(--paper); } .bal .trk b { position: absolute; left: 42%; top: -8px; bottom: -8px; width: 4px; background: var(--signal); }
+  .ports { display: flex; gap: 8px; align-items: center; } .ports .chip { height: 26px; font-size: 18px; padding: 0 9px; } .ports .chip.off { background: transparent; color: var(--haze); box-shadow: inset 0 0 0 1px var(--ink-500); }
+
+  /* ---------- the confirm (system dialog of the menus) ---------- */
+  .sv.er { position: absolute; inset: 0; z-index: 10; }
+  .scrim { position: absolute; inset: 0; background: rgba(5,6,15,0.58); }
+  .dlg { left: 500px; top: 330px; width: 920px; height: 404px; padding: 40px 48px 0 54px; background: rgba(16,19,43,0.97); box-shadow: inset 6px 0 0 var(--danger), inset 0 1px 0 rgba(244,246,255,0.10), 10px 10px 0 rgba(5,6,15,0.55); }
+  .dlg .k { display: flex; align-items: center; gap: 10px; color: var(--danger); }
+  .dlg .t { margin-top: 18px; font: 800 84px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .dlg p { margin-top: 22px; width: 720px; color: var(--mist); } .dlg p b { color: var(--paper); font-weight: 600; }
+  .dlg .bts { margin-top: 36px; display: flex; gap: 22px; align-items: center; }
+  .dlg .hold { margin-top: 24px; display: flex; align-items: center; gap: 16px; color: var(--haze); }
+  .dlg .hold .trk { width: 300px; height: 6px; background: var(--ink-600); transform: skewX(var(--slant)); }
+  /* 4:3: the table drops the two damage columns */
+  body.s-r43 .who { left: 60px; width: 420px; } body.s-r43 .who .nm { font-size: 104px; } body.s-r43 .who .pct .n { font-size: 120px; }
+  body.s-r43 .tb { left: 520px; width: 860px; } body.s-r43 .tb .hr, body.s-r43 .tb .tr { grid-template-columns: 50px 250px repeat(4, 1fr) 30px; padding-left: 22px; }
+  body.s-r43 .tb .hr span:nth-child(6), body.s-r43 .tb .hr span:nth-child(7), body.s-r43 .tb .tr > :nth-child(6), body.s-r43 .tb .tr > :nth-child(7) { display: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="m-bg"></div><div class="bp-grid" style="opacity:.55"></div>
+  <div class="flr">
+    <div class="m-plane m-floor"></div>
+    <div class="m-ghost p-so">02</div><div class="m-ghost p-er">05</div>
+    <div class="m-plane">
+      <svg class="m-mark" viewBox="-280 -280 560 560" fill="none" stroke="#5B6CFF" stroke-width="3">
+        <circle r="272" stroke-dasharray="4 18"/><circle r="236"/><circle r="186" stroke-dasharray="64 22" stroke-width="5"/>
+        <circle r="120" stroke-opacity=".6"/><path d="M-272 0H272M0 -272V272" stroke-opacity=".5"/>
+        <path d="M-236 0a236 236 0 0 1 236 -236" stroke="#F4F6FF" stroke-width="5"/>
+      </svg>
+    </div>
+  </div>
+  <div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <!-- ================= default: VS. Records ================= -->
+  <div class="sv re">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>DATA<i></i>MELEE RECORDS<i></i>VS. RECORDS</div>
+    <div class="m-tabs" style="top:138px"><div class="seg"><span class="on">Fighters</span><span>Names</span><span>Head to head</span></div><span class="label"><b class="gc lr">L</b><b class="gc lr">R</b>Switch</span></div>
+    <div class="who">
+      <span class="mono pos">03 / 25 · BY KOS</span>
+      <div class="nm">Marth</div>
+      <div class="ser mono"><svg class="em"><use href="#em4"/></svg><span>412 MATCHES · 21:07:44 PLAYED</span></div>
+      <div class="pct"><span class="n"><b>6</b><b>2</b>.<b>4</b><small>%</small></span><span class="mono">MATCHES<br>WON</span></div>
+      <div class="m-facts">
+        <div><span class="mono">KOS</span><span class="h1 m-tn"><b>1</b> <b>2</b><b>0</b><b>6</b></span></div>
+        <div><span class="mono">FALLS</span><span class="h1 m-tn"><b>9</b><b>8</b><b>1</b></span></div>
+        <div><span class="mono">SELF-DESTRUCTS</span><span class="h1 m-tn"><b>4</b><b>4</b></span></div>
+        <div><span class="mono">MOST PLAYED AGAINST</span><span class="h1">Fox</span></div>
+      </div>
+    </div>
+    <div class="m-card tb">
+      <div class="hr mono"><span>#</span><span>FIGHTER</span><span class="srt">KOS ▼</span><span>FALLS</span><span>SDS</span><span>DMG GIVEN</span><span>DMG TAKEN</span><span>WIN %</span><span></span></div>
+      <div id="rows"></div>
+      <div class="srail"><i></i></div>
+    </div>
+  </div>
+
+  <!-- ================= #sound: Sound Test ================= -->
+  <div class="sv so">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>DATA<i></i>SOUND TEST</div>
+    <div class="m-tabs" style="top:138px"><div class="seg"><span class="on">Music</span><span>Effects</span><span>Voices</span></div><span class="label"><b class="gc lr">L</b><b class="gc lr">R</b>Switch</span></div>
+    <div class="m-rail" style="top:240px;height:672px"><i style="top:42px;height:68px"></i></div>
+    <div class="m-list r84">
+      <div class="m-plate" style="--at:4"></div>
+      <div class="m-row"><span class="idx mono">06</span><span class="name">Menu 1</span><span class="tail">1:58</span></div>
+      <div class="m-row"><span class="idx mono">07</span><span class="name">Menu 2</span><span class="tail">2:12</span></div>
+      <div class="m-row"><span class="idx mono">08</span><span class="name">Battlefield</span><span class="tail">2:44</span></div>
+      <div class="m-row"><span class="idx mono">09</span><span class="name">Final Destination</span><span class="tail">3:05</span></div>
+      <div class="m-row sel"><span class="idx mono">10</span><span class="name">Yoshi’s Story</span><span class="tail"><span class="eq"><i style="height:10px"></i><i style="height:22px"></i><i style="height:15px"></i><i style="height:19px"></i><i style="height:8px"></i></span>PLAYING</span></div>
+      <div class="m-row"><span class="idx mono">11</span><span class="name">Fountain of Dreams</span><span class="tail">2:20</span></div>
+      <div class="m-row"><span class="idx mono">12</span><span class="name">Pokémon Stadium</span><span class="tail">1:49</span></div>
+      <div class="m-row"><span class="idx mono">13</span><span class="name">Dream Land</span><span class="tail">1:36</span></div>
+    </div>
+    <div class="np">
+      <span class="mono pos">NOW PLAYING · MUSIC 10 / 79</span>
+      <div class="t">Yoshi’s Story</div>
+      <div class="time"><span><b>0</b>:<b>4</b><b>7</b></span><span class="of">/ <b>2</b>:<b>3</b><b>1</b></span><span class="mono">LOOPS · PLAYS ON THE STAGE OF THE SAME NAME</span></div>
+      <div class="trk"><i></i><b></b></div>
+    </div>
+    <div class="m-card lv">
+      <div class="hd mono"><b>LEVEL</b><span>PEAK −3 DB</span></div>
+      <div class="ch"><span class="mono">L</span><span class="bars" id="bl"></span><span class="db">−6</span></div>
+      <div class="ch"><span class="mono">R</span><span class="bars" id="brr"></span><span class="db">−8</span></div>
+    </div>
+    <div class="m-facts">
+      <div><span class="mono">OUTPUT</span><span class="h1">Stereo</span></div>
+      <div><span class="mono">BALANCE</span><span class="h1">Music +2</span></div>
+      <div><span class="mono">CUSTOM MUSIC</span><span class="h1">Off</span></div>
+    </div>
+  </div>
+
+  <!-- ================= #options and #erase ================= -->
+  <div class="sv op">
+    <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>MAIN MENU<i></i>OPTIONS</div>
+    <div class="m-eyebrow label-l"><i></i>Options</div>
+    <div class="m-list">
+      <div class="m-plate p-so" style="--at:1"></div><div class="m-plate p-er" style="--at:4"></div>
+      <div class="m-row"><span class="idx mono">01</span><span class="name">Rumble</span><span class="tail"><span class="ports"><span class="chip p1">P1</span><span class="chip off">P2</span><span class="chip off">P3</span><span class="chip off">P4</span></span></span></div>
+      <div class="m-row sel p-so"><span class="idx mono">02</span><span class="name">Sound</span><span class="tail"><span class="m-val"><i class="ar l"></i><span class="val">Stereo</span><i class="ar r"></i></span></span></div>
+      <div class="m-row p-er"><span class="idx mono">02</span><span class="name">Sound</span><span class="tail"><span class="m-v">Stereo</span></span></div>
+      <div class="m-row"><span class="idx mono">03</span><span class="name">Screen Display</span><span class="tail"><span class="m-v">0</span></span></div>
+      <div class="m-row"><span class="idx mono">04</span><span class="name">Language</span><span class="tail"><span class="m-v">English</span></span></div>
+      <div class="m-row p-so"><span class="idx mono">05</span><span class="name">Erase Data</span><span class="tail"><span class="m-soon dng">Asks first</span></span></div>
+      <div class="m-row sel p-er"><span class="idx mono">05</span><span class="name">Erase Data</span><span class="tail"><span class="go">Enter <b class="gc">A</b></span></span></div>
+    </div>
+    <div class="m-peek p-so">
+      <span class="mono pos">02 / 05</span>
+      <span class="h1 sk">Sound</span>
+      <p class="desc body">Stereo or mono, and how loud the music sits against the fight.</p>
+      <div class="m-rule"></div>
+      <div class="ctl">
+        <span class="mono">OUTPUT</span><span><span class="segs"><span>Mono</span><span class="on">Stereo</span></span></span>
+        <span class="mono">BALANCE</span><span class="bal"><span class="label">Music</span><span class="trk"><i></i><b></b></span><span class="label">Effects</span></span>
+      </div>
+    </div>
+    <div class="m-peek p-er">
+      <span class="mono pos">05 / 05</span>
+      <span class="h1 sk">Erase Data</span>
+      <p class="desc body">Removes records, names, trophies and everything unlocked from this save. It asks before anything is erased.</p>
+    </div>
+    <div class="m-pvcap mono p-so"><span>FIG. 02</span><b>SOUND</b><i></i><span>PREVIEW</span></div>
+    <div class="m-pv p-so"><div class="scr">
+      <i class="w" style="left:22px;top:18px;width:96px;height:14px"></i><i style="left:124px;top:18px;width:378px;height:14px"></i><i style="left:508px;top:18px;width:38px;height:14px"></i>
+      <i class="sk" style="left:30px;top:64px;width:120px;height:40px"></i><i class="sk w" style="left:150px;top:64px;width:120px;height:40px"></i>
+      <i class="ln" style="left:30px;top:150px;width:516px"></i><i class="y" style="left:236px;top:136px;width:4px;height:28px"></i><i class="w" style="left:240px;top:147px;width:48px;height:6px"></i>
+      <i class="sk" style="left:30px;top:206px;width:516px;height:30px;background:repeating-linear-gradient(90deg,rgba(244,246,255,.8) 0 8px,transparent 8px 13px);border:0"></i>
+      <i class="sk" style="left:30px;top:250px;width:420px;height:30px;background:repeating-linear-gradient(90deg,rgba(244,246,255,.8) 0 8px,transparent 8px 13px);border:0"></i>
+    </div></div>
+  </div>
+  <div class="sv er">
+    <div class="scrim"></div>
+    <div class="m-card dlg">
+      <div class="k mono"><span class="dia" style="--dc:var(--danger)"></span>ERASE DATA · THIS CANNOT BE UNDONE</div>
+      <div class="t">Erase everything?</div>
+      <p class="body">Your <b>VS. records, names, 118 trophies and every unlocked fighter and stage</b> on this save are removed. PC settings, replays and mods are not touched.</p>
+      <div class="bts"><span class="m-bt foc"><b class="gc b">B</b><span>Keep my data</span></span><span class="m-bt dng"><b class="gc a">A</b><span>Erase everything</span></span></div>
+      <div class="hold mono"><span class="trk"></span>HOLD A FOR 2 SECONDS TO ERASE</div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc stk"></b><span class="f1">Move</span></span>
+    <span class="hint"><b class="gc x">X</b><span class="f2">Sort by the next column</span></span>
+    <span class="hint"><b class="gc b">B</b>Back</span>
+    <span class="sp"></span>
+    <span class="mono c-haze fr">VS. RECORDS · 25 FIGHTERS · 1 904 MATCHES</span>
+  </div>
+</div>
+<div class="note">DATA AND OPTIONS · DIRECTION 6.24 · mockup round 3 · style frame, not a game capture · #sound, #options, #erase · every number is invented; stock icons and emblems are stand-ins</div>
+<script src="_emblems.js"></script>
+<script>
+  (function () {
+    var h = location.hash, st = /sound/.test(h) ? 'so' : /options/.test(h) ? 'op' : /erase/.test(h) ? 'er' : 're';
+    var f1 = { re: 'Move', so: 'Browse', op: 'Change', er: 'Choose' }, f2 = { re: 'Sort by the next column', so: 'Loop on / off', op: 'Default', er: '' };
+    var fr = { re: 'VS. RECORDS · 25 FIGHTERS · 1 904 MATCHES', so: 'SOUND TEST · 79 TRACKS', op: 'RULES · 4 STOCK · 8:00 · ITEMS OFF', er: 'RULES · 4 STOCK · 8:00 · ITEMS OFF' };
+    document.querySelector('.f1').textContent = f1[st]; document.querySelector('.f2').textContent = f2[st]; document.querySelector('.fr').textContent = fr[st];
+    if (st === 'er') document.querySelector('.f2').parentNode.style.display = 'none';
+    function cells(n) { return String(n).split('').map(function (c) { return c === ' ' ? ' ' : '<b>' + c + '</b>'; }).join(''); }
+    var rows = [['Fox', 2, '2 418', '1 902', 61, '312 440', '280 115', '58.1'], ['Falco', 3, '1 377', '1 150', 48, '190 207', '171 660', '54.9'], ['Marth', 4, '1 206', '981', 44, '158 932', '140 008', '62.4'],
+      ['Sheik', 1, '904', '866', 20, '120 551', '118 304', '51.0'], ['Jigglypuff', 3, '655', '540', 12, '80 190', '72 644', '55.7'], ['Peach', 1, '611', '592', 17, '79 008', '80 412', '49.8'],
+      ['C. Falcon', 2, '540', '577', 39, '71 300', '77 951', '47.2'], ['Ice Climbers', 4, '402', '388', 9, '52 118', '49 870', '52.6'], ['Pikachu', 1, '318', '301', 14, '40 266', '39 012', '50.4'],
+      ['Samus', 2, '260', '274', 6, '36 940', '38 105', '46.9'], ['Dr. Mario', 3, '201', '190', 4, '25 870', '24 002', '53.3'], ['Yoshi', 4, '144', '161', 11, '19 204', '21 660', '44.0'],
+      ['Luigi', 1, '97', '120', 8, '12 480', '15 733', '41.5'], ['Ganondorf', 2, '66', '71', 3, '9 012', '9 940', '48.0']], o = '';
+    rows.forEach(function (r, i) {
+      o += '<div class="tr' + (i === 2 ? ' sel' : '') + '"><span class="rk mono">' + ('0' + (i + 1)).slice(-2) + '</span><span class="f"><i class="stock k' + r[1] + '"></i>' + r[0] + '</span>' +
+        '<span class="v srt">' + cells(r[2]) + '</span><span class="v">' + cells(r[3]) + '</span><span class="v">' + cells(r[4]) + '</span><span class="v">' + cells(r[5]) + '</span><span class="v">' + cells(r[6]) + '</span><span class="v">' + cells(r[7]) + '</span><span></span></div>';
+    });
+    document.getElementById('rows').innerHTML = o;
+    function bars(id, n, pk) { var o = ''; for (var i = 0; i < 44; i++) o += '<i class="' + (i < n ? 'on' : i === pk ? 'pk' : '') + '"></i>'; document.getElementById(id).innerHTML = o; }
+    bars('bl', 31, 36); bars('brr', 28, 34);
+  })();
+</script>
+<script src="_stage.js"></script>
+</body>
+</html>

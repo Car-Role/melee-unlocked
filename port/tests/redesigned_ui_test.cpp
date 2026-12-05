@@ -1530,6 +1530,48 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     const int hud4_vtx = vertex_bounds(budget4, 1.0f / 60.0f, 0.0f, 1080.0f, &lo, &hi);
     std::printf("redesigned_ui_test: 4-player HUD vertices %d\n", hud4_vtx);
     expect(hud4_vtx > 0 && hud4_vtx < 3000, "4-player HUD stays under 3k vertices");
+    // The worst case of section 5 (round 4; review round 4, H28): four players, two lenses up and four
+    // delta chips, every vertex counted (the budget line counts the transparent edges too).
+    {
+      MuRedesignedUiSnapshot pre = budget4, worst = budget4;
+      for (int i = 0; i < 4; ++i) worst.hud_players[i].damage = (int16_t)(pre.hud_players[i].damage + 13 + i);
+      const int lens_ports[2] = {1, 3};
+      for (int k = 0; k < 2; ++k) {
+        const int p = lens_ports[k];
+        worst.hud_players[p].tag_visible = 0;
+        worst.hud_ext[p].lens_x = k ? 600.0f : 250.0f;
+        worst.hud_ext[p].lens_y = k ? 150.0f : 300.0f;
+        worst.hud_ext[p].lens_r = MU_RUI_LENS_RADIUS_480;
+        worst.hud_ext[p].lens_edge = k ? MU_RUI_EDGE_RIGHT : MU_RUI_EDGE_BOTTOM;
+      }
+      auto all_vertices = [&](const MuRedesignedUiSnapshot& s, float dt) {
+        io.DisplaySize = ImVec2(1920.0f, 1080.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        ImGui::NewFrame();
+        gx::redesigned_ui::draw_snapshot_for_test(s, ImGui::GetBackgroundDrawList(), ImVec2(0, 0), ImVec2(1920.0f, 1080.0f), 1.0f, dt);
+        ImGui::Render();
+        ImDrawData* dd = ImGui::GetDrawData();
+        ack_textures(dd);
+        return count_draw_vertices(dd);
+      };
+      reset_match_anim();
+      all_vertices(pre, 1.0f / 60.0f);
+      all_vertices(pre, 1.0f / 60.0f);
+      const int worst_vtx = all_vertices(worst, 0.2f);
+      std::printf("redesigned_ui_test: 4-player HUD, two lenses, four delta chips: %d vertices\n", worst_vtx);
+      expect(worst_vtx > 0 && worst_vtx <= 3000, "4-player HUD with two lenses and four delta chips stays within 3k vertices");
+      // The mask table never refuses (review round 5, H30): 60 more radii, then the same frame again.
+      uint64_t evicted = 0;
+      const size_t held = gx::redesigned_ui::mask_table_churn_for_test(60, &evicted);
+      reset_match_anim();
+      all_vertices(pre, 1.0f / 60.0f);
+      all_vertices(pre, 1.0f / 60.0f);
+      const int after_vtx = all_vertices(worst, 0.2f);
+      std::printf("redesigned_ui_test: mask table after 60 more radii: %zu held, %llu let go; the worst frame %d vertices\n", held,
+                  (unsigned long long)evicted, after_vtx);
+      expect(held <= 64 && evicted > 0, "the mask table stays bounded and lets the least recently used masks go");
+      expect(after_vtx == worst_vtx && after_vtx <= 3000, "after 60 more masks the worst frame draws the same, within 3k vertices");
+    }
 
     // H28 (DIRECTION 5, round 4): worst-case 4P HUD with 2 off-screen lenses, 2 over-fighter tags,
     // timer, and all 4 damage delta chips active simultaneously stays <= 3,000 vertices.
@@ -2509,6 +2551,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     struct Shot {
       const char* png; MuRedesignedUiSnapshot snap; bool bright; int warm;
       bool has_pre = false; MuRedesignedUiSnapshot pre{};   // drawn on the first frame (e.g. before a hit)
+      bool lens_stand_in = false;   // the renderer reports the lens picture skipped (review round 5, H29)
     };
     std::vector<Shot> shots;
     shots.push_back({"06_hud_1v1_dark", one, false, 3});
@@ -2572,6 +2615,12 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     for (auto& e : cpu4.hud_ext) e.hp = -1;
     shots.push_back({"11_hud_cpu4_bright", cpu4, true, 3});
     shots.push_back({"11_hud_cpu4_dark", cpu4, false, 3});
+    // The lens stand-in (6.10, round 5): what the ring holds while the renderer has no lens picture.
+    {
+      Shot sh{"11_hud_cpu4_lens_standin", cpu4, true, 3};
+      sh.lens_stand_in = true;
+      shots.push_back(sh);
+    }
     // Delta chip in the notch above the percent sign: +7, +15 and +114 (H5), three-digit console.
     const int kDelta[3] = {7, 15, 114};
     const char* kDeltaPng[3] = {"12_delta_chip_7", "12_delta_chip_15", "12_delta_chip_114"};
@@ -2771,6 +2820,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
       const int w = pass == 0 ? 1920 : 1440, h = 1080;
       for (Shot& sh : shots) {
         reset_match_anim();
+        gx::redesigned_ui::set_lens_picture_missing(sh.lens_stand_in);
         char name[96];
         std::snprintf(name, sizeof name, "%s_%s.png", sh.png, pass == 0 ? "1080" : "1440");
         for (int i = 0; i + 1 < sh.warm; ++i) {
@@ -2792,6 +2842,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
         });
       }
     }
+    gx::redesigned_ui::set_lens_picture_missing(false);
     reset_match_anim();
   }
 

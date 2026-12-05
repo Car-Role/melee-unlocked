@@ -368,18 +368,176 @@ inline HalftoneTile& halftone_tile() {
   return t;
 }
 
+// Antialiased annulus and disc masks (white, alpha = coverage): the lens ring's two bands and the stock
+// icons' discs as one textured quad each (review round 4, H28: the ring's stroked circles were 190
+// vertices a lens, a stock icon's two filled discs about 80). Round 5 (H30): a mask is built in screen
+// pixels (its radii times the framebuffer scale, so above 1080p it is never magnified) and drawn texel
+// for pixel, its quad's corner on a whole screen pixel; a centre between pixels is a quarter-pixel
+// phase of the mask itself, so nothing is resampled. The table never refuses: when it is full the
+// least recently used mask goes, and a prewarm re-key for a new picture size empties it.
+class RingTiles {
+ public:
+  static constexpr int kMax = 64;
+  // The mask for inner..outer screen px with its centre at (side / 2 + phx / 4, side / 2 + phy / 4)
+  // texels, and its side in px. Null only for a degenerate ring.
+  ImTextureData* get(float inner, float outer, int phx, int phy, int* side) {
+    if (!(outer > inner) || outer > 2048.0f) return nullptr;
+    const int qi = (int)std::lround(inner * 8.0f), qo = (int)std::lround(outer * 8.0f), ph = (phx & 3) | ((phy & 3) << 2);
+    const int frame = ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0;
+    for (auto& t : tiles_) {
+      if (t.inner == qi && t.outer == qo && t.phase == ph) {
+        gx::keep_user_texture(t.tex.get(), registered_in_);
+        t.used = frame;
+        *side = t.side;
+        return t.tex.get();
+      }
+    }
+    if (tiles_.size() >= (size_t)kMax) {
+      // The least recently used mask goes (one drawn this frame stays: its quad is already queued).
+      size_t lru = tiles_.size();
+      for (size_t i = 0; i < tiles_.size(); ++i)
+        if (tiles_[i].used != frame && (lru == tiles_.size() || tiles_[i].used < tiles_[lru].used)) lru = i;
+      if (lru == tiles_.size()) lru = 0;
+      retire(std::move(tiles_[lru].tex));
+      tiles_.erase(tiles_.begin() + (ptrdiff_t)lru);
+      ++evicted_;
+    }
+    Tile t;
+    t.inner = qi;
+    t.outer = qo;
+    t.phase = ph;
+    t.used = frame;
+    t.side = 2 * ((int)std::ceil(outer) + 2);
+    t.tex = std::make_unique<ImTextureData>();
+    t.tex->Create(ImTextureFormat_RGBA32, t.side, t.side);
+    t.tex->UseColors = false;
+    std::memset(t.tex->GetPixelsAt(0, 0), 0, (size_t)t.side * t.side * 4);
+    const float cx = t.side * 0.5f + (phx & 3) * 0.25f, cy = t.side * 0.5f + (phy & 3) * 0.25f;
+    const float o2 = (outer + 1.0f) * (outer + 1.0f), i2 = inner > 1.0f ? (inner - 1.0f) * (inner - 1.0f) : -1.0f;
+    for (int y = 0; y < t.side; ++y) {
+      const float dy = (float)y + 0.5f - cy, dy2 = dy * dy;
+      if (dy2 >= o2) continue;
+      // Only the pixels the band can touch: outside outer + 1 and inside inner - 1 stay clear.
+      const float xo = std::sqrt(o2 - dy2), xi = i2 > dy2 ? std::sqrt(i2 - dy2) : -1.0f;
+      const int x0 = std::max(0, (int)std::floor(cx - xo)), x1 = std::min(t.side, (int)std::ceil(cx + xo) + 1);
+      unsigned char* row = (unsigned char*)t.tex->GetPixelsAt(0, y);
+      for (int x = x0; x < x1; ++x) {
+        const float dx = (float)x + 0.5f - cx;
+        if (xi > 0.0f && std::fabs(dx) < xi) continue;
+        const float d = std::sqrt(dx * dx + dy2);
+        const float a = (inner > 0.0f ? std::clamp(d - inner + 0.5f, 0.0f, 1.0f) : 1.0f) * std::clamp(outer + 0.5f - d, 0.0f, 1.0f);
+        unsigned char* px = row + (size_t)x * 4;
+        px[0] = px[1] = px[2] = 255;
+        px[3] = (unsigned char)std::lround(a * 255.0f);
+      }
+    }
+    gx::keep_user_texture(t.tex.get(), registered_in_);
+    tiles_.push_back(std::move(t));
+    *side = tiles_.back().side;
+    return tiles_.back().tex.get();
+  }
+  // Every mask goes (a new picture size: none of them is drawn again).
+  void clear() {
+    for (auto& t : tiles_) retire(std::move(t.tex));
+    tiles_.clear();
+  }
+  // Lets the backend free retired masks once it has seen them as WantDestroy.
+  void pump_retired() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (size_t i = retired_.size(); i > 0; --i) {
+      auto& t = retired_[i - 1];
+      if (!now || !now->UserTextures.contains(t.get()) || t->Status == ImTextureStatus_Destroyed) {
+        if (now && now->UserTextures.contains(t.get())) ImGui::UnregisterUserTexture(t.get());
+        retired_.erase(retired_.begin() + (ptrdiff_t)(i - 1));
+        continue;
+      }
+      t->UnusedFrames++;
+    }
+  }
+  void reset() {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    for (auto& t : tiles_)
+      if (now && t.tex && now->UserTextures.contains(t.tex.get())) ImGui::UnregisterUserTexture(t.tex.get());
+    for (auto& t : retired_)
+      if (now && t && now->UserTextures.contains(t.get())) ImGui::UnregisterUserTexture(t.get());
+    tiles_.clear();
+    retired_.clear();
+  }
+  size_t size() const { return tiles_.size(); }
+  uint64_t evicted() const { return evicted_; }
+
+ private:
+  void retire(std::unique_ptr<ImTextureData> tex) {
+    ImGuiContext* now = ImGui::GetCurrentContext();
+    if (!tex || !now || !now->UserTextures.contains(tex.get())) return;   // never registered: just freed
+    tex->WantDestroyNextFrame = true;
+    tex->SetStatus(ImTextureStatus_WantDestroy);
+    tex->UnusedFrames = 1;
+    retired_.push_back(std::move(tex));
+  }
+  struct Tile { int inner = 0, outer = 0, phase = 0, side = 0, used = 0; std::unique_ptr<ImTextureData> tex; };
+  std::vector<Tile> tiles_;
+  std::vector<std::unique_ptr<ImTextureData>> retired_;
+  ImGuiContext* registered_in_ = nullptr;
+  uint64_t evicted_ = 0;
+};
+
+inline RingTiles& ring_tiles() {
+  static RingTiles t;
+  return t;
+}
+
+// The overlay's framebuffer scale: above 1080 lines it is laid out in 1080 units and drawn scaled.
+inline float ui_fb_scale() {
+  const float fb = ImGui::GetCurrentContext() ? ImGui::GetIO().DisplayFramebufferScale.x : 1.0f;
+  return fb > 0.0f ? fb : 1.0f;
+}
+
 }  // namespace ink_detail
+
+// A layout point on the nearest whole screen pixel.
+inline ImVec2 snap_px(ImVec2 p) {
+  const float fb = ink_detail::ui_fb_scale();
+  return ImVec2(std::round(p.x * fb) / fb, std::round(p.y * fb) / fb);
+}
+
+// A ring from `inner` to `outer` layout units around `c`: one textured quad from a mask built in screen
+// pixels, drawn texel for pixel (the centre to a quarter of a pixel).
+inline void ring(ImDrawList* dl, ImVec2 c, float inner, float outer, ImU32 col) {
+  const float fb = ink_detail::ui_fb_scale();
+  const float qx = std::round(c.x * fb * 4.0f) * 0.25f, qy = std::round(c.y * fb * 4.0f) * 0.25f;
+  const float bx = std::floor(qx), by = std::floor(qy);
+  int side = 0;
+  ImTextureData* t = ink_detail::ring_tiles().get(std::max(0.0f, inner * fb), outer * fb, (int)std::lround((qx - bx) * 4.0f),
+                                                  (int)std::lround((qy - by) * 4.0f), &side);
+  if (!t) return;
+  const float h = (float)(side / 2);
+  const ImVec2 a((bx - h) / fb, (by - h) / fb), b((bx + h) / fb, (by + h) / fb);
+  dl->AddImage(t->GetTexRef(), a, b, ImVec2(0, 0), ImVec2(1, 1), col);
+}
+inline void disc(ImDrawList* dl, ImVec2 c, float r, ImU32 col) { ring(dl, c, 0.0f, r, col); }
+// Builds a ring's mask for one quarter-pixel phase without drawing it (the match prewarm: a lens can
+// stand anywhere, so all sixteen phases are made on menu frames, never in the match).
+inline void ring_warm(float inner, float outer, int phase) {
+  const float fb = ink_detail::ui_fb_scale();
+  int side = 0;
+  ink_detail::ring_tiles().get(std::max(0.0f, inner * fb), outer * fb, phase & 3, (phase >> 2) & 3, &side);
+}
 
 // Call once per frame before any ink is drawn.
 inline void ink_begin_frame(bool synchronous) {
   auto& c = ink_detail::cache();
   if (c.want_reset_) { c.want_reset_ = false; c.reset(false); }
   c.pump_retired();
+  ink_detail::ring_tiles().pump_retired();
   c.begin_frame(synchronous);
 }
 inline void ink_reset(bool context_teardown) {
   ink_detail::cache().reset(context_teardown);
-  if (context_teardown) ink_detail::halftone_tile().reset();
+  if (context_teardown) {
+    ink_detail::halftone_tile().reset();
+    ink_detail::ring_tiles().reset();
+  }
 }
 // Queues the ink for every glyph of `text` without drawing (e.g. GO! while READY is up).
 inline void ink_prewarm(ImFont* font, float px, const char* text, float radius) {

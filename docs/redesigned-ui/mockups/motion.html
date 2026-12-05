@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Motion strips</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<style>
+  /* Mockup round 3: motion strips. Each strip is eight key frames of a real frame file, frozen at the time printed under it
+     (the file is loaded with ?at=<ms>, which pauses every one of its CSS animations at that time; _stage.js). So a strip
+     cannot drift from its frame: change the frame's motion and the strip changes. Times are from the trigger frame, at
+     60 Hz (one frame = 16.7 ms). One strip per hash:
+       #banners (default)  #lockin  #hover  #pause  #results  #splash  #rank  #title  #loading  #toasts */
+  .stage { background: var(--void); }
+  .hd { position: absolute; left: 24px; right: 24px; top: 18px; }
+  .hd .mono { color: var(--signal); }
+  .hd h1 { margin-top: 8px; font: 700 40px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .hd p { margin-top: 10px; color: var(--mist); font: 500 16px/22px 'Barlow'; max-width: 1500px; }
+  .grid { position: absolute; left: 0; top: 160px; width: 1920px; display: grid; grid-template-columns: repeat(4, 480px); gap: 0; }
+  .fr { height: 450px; position: relative; }
+  .fr iframe { position: absolute; left: 4px; top: 0; width: 472px; height: 266px; border: 0; background: var(--ink-900); box-shadow: 0 0 0 1px var(--ink-500); }
+  .fr .t { position: absolute; left: 4px; top: 278px; display: flex; gap: 10px; align-items: baseline; }
+  .fr .t b { font: 800 34px/1 'Barlow Condensed'; color: var(--paper); } .fr .t span { color: var(--haze); }
+  .fr p { position: absolute; left: 4px; right: 16px; top: 320px; color: var(--mist); font: 500 13px/18px 'JetBrains Mono'; letter-spacing: 0.02em; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="hd"><span class="mono" id="k"></span><h1 id="h"></h1><p id="p"></p></div>
+  <div class="grid" id="g"></div>
+</div>
+<script src="_stage.js"></script>
+<script>
+(function () {
+  var REST = 99999;
+  var S = {
+    banners: { k: 'MATCH BANNERS · 6.9 · GAME FRAMES AT 60 HZ', h: 'READY wipes in over 12 frames; GO! lands at 1.7 and is gone by frame 30',
+      p: 'The band wipes from the left with its moving edge on the slant and the tracking closes from 0.4em. GO! is at full strength on its frame 0. Nothing here gates input.',
+      src: 'hud.html', hash: 'intro', f: [[0, 'READY frame 0: the band starts at the left edge'], [100, 'frame 6: half way, tracking closing'], [200, 'frame 12: at rest, tracking 0.14em'], [1535, 'READY leaves to the right (6 frames) as GO lands'],
+        [1600, 'GO! frame 0: scale 1.7, full opacity'], [1717, 'GO! frame 7: scale 1.0 (snap)'], [1970, 'GO! frame 22: last held frame'], [2090, 'GO! frame 29: leaving 60u along the slant (exit)']] },
+    lockin: { k: 'CHARACTER SELECT · 6.5 · LOCK-IN', h: 'The word, the fighter and the coin are there on frame 0; the flash is 80 ms',
+      p: 'P2 places the coin on Marth and every port is now locked. On that frame the state reads LOCKED, the fighter is at 100% and starts its idle animation, the roster drops to 55% and START is accepted. The field is paper for micro, the coin lands with punch, the READY band wipes in over base.',
+      src: 'character-select.html', hash: 'ready', f: [[REST, 'before: P2 is choosing, the fighter at 55%', ''], [0, 'frame 0: LOCKED, fighter at 100%, field paper, coin at 1.18'], [33, 'frame 2: the band a third across'], [67, 'frame 4: flash still on (micro = 80 ms)'],
+        [83, 'frame 5: flash gone'], [120, 'frame 7: coin at rest (punch, fast)'], [180, 'frame 11: band at rest (base)'], [REST, 'rest']] },
+    hover: { k: 'STAGE SELECT · 6.7 · HOVER CHANGE', h: 'Name, facts and the ghost drawing swap on frame 0; the ink starts once the cursor has rested for 120 ms',
+      p: 'The cursor moves from Pokemon Stadium to Battlefield. Everything that informs is there on frame 0, the schematic at 40%. If the cursor stays for fast, the ink retraces the drawing once over 700 ms (swift). A moving cursor never starts the draw.',
+      src: 'stage-select.html', hash: 'hover', f: [[REST, 'before: the cursor is on Pokemon Stadium', 'counterpick'], [0, 'frame 0: new name, new facts, the ghost drawing'], [120, 'frame 7: the cursor has rested for fast; the ink starts'], [260, 'ink at 140 ms'],
+        [400, 'ink at 280 ms'], [540, 'ink at 420 ms'], [680, 'ink at 560 ms'], [820, 'ink complete (700 ms)']] },
+    pause: { k: 'PAUSE · 6.11 · OPEN', h: 'The blade starts 40% in and slides for 180 ms; nothing on it is ever drawn on the bare picture',
+      p: 'START is pressed. The game is frozen on that frame. The title and the Continue plate are at full opacity from frame 0 and are clipped to the blade\'s current shape while it slides (base, snap). The scrim fades over fast; the brackets scale from 1.05.',
+      src: 'pause.html', hash: '', f: [[REST, 'before: the match', '', 'hud.html'], [0, 'frame 0: blade 300u short, content clipped to it'], [33, 'frame 2'], [67, 'frame 4: scrim nearly full (fast)'],
+        [100, 'frame 6'], [133, 'frame 8'], [180, 'frame 11: at rest (base)'], [REST, 'rest']] },
+    results: { k: 'RESULTS · 6.12 · ENTRANCE', h: 'Blade 0, winner 120, label 140, name 180, tag 240, column 200 to 380, bars to 800 ms',
+      p: 'The winner blade wipes in from the left over slow. A or START on the first press jumps to the last frame of this strip; nothing delays that press.',
+      src: 'results.html', hash: '', f: [[0, 'frame 0: the blade starts'], [60, '60 ms: blade a third in'], [130, '130 ms: the figure arrives'], [190, '190 ms: label and name'],
+        [260, '260 ms: blade at rest (slow); tag and column arriving'], [380, '380 ms: column in; bars start from the centre'], [590, '590 ms: bars half grown'], [800, '800 ms: rest']] },
+    splash: { k: 'VS SPLASH · 6.8 · ENTRANCE', h: 'The fields meet in 260 ms with a 6u overshoot; names at 120, VS and the blade at 220',
+      p: 'The fighters hold the first frame of their idle pose while the fields slide and play once they stop. The screen takes no input, so nothing here can delay one.',
+      src: 'vs-splash.html', hash: '', f: [[0, 'frame 0: fields off screen'], [50, '50 ms'], [100, '100 ms'], [160, '160 ms: fields nearly closed; names fading in'],
+        [208, '208 ms: overshoot, 6u past'], [260, '260 ms: fields at rest (slow)'], [300, '300 ms: VS and the blade at 1.25'], [400, '400 ms: rest; the fighters start to move']] },
+    title: { k: 'TITLE · 6.2 · ENTRANCE, IDLE, PRESS', h: 'The band wipes in over 180 ms, the plate 60 ms behind it; START is accepted from frame 0',
+      p: 'When the intro movie ends or the title is reached. Idle: every 3 s a 40u bar crosses the plate over 600 ms. Pressed: the plate is paper for 80 ms, then the sweep to the menu.',
+      src: 'title.html', hash: '', f: [[0, 'frame 0: the band starts at the left edge'], [60, '60 ms: the plate starts from its leading edge'], [120, '120 ms'], [240, '240 ms: band and plate at rest'],
+        [2600, 'idle, 2.6 s: the bar a third across (swift)'], [2800, 'idle, 2.8 s: two thirds'], [REST, 'pressed: the plate is paper for micro (80 ms)', 'pressed'], [REST, 'rest']] },
+    loading: { k: 'LOADING · 6.1 · CONFIRM TO READY', h: 'The picture, the band and the plates stay put; only the band\'s words change',
+      p: 'A stage is confirmed. Its card is paper for 80 ms, the select\'s content leaves in 80 ms and the band wipes in from the left over 180 ms with the stage\'s name 48 ms behind. When the game reports the stage ready the name and the loader become READY on one frame.',
+      src: 'loading.html', hash: '', f: [[REST, 'before: the card is paper (micro)', 'confirmed', 'stage-select.html'], [0, 'frame 0: the select has left; the plates are in place; the band starts'], [60, '60 ms: the band a third across'], [120, '120 ms: the name arriving'],
+        [180, '180 ms: band at rest (base)'], [230, '230 ms: name at rest'], [REST, 'loading: the scan bar runs (1.4 s, swift)'], [REST, 'stage ready: READY, on one frame', 'ready']] },
+    toasts: { k: 'TOASTS · 6.14 · IN', h: 'A toast slides 60u from the right over 180 ms; it never takes focus',
+      p: 'The stack arrives over the main menu: the selection plate beneath keeps its row and keeps accepting input on every frame. The docked line and the in-match line use the same 180 ms from their own edge.',
+      src: 'toasts.html', hash: '', f: [[0, 'frame 0: 60u to the right, transparent'], [40, '40 ms'], [80, '80 ms'], [120, '120 ms'],
+        [180, '180 ms: at rest (base, snap)'], [REST, 'rest: the life bars drain linearly'], [REST, 'docked line on a select screen', 'select'], [REST, 'the line in a match, slot 2', 'match']] },
+    rank: { k: 'RANK REVEAL · 6.8 · PROMOTION', h: 'The new rating is there on frame 0; the ladder grows for 300 ms, then the plate wipes under the name',
+      p: 'No digit ever shows an intermediate value. The name is redrawn as the new rank inside the plate\'s current rect while the plate wipes (the split-colour rule of 4.7), so no frame shows the new rank without its plate.',
+      src: 'rank-reveal.html', hash: '', f: [[0, 'frame 0: new rating and delta; old rank, no plate'], [100, '100 ms: the span grows (swift)'], [200, '200 ms'], [300, '300 ms: span complete; the plate starts'],
+        [340, '340 ms: plate a third across, the name splits'], [390, '390 ms'], [480, '480 ms: plate at rest (base)'], [REST, 'rest']] }
+  };
+  function build() {
+    var key = 'banners';
+    Object.keys(S).forEach(function (k) { if (document.body.classList.contains('s-' + k)) key = k; });
+    var st = S[key];
+    document.getElementById('k').textContent = st.k; document.getElementById('h').textContent = st.h; document.getElementById('p').textContent = st.p;
+    document.getElementById('g').innerHTML = st.f.map(function (f) {
+      var hash = f[2] !== undefined ? f[2] : st.hash, src = f[3] || st.src;
+      var label = f[0] === REST ? (f[1].indexOf('before') === 0 ? 'BEFORE' : 'REST') : f[0] + ' MS';
+      var fr = f[0] === REST ? '' : 'FRAME ' + Math.round(f[0] / 16.667);
+      return '<div class="fr"><iframe src="' + src + '?at=' + f[0] + (hash ? '#' + hash : '') + '" title="' + f[1] + '"></iframe><div class="t"><b>' + label + '</b><span class="mono">' + fr + '</span></div><p>' + f[1] + '</p></div>';
+    }).join('');
+  }
+  addEventListener('hashchange', function () { setTimeout(build, 0); });
+  build();
+})();
+</script>
+</body>
+</html>

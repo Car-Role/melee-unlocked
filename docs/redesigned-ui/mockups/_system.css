@@ -60,6 +60,8 @@
 html, body { height: 100%; background: #000; overflow: hidden; }
 body { font-family: 'Barlow', sans-serif; color: var(--paper); -webkit-font-smoothing: antialiased; }
 
+/* any frame with #r43 in its state is drawn on the 4:3 canvas (1440 x 1080); its own file carries the overrides */
+body.s-r43 .stage { width: 1440px; }
 .stage {
   position: absolute; left: 0; top: 0; width: 1920px; height: 1080px;   /* 4:3 frames set width: 1440px */
   transform-origin: 0 0; overflow: hidden; background: var(--ink-900);
@@ -154,9 +156,17 @@ body { font-family: 'Barlow', sans-serif; color: var(--paper); -webkit-font-smoo
 .ph::after { /* head */
   content: ''; position: absolute; left: 50%; top: 14%; width: 34%; aspect-ratio: 1; transform: translateX(-50%);
   border-radius: 50%; background: rgba(244,246,255,0.20); }
-.stock { width: 34px; height: 34px; border-radius: 50%; background: var(--paper); position: relative;
-  box-shadow: 0 0 0 3px var(--void), 4px 4px 0 3px rgba(5,6,15,0.5); }
-.stock::after { content: ''; position: absolute; inset: 7px; border-radius: 50%; background: var(--ink-600); }
+/* stock icon (3.8): 34u of pixel art on a hard void disc that shows 3u around it, hard shadow (3, 3) void 55%.
+ * Mockup round 3: the stand-ins are original 24 px pixel glyphs (four cuts, .k1 to .k4), so the frames test what the
+ * game will draw: pixel art enlarged 2x with nearest and brought down to 34u with bilinear (sharp-bilinear). */
+.stock { width: 34px; height: 34px; border-radius: 50%; position: relative; background: var(--void) center / 34px 34px no-repeat;
+  box-shadow: 0 0 0 3px var(--void), 3px 3px 0 3px rgba(5,6,15,0.55); }
+.stock, .stock.k1 { background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABCklEQVR42mNgGAWjYGQDRkoNkJK1+k+J/mePj1HkBqYRFwPoIX7+/FGi9G3afhGreH1VFkUxMnJiABbysBAXE0aVf/WWvBjAFSPExsTwjwFcIU8oxMmNAVJjYvjGAHrIUwpIjQFiY2LIx8CoBwZdHqB22qc0DxDKC0M+BlgIKXByLRxQBxYUJQzvPMBCrELDDf1Yxc8HDGwMjZwYGCwhPnJjYLCF/MiJgX27+wdFTTxyYgDW1jA0tKZJm2i0PzDqgaFSCg10XhgxoxIE6wF6x8SIG5kjui1E65ggNeRHbn+A2jFBbsiP3BjAFRPwfgOBGKF0RmbYxQAjtQ0kNGtJaYgPuxgYBaNgpAMAgOSKCM3hLpoAAAAASUVORK5CYII=); }
+.stock.k2 { background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAABD0lEQVR42mNgGAUDCxipbaCUrNV/fPLPHh+jqp1MQz0GWGhl8FMtWRS+9LXHNLFnyMfAqAdGPTBaCtGovCdVH7n1w8iJAfSQe7opBqs6ab8leM05ls6DVdxqJqr5xMbI8I8BWMjjCnFqAfSYgcUIoZgYvjFAr5AnFCOEYmK0NYrRCsURY8e2bhitiUc9MOqBUQ9QUAoRauPQumYejQF4+a7oRpoN93cxMDAwMDwcrQeoVRNDQ5TUPENsmh6NAfQekbQfw4C0Sq1mfiGqZzZakY16gEJA9FgMpT00YusBYtP+yKsHaF0qkRryI7cmRo8JQn1hQiGObu5oKUQuIHW0mlqzlUM+BkbBKBgFo2BgAQA/JmbN1dRmIQAAAABJRU5ErkJggg==); }
+.stock.k3 { background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA8klEQVR42mNgGAWjYGQDRmoZJCVr9Z8U9c8eH6OK3UxDPQZYqBXy0y734VXXv285qkA+w39qxMTIiwH0tE4o5HEB1YmmKDFBbt4YOTFAbFonOybIzBvDNwaoldZpnTeGXwzQKq3TKm8M+RgY9cCoB0Zbo2SCLN0iBkrqidv5p/GXOqNJaNQDgzwPUFpTk5vmR5PQqAdGPTBaChFXM4+WQkQCRnqNQmCMzJHYZho5fWL0UYAs3SK6jk6gt1IJjQ8N/1IIPQRgMULtmCCU1kfrAWrnDVLT+mgMUCtvkJvWR15NTC4gNFtJrZAfNjEwCkbBSAcAPXF0pbDNHL0AAAAASUVORK5CYII=); }
+.stock.k4 { background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAA0UlEQVR42mNkoDL4f43rPz55Rq1vjNS0j4lhiANGWhksJWuFEhPPHh+jiV1DPgZGPTDqgVEPjHpgkNcD6OU5vQGh+mP4xgAs5PesPkoVi5ZMfkiWvgWHovDGxGgmHvXAqAeGOGAhVUNoZiFNHeSvVTAaA0SBk0f7Ufjm1oV01T8aA+SGGLX0j9wYWD29n65todGKbNQDox4Y9QB+4BJqzeASak00f8GhKHgvazQGRj0w6oFRD4yOC40moVEPjHpgsJZC6KXRQIFhPz8wCkbBSAcAiOw6kkFqLRcAAAAASUVORK5CYII=); }
+/* series emblem (3.8): the mark takes the text colour. Stand-ins: _emblems.js */
+.em { display: inline-block; width: 26px; height: 26px; fill: currentColor; flex: none; vertical-align: middle; }
 
 /* caption strip: sits under the frame, outside it, and is hidden in captures (?shot). Not part of the design. */
 .note { position: fixed; left: 0; right: 0; bottom: 0; height: 28px; z-index: 98; background: #000; color: #8a8fa8; padding: 0 12px;
@@ -175,3 +185,6 @@ html.shot .note { display: none; }
 
 /* capture aid (?shot): every animation jumps to its resting state so headless captures are deterministic */
 html.shot *, html.shot *::before, html.shot *::after { animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+
+/* 4:3 (#r43): menu-class chrome keeps to the 60u margins */
+body.s-r43 .crumb { left: 60px; } body.s-r43 .status { right: 60px; } body.s-r43 .footer { left: 60px; right: 60px; }

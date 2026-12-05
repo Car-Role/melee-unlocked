@@ -8,7 +8,7 @@
   var base = document.body.className;
   function fit() {
     var w = s.offsetWidth, h = s.offsetHeight;
-    var strip = (!shot && document.querySelector('.note')) ? 28 : 0;
+    var strip = (!shot && !/[?&]at=/.test(location.search) && document.querySelector('.note')) ? 28 : 0;
     var k = Math.min(innerWidth / w, (innerHeight - strip) / h);
     s.style.transform = 'scale(' + k + ')';
     s.style.left = ((innerWidth - w * k) / 2) + 'px';
@@ -19,11 +19,22 @@
     document.body.className = (base + ' ' + t.filter(Boolean).map(function (x) { return 's-' + x; }).join(' ')).trim();
   }
   addEventListener('resize', fit);
-  addEventListener('hashchange', state);
+  addEventListener('hashchange', function () { state(); fit(); });
   if (shot) {
     document.documentElement.classList.add('shot');
     var d = document.querySelector('.dev'); if (d) d.style.display = 'none';
   }
-  fit();
+  /* ?at=<ms>: every CSS animation is paused at that many milliseconds after the page's frame 0 (delays included), so a
+     frame can be captured in the middle of its own entrance. No caption strip, no dev toolbar. Used by motion.html. */
+  var at = /[?&]at=(-?\d+)/.exec(location.search);
+  if (at) {
+    document.documentElement.classList.add('at');
+    var n = document.querySelector('.note'); if (n) n.style.display = 'none';
+    var d2 = document.querySelector('.dev'); if (d2) d2.style.display = 'none';
+    var freeze = function () { document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = +at[1]; }); };
+    addEventListener('load', function () { freeze(); setTimeout(freeze, 0); setTimeout(freeze, 60); });
+    addEventListener('hashchange', function () { setTimeout(freeze, 0); });
+  }
   state();
+  fit();
 })();

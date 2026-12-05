@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main Stage / Rank Reveal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
+<style>
+  /* DIRECTION 6.8, rank reveal. A menu-class screen. Mockup round 3: the rating no longer counts (principle 2: numbers
+     never tween); it is the new value on frame 0 and only the ladder's span and the plate move. States:
+       (none)   promotion, at rest: the signal plate under the new rank
+       #frame0  the same promotion on frame 0: the new rating and its delta are already there, the old rank has no plate
+       #down    rank down: an ink-700 plate, the lost span hatched, a danger delta with its minus sign
+       #same    no change of rank (a lost set): no plate
+       #placement  placement set 3 of 5: no rank yet, five slots in the ladder's place */
+  [hidden] { display: none !important; }
+  .bg { background: radial-gradient(ellipse 70% 80% at 30% 40%, #171c56 0%, #0d1130 46%, var(--ink-900) 80%); }
+
+  .eyebrow { position: absolute; left: 64px; top: 150px; color: var(--signal); display: flex; gap: 16px; align-items: center; }
+  .eyebrow i { display: block; width: 56px; height: 2px; background: var(--signal); } .eyebrow.q { color: var(--haze); }
+  .who { position: absolute; left: 64px; top: 190px; display: flex; align-items: flex-end; gap: 22px; animation: fade var(--t-base) linear both; }
+  @keyframes fade { from { opacity: 0; } }
+  .who .av { flex: 0 0 84px; height: 84px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%); }
+  .who .tg { font: 800 84px/0.82 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .who .code { color: var(--mist); display: flex; gap: 12px; align-items: center; padding-bottom: 6px; }
+
+  /* the rank: one plate, wiped in from its leading edge (base, snap), 300 ms after frame 0. Up: the signal plate of 6.3.
+     Down: the same blade in ink-700. No change: no plate. */
+  .plate { position: absolute; left: -80px; top: 316px; width: 1230px; height: 216px; background: var(--signal); transform: skewX(var(--slant)); transform-origin: 0 50%;
+    box-shadow: 10px 10px 0 var(--signal-deep); animation: platein var(--t-base) var(--e-snap) both; animation-delay: 300ms; }
+  .plate::after { content: ''; position: absolute; right: 22px; top: 0; bottom: 0; width: 10px; background: var(--signal-ink); }
+  .plate::before { content: ''; position: absolute; right: 42px; top: 0; bottom: 0; width: 4px; background: var(--signal-ink); }
+  .plate.dn { background: var(--ink-700); box-shadow: 10px 10px 0 rgba(5,6,15,0.55); } .plate.dn::after, .plate.dn::before { background: var(--ink-500); }
+  @keyframes platein { from { transform: skewX(var(--slant)) scaleX(0); } }
+  .rank { position: absolute; left: 64px; top: 316px; height: 216px; width: 1010px; display: flex; align-items: center; gap: 30px; color: var(--paper); }
+  .rank.up { color: var(--signal-ink); animation: nameup var(--t-base) var(--e-snap) both; animation-delay: 300ms; }
+  @keyframes nameup { from { clip-path: inset(0 100% 0 -80px); } to { clip-path: inset(0 -80px 0 -80px); } }
+  .rank.old { animation: nameold var(--t-base) var(--e-snap) both; animation-delay: 300ms; }
+  @keyframes nameold { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 0 100%); } }
+  .lad.grow .trk .b { transform-origin: 0 50%; animation: spangrow 300ms var(--e-swift) both; }
+  @keyframes spangrow { from { transform: scaleX(0); } }
+  .lad.grow .gain { animation: fade 1ms linear both; animation-delay: 300ms; } .rank.dn { color: var(--mist); } .rank.none { color: var(--haze); }
+  .rank .n { font: 800 216px/0.8 'Barlow Condensed'; text-transform: uppercase; letter-spacing: -0.01em; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; padding-top: 14px; }
+  /* rank mark: one diamond per step inside the rank (I, II, III), stacked; it gives the rank a shape beside its word */
+  .rank .mk { display: grid; gap: 8px; transform: skewX(var(--slant)); } .rank .mk i { width: 34px; height: 34px; background: currentColor; transform: rotate(45deg) scale(0.74); }
+  .rank .from { margin-left: auto; text-align: right; display: grid; gap: 8px; justify-items: end; }
+  .rank .from .mono { font-weight: 700; }
+  .rank .from .o { font: 700 40px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.01em; transform: skewX(var(--slant)); text-decoration: line-through; text-decoration-thickness: 3px; }
+
+  /* the rating: the new value, on frame 0. The delta blade beside it: ok with a plus sign, danger with a minus sign. */
+  .rt { position: absolute; left: 64px; top: 592px; }
+  .rt .mono { color: var(--haze); }
+  .rt .row { margin-top: 12px; display: flex; align-items: flex-end; gap: 26px; }
+  .rt .v { font: 800 180px/0.8 'Barlow Condensed'; transform: skewX(var(--slant)); transform-origin: 0 100%; white-space: nowrap; }
+  .rt .v b { display: inline-block; width: 0.47em; text-align: center; font-weight: 800; }
+  .rt .v.none { color: var(--haze); }
+  .rt .d { background: var(--ok); color: var(--void); font: 800 48px/60px 'Barlow Condensed'; padding: 0 16px; transform: skewX(var(--slant)); margin-bottom: 10px; }
+  .rt .d.neg { background: var(--danger); }
+  .rt .was { margin-bottom: 22px; display: grid; gap: 8px; } .rt .was b { color: var(--mist); font-weight: 500; }
+
+  /* the ladder: where the rating sits between ranks. Paper up to the lower of old and new; a gain in ok; a loss hatched;
+     a signal marker on the new rating. Only the span moves (swift, 300 ms). */
+  .lad { position: absolute; left: 64px; right: 64px; top: 852px; }
+  .lad .trk { height: 14px; background: var(--ink-600); transform: skewX(var(--slant)); position: relative; }
+  .lad .trk .a { position: absolute; left: 0; top: 0; bottom: 0; background: var(--paper); }
+  .lad .trk .b { position: absolute; top: 0; bottom: 0; background: var(--ok); }
+  .lad .trk .b.loss { background: rgba(244,246,255,0.4); background-image: repeating-linear-gradient(90deg, transparent 0 6px, var(--void) 6px 12px); }
+  .lad .trk .m { position: absolute; top: -8px; bottom: -8px; width: 4px; background: var(--signal); }
+  .lad .trk .tk { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--void); }
+  .lad .cap { margin-top: 12px; position: relative; height: 16px; color: var(--haze); }
+  .lad .cap span { position: absolute; top: 0; white-space: nowrap; } .lad .cap b { color: var(--paper); font-weight: 500; }
+  .lad .gain { position: absolute; top: -26px; text-align: center; color: var(--ok); } .lad .gain.neg { color: var(--danger); }
+  .lad .to { position: absolute; top: -26px; margin-left: 16px; color: var(--mist); white-space: nowrap; }
+  /* placement: five slots, one per placement set */
+  .slots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; } .slots i { height: 14px; background: var(--ink-600); transform: skewX(var(--slant)); } .slots i.w { background: var(--paper); } .slots i.l { background: rgba(244,246,255,0.4); background-image: repeating-linear-gradient(90deg, transparent 0 6px, var(--void) 6px 12px); }
+
+  /* ---------- the set that caused it: a plate (it holds a table) ---------- */
+  .card { position: absolute; left: 1250px; top: 150px; width: 606px; padding: 30px 32px 28px; background: rgba(16,19,43,0.92);
+    box-shadow: inset 0 1px 0 rgba(244,246,255,0.10), 10px 10px 0 rgba(5,6,15,0.55); animation: cardin var(--t-slow) var(--e-snap) both; animation-delay: 60ms; }
+  @keyframes cardin { from { opacity: 0; transform: translateX(36px); } }
+  .card .k { color: var(--haze); } .card .k b { color: var(--paper); font-weight: 500; }
+  .card .hd { margin-top: 18px; display: flex; align-items: flex-end; justify-content: space-between; }
+  .card .hd .w { font: 800 84px/0.84 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; }
+  .card .hd .s { font: 900 84px/0.84 'Barlow Condensed'; display: flex; gap: 14px; align-items: flex-end; } .card .hd .s i { font-style: normal; color: var(--haze); font-size: 56px; } .card .hd .s .lo { color: var(--haze); }
+  .card .opp { margin-top: 18px; display: flex; align-items: center; gap: 12px; color: var(--mist); }
+  .card .opp .vs { font: 900 26px/1 'Barlow Condensed'; color: var(--haze); transform: skewX(var(--slant)); }
+  .card .opp .t { font: 800 40px/1 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); letter-spacing: 0.02em; }
+  .card .opp .rtn { font: 700 26px/1 'Barlow Condensed'; color: var(--paper); }
+  .card .rule { margin-top: 22px; height: 2px; background: linear-gradient(to right, var(--paper) 0 120px, rgba(244,246,255,0.14) 120px); }
+  .gm { margin-top: 8px; }
+  .gm div { height: 58px; display: flex; align-items: center; gap: 14px; border-bottom: 1px solid rgba(244,246,255,0.14); }
+  .gm .ix { color: var(--haze); width: 24px; }
+  .gm .chip { height: 26px; font-size: 18px; padding: 0 9px; }
+  .gm .st { font: 700 28px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; }
+  .gm .r { margin-left: auto; color: var(--mist); white-space: nowrap; } .gm .lost .st, .gm .lost .r { color: var(--haze); }
+
+  .facts { position: absolute; left: 1250px; width: 606px; top: 640px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 24px; animation: fade var(--t-base) linear both; animation-delay: 200ms; }
+  .facts div { border-top: 1px solid rgba(244,246,255,0.22); padding-top: 10px; }
+  .facts .mono { color: var(--haze); display: block; } .facts .h1 { display: block; margin-top: 6px; font-size: 38px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.8: the plate ends at x 850, the name fits by shrinking (170u here); the rating is 150u; the set plate is 480u wide at x 900 without the connect code; no facts */
+  body.s-r43 .eyebrow, body.s-r43 .who, body.s-r43 .rt { left: 60px; } body.s-r43 .plate { width: 930px; }
+  body.s-r43 .rank { left: 60px; width: 740px; gap: 22px; } body.s-r43 .rank .n { font-size: 170px; } body.s-r43 .rank .from .o { font-size: 32px; }
+  body.s-r43 .rt .v { font-size: 150px; } body.s-r43 .lad { left: 60px; right: 60px; }
+  body.s-r43 .card { left: 900px; width: 480px; padding: 26px 26px 22px; } body.s-r43 .card .opp .mono-l { display: none; } body.s-r43 .card .hd .w, body.s-r43 .card .hd .s { font-size: 72px; } body.s-r43 .facts { display: none; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="bg"></div><div class="bp-grid" style="opacity:.55"></div><div class="vignette"></div>
+  <i class="reg tl"></i><i class="reg tr"></i><i class="reg bl"></i><i class="reg br"></i>
+
+  <div class="crumb mono"><b>MELEE UNLOCKED</b><i></i>RANKED<i></i>SET COMPLETE</div>
+  <div class="status mono"><span><span class="dot"></span>ONLINE</span><span>VSPR#417</span><span>V1.0.30</span></div>
+
+  <div class="eyebrow label-l" data-in="up frame0"><i></i>Rank up</div>
+  <div class="eyebrow label-l q" data-in="down"><i></i>Rank down</div>
+  <div class="eyebrow label-l q" data-in="same"><i></i>Rating</div>
+  <div class="eyebrow label-l" data-in="placement"><i></i>Placement · set 3 of 5</div>
+  <div class="who">
+    <div class="av ph"></div>
+    <div class="tg">Vesper</div>
+    <div class="code mono-l"><span class="dia"></span>VSPR#417</div>
+  </div>
+
+  <!-- promotion -->
+  <div class="plate" data-in="up"></div>
+  <div class="rank old" data-in="up"><span class="mk"><i></i><i></i></span><span class="n">Gold II</span></div>
+  <div class="rank up" data-in="up"><span class="mk"><i></i><i></i><i></i></span><span class="n">Gold III</span><span class="from"><span class="mono">PROMOTED FROM</span><span class="o">Gold II</span></span></div>
+  <!-- the same, frame 0: the old rank, no plate -->
+  <div class="rank" data-in="frame0"><span class="mk"><i></i><i></i></span><span class="n">Gold II</span></div>
+  <!-- rank down -->
+  <div class="plate dn" data-in="down"></div>
+  <div class="rank dn" data-in="down"><span class="mk"><i></i></span><span class="n">Gold I</span><span class="from"><span class="mono">DEMOTED FROM</span><span class="o">Gold II</span></span></div>
+  <!-- no change -->
+  <div class="rank" data-in="same"><span class="mk"><i></i><i></i></span><span class="n">Gold II</span></div>
+  <!-- placement: no rank yet -->
+  <div class="rank none" data-in="placement"><span class="n">Unranked</span></div>
+
+  <div class="rt" data-in="up frame0">
+    <span class="mono">RATING</span>
+    <div class="row"><span class="v"><b>1</b><b>6</b><b>7</b><b>1</b>.<b>2</b></span><span class="d">+28.4</span><span class="was mono"><span>THIS SET</span><span>WAS <b>1642.8</b></span></span></div>
+  </div>
+  <div class="rt" data-in="down">
+    <span class="mono">RATING</span>
+    <div class="row"><span class="v"><b>1</b><b>5</b><b>8</b><b>9</b>.<b>6</b></span><span class="d neg">−22.1</span><span class="was mono"><span>THIS SET</span><span>WAS <b>1611.7</b></span></span></div>
+  </div>
+  <div class="rt" data-in="same">
+    <span class="mono">RATING</span>
+    <div class="row"><span class="v"><b>1</b><b>6</b><b>3</b><b>0</b>.<b>5</b></span><span class="d neg">−12.3</span><span class="was mono"><span>THIS SET</span><span>WAS <b>1642.8</b></span></span></div>
+  </div>
+  <div class="rt" data-in="placement">
+    <span class="mono">RATING</span>
+    <div class="row"><span class="v none">––––</span><span class="was mono"><span>SHOWN AFTER</span><span><b>5 PLACEMENT SETS</b></span></span></div>
+  </div>
+
+  <div class="lad grow" data-in="up">
+    <span class="gain mono" style="left:32%;width:20.3%">+28.4</span><span class="to mono" style="left:52.3%">66.8 TO PLATINUM I</span>
+    <div class="trk"><i class="a" style="width:32%"></i><i class="b" style="left:32%;width:20.3%"></i><i class="tk" style="left:50%"></i><i class="m" style="left:52.3%"></i></div>
+    <div class="cap mono"><span style="left:0"><b>GOLD II</b> · 1598</span><span style="left:50%;transform:translateX(-50%)"><b>GOLD III</b> · 1668</span><span style="right:0"><b>PLATINUM I</b> · 1738</span></div>
+  </div>
+  <div class="lad" data-in="frame0">
+    <span class="to mono" style="left:52.3%">66.8 TO PLATINUM I</span>
+    <div class="trk"><i class="a" style="width:32%"></i><i class="tk" style="left:50%"></i><i class="m" style="left:52.3%"></i></div>
+    <div class="cap mono"><span style="left:0"><b>GOLD II</b> · 1598</span><span style="left:50%;transform:translateX(-50%)"><b>GOLD III</b> · 1668</span><span style="right:0"><b>PLATINUM I</b> · 1738</span></div>
+  </div>
+  <div class="lad" data-in="down">
+    <span class="gain neg mono" style="left:44%;width:15.8%">−22.1</span><span class="to mono" style="left:59.8%">8.4 BACK TO GOLD II</span>
+    <div class="trk"><i class="a" style="width:44%"></i><i class="b loss" style="left:44%;width:15.8%"></i><i class="tk" style="left:50%"></i><i class="m" style="left:44%"></i></div>
+    <div class="cap mono"><span style="left:0"><b>GOLD I</b> · 1528</span><span style="left:50%;transform:translateX(-50%)"><b>GOLD II</b> · 1598</span><span style="right:0"><b>GOLD III</b> · 1668</span></div>
+  </div>
+  <div class="lad" data-in="same">
+    <span class="gain neg mono" style="left:46.4%;width:17.6%">−12.3</span><span class="to mono" style="left:64%">37.5 TO GOLD III</span>
+    <div class="trk"><i class="a" style="width:46.4%"></i><i class="b loss" style="left:46.4%;width:17.6%"></i><i class="m" style="left:46.4%"></i></div>
+    <div class="cap mono"><span style="left:0"><b>GOLD II</b> · 1598</span><span style="right:0"><b>GOLD III</b> · 1668</span></div>
+  </div>
+  <div class="lad" data-in="placement">
+    <div class="slots"><i class="w"></i><i class="l"></i><i class="w"></i><i></i><i></i></div>
+    <div class="cap mono"><span style="left:0"><b>WON</b> · SET 1</span><span style="left:20.2%"><b>LOST</b> · SET 2</span><span style="left:40.4%"><b>WON</b> · SET 3</span><span style="right:0">2 SETS TO GO</span></div>
+  </div>
+
+  <div class="card" data-in="up frame0 placement">
+    <div class="k mono"><b>RANKED SINGLES</b> · BEST OF 3 · 11:42</div>
+    <div class="hd"><span class="w">Set won</span><span class="s tnum"><span>2</span><i>–</i><span class="lo">1</span></span></div>
+    <div class="opp"><span class="vs">VS</span><span class="t">Nova</span><span class="rkb">Platinum I</span><span class="rtn tnum">1712.3</span><span class="mono-l c-haze" style="margin-left:auto">NOVA#404</span></div>
+    <div class="rule"></div>
+    <div class="gm">
+      <div><span class="mono ix">G1</span><span class="chip p1">P1</span><span class="st">Battlefield</span><span class="r mono">WON · 2 STOCKS</span></div>
+      <div class="lost"><span class="mono ix">G2</span><span class="chip p2">P2</span><span class="st">Pokemon Stadium</span><span class="r mono">LOST · 1 STOCK</span></div>
+      <div><span class="mono ix">G3</span><span class="chip p1">P1</span><span class="st">Yoshi's Story</span><span class="r mono">WON · 1 STOCK</span></div>
+    </div>
+  </div>
+  <div class="card" data-in="down same">
+    <div class="k mono"><b>RANKED SINGLES</b> · BEST OF 3 · 07:55</div>
+    <div class="hd"><span class="w">Set lost</span><span class="s tnum"><span class="lo">0</span><i>–</i><span>2</span></span></div>
+    <div class="opp"><span class="vs">VS</span><span class="t">Kite</span><span class="rkb">Gold III</span><span class="rtn tnum">1683.0</span><span class="mono-l c-haze" style="margin-left:auto">KITE#212</span></div>
+    <div class="rule"></div>
+    <div class="gm">
+      <div class="lost"><span class="mono ix">G1</span><span class="chip p2">P2</span><span class="st">Final Destination</span><span class="r mono">LOST · 2 STOCKS</span></div>
+      <div class="lost"><span class="mono ix">G2</span><span class="chip p2">P2</span><span class="st">Dream Land</span><span class="r mono">LOST · 1 STOCK</span></div>
+    </div>
+  </div>
+  <div class="facts">
+    <div><span class="mono">SEASON</span><span class="h1 tnum">41 – 29</span></div>
+    <div><span class="mono">WIN STREAK</span><span class="h1 tnum">3</span></div>
+    <div><span class="mono">SETS TODAY</span><span class="h1 tnum">6 – 2</span></div>
+  </div>
+
+  <div class="footer">
+    <span class="hint"><b class="gc a">A</b>Continue</span>
+    <span class="hint"><b class="gc st">START</b>Skip</span>
+    <span class="sp"></span>
+    <span class="mono c-haze">RATING UPDATED · REPLAYS SAVED</span>
+  </div>
+</div>
+<div class="dev"><a href="#">Promotion</a><a href="#frame0">Promotion, frame 0</a><a href="#down">Rank down</a><a href="#same">No change</a><a href="#placement">Placement</a></div>
+<div class="note">RANK REVEAL · DIRECTION 6.8 · mockup round 3 · style frame, not a game capture · tags, ranks and numbers are invented; the avatar is a neutral stand-in</div>
+<script src="_stage.js"></script>
+<script>
+(function () {
+  var all = ['frame0', 'down', 'same', 'placement'];
+  function apply() {
+    var st = 'up';
+    all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
+</body>
+</html>

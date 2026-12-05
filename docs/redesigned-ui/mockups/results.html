@@ -5,57 +5,81 @@
 <title>Main Stage / Results</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="_system.css">
+<link rel="stylesheet" href="_r2.css">
 <style>
+  /* DIRECTION 6.12. Mockup round 3 made the frame true to the text (the winner's own figure, 700u, behind the name, the
+     ghost numeral clear of it; every place block in its port's colour; the rating delta only when a rating changed)
+     and drew the states:
+       (none)      1v1, game 1 of a ranked set      #four       four players, offline, a CPU wins: bars become columns
+       #teams      teams: the blade names both winners, rows group by team      #nocontest  no contest */
+  body { --wc: var(--p1); --wcd: var(--p1d); }
+  body.s-four { --wc: var(--p3); --wcd: var(--p3d); } body.s-teams { --wc: var(--p2); --wcd: var(--p2d); }
+  [hidden] { display: none !important; }
   .bg { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 80% at 80% 50%, #171c56 0%, #0d1130 50%, var(--ink-900) 86%); }
-  .p1 { --pc: var(--p1); --pcd: var(--p1d); } .p2 { --pc: var(--p2); --pcd: var(--p2d); }
 
   /* ---------- winner blade: the signature. One port-colour slash, wiped in at 260 ms ---------- */
   .wb { position: absolute; left: -260px; top: -60px; bottom: -60px; width: 1130px; transform: skewX(var(--slant)); transform-origin: 0 100%;
-    background: linear-gradient(170deg, var(--p1) 0%, var(--p1d) 85%); overflow: hidden; animation: wipe var(--t-slow) var(--e-snap) both;
+    background: linear-gradient(170deg, var(--wc) 0%, var(--wcd) 85%); overflow: hidden; animation: wipe var(--t-slow) var(--e-snap) both;
     box-shadow: 18px 0 0 var(--paper), 36px 0 0 rgba(5,6,15,0.55); }
+  body.s-nocontest .wb { background: var(--ink-700); }
   @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -60px 0 0); } }
   .wb .ht { position: absolute; inset: 0; opacity: 0.5; -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 100%); mask-image: linear-gradient(90deg, transparent 30%, #000 100%); }
-  .wb .one { position: absolute; right: 30px; top: -120px; font: 900 1180px/1 'Barlow Condensed'; color: rgba(5,6,15,0.16); letter-spacing: -0.04em; }
-  .wart { position: absolute; left: 470px; top: 170px; width: 420px; height: 590px; clip-path: polygon(12% 0, 100% 0, 88% 100%, 0 100%);
-    background: linear-gradient(160deg, rgba(5,6,15,0.08), rgba(5,6,15,0.5)); animation: artin 320ms var(--e-snap) both; animation-delay: 120ms; }
-  .wart::before, .wart::after { background: rgba(5,6,15,0.42); }
+  /* the ghost numeral stands left of the figure and above the name: it reads as a 1 */
+  .wb .one { position: absolute; left: 372px; top: -70px; font: 900 900px/1 'Barlow Condensed'; color: rgba(5,6,15,0.16); letter-spacing: -0.04em; }
+  /* the winner: the game's own results scene draws the fighter in its victory pose; that draw, 700u high, with the hard
+     shadow of 6.5 and no added rim light. The stand-in is the standing mannequin. */
+  .wfig { top: 150px; left: 500px; width: 448px; height: 700px; animation: artin 320ms var(--e-snap) both; animation-delay: 120ms; }
+  .wfig.two { left: 300px; } .wfig .rim { fill: #4a5090; }
   @keyframes artin { from { opacity: 0; transform: translateX(-40px); } }
+  .ph-tag.wf { left: 800px; top: 150px; color: rgba(5,6,15,0.7); }
 
   .meta { position: absolute; left: 110px; top: 44px; display: flex; gap: 14px; align-items: center; color: rgba(5,6,15,0.82); }
   .meta b { font-weight: 700; color: var(--void); } .meta i { width: 18px; height: 1px; background: rgba(5,6,15,0.5); }
-  .win { position: absolute; left: 110px; top: 560px; }
-  .win .lab { display: flex; align-items: center; gap: 14px; animation: up var(--t-base) var(--e-snap) both; animation-delay: 140ms; }
-  .win .lab .w { font: 800 44px/1 'Barlow Condensed'; letter-spacing: 0.22em; color: var(--void); text-transform: uppercase; }
+  body.s-nocontest .meta { color: var(--haze); } body.s-nocontest .meta b { color: var(--paper); }
+  .win { position: absolute; left: 110px; top: 560px; z-index: 2; }
+  .win .lab { display: flex; align-items: center; gap: 14px; animation: up var(--t-base) var(--e-snap) both; animation-delay: 140ms; color: var(--void); }
+  .win .lab .w { font: 800 44px/1 'Barlow Condensed'; letter-spacing: 0.22em; text-transform: uppercase; }
+  .win .lab .em { width: 40px; height: 40px; }
   .win .name { margin-top: 6px; font: 900 300px/0.8 'Barlow Condensed'; text-transform: uppercase; color: var(--paper); transform: skewX(var(--slant)); transform-origin: 0 100%;
-    text-shadow: 12px 12px 0 rgba(5,6,15,0.5); letter-spacing: -0.01em; animation: up 320ms var(--e-snap) both; animation-delay: 180ms; }
+    text-shadow: 12px 12px 0 rgba(5,6,15,0.5); letter-spacing: -0.01em; white-space: nowrap; animation: up 320ms var(--e-snap) both; animation-delay: 180ms; }
+  .win .name.fit { font-size: 156px; margin-top: 80px; } .win .name.two { font-size: 150px; line-height: 0.86; margin-top: 30px; }
   .win .who { margin-top: 18px; display: flex; gap: 0; align-items: center; animation: up var(--t-base) var(--e-snap) both; animation-delay: 240ms; }
-  .win .who .port { background: var(--void); color: var(--p1); font: 800 34px/52px 'Barlow Condensed'; padding: 0 18px; transform: skewX(var(--slant)); }
-  .win .who .tg { background: var(--paper); color: var(--void); font: 800 34px/52px 'Barlow Condensed'; padding: 0 22px; letter-spacing: 0.05em; text-transform: uppercase; transform: skewX(var(--slant)); }
-  .win .who .stk { display: flex; gap: 8px; margin-left: 22px; }
+  .win .who .port { background: var(--void); color: var(--wc); font: 800 34px/52px 'Barlow Condensed'; padding: 0 18px; transform: skewX(var(--slant)); }
+  .win .who .tg { background: var(--paper); color: var(--void); font: 800 34px/52px 'Barlow Condensed'; padding: 0 22px; letter-spacing: 0.05em; text-transform: uppercase; transform: skewX(var(--slant)); margin-right: 14px; }
+  .win .who .stk { display: flex; gap: 10px; margin-left: 10px; }
   @keyframes up { from { opacity: 0; transform: translateY(26px) skewX(var(--slant)); } }
   .win .lab, .win .who { transform: none; }
+  body.s-nocontest .win .lab { color: var(--haze); } body.s-nocontest .win .name { color: var(--mist); }
 
   /* ---------- right column: the scoreboard ---------- */
-  .col { position: absolute; left: 1150px; right: 110px; top: 120px; }
-  .set { display: flex; align-items: center; gap: 16px; color: var(--mist); animation: fade var(--t-base) linear both; animation-delay: 200ms; }
+  .col { position: absolute; left: 1150px; right: 110px; top: 110px; }
+  .set { display: flex; align-items: center; gap: 16px; color: var(--mist); height: 36px; animation: fade var(--t-base) linear both; animation-delay: 200ms; }
   @keyframes fade { from { opacity: 0; } }
-  .set .pips { display: flex; gap: 8px; } .set .pips i { width: 16px; height: 16px; transform: rotate(45deg); background: var(--ink-600); } .set .pips i.w1 { background: var(--p1); }
-  .set .delta { margin-left: auto; background: var(--ok); color: var(--void); font: 800 26px/36px 'Barlow Condensed'; padding: 0 12px; transform: skewX(var(--slant)); }
-  .ttl { margin-top: 26px; font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; animation: fade var(--t-base) linear both; animation-delay: 220ms; }
-  .rk { margin-top: 30px; display: grid; gap: 12px; }
-  .rw { position: relative; height: 108px; background: rgba(16,19,43,0.92); display: flex; align-items: center; gap: 20px; padding: 0 22px 0 0; box-shadow: inset 0 1px 0 rgba(244,246,255,0.10);
+  .set .pips { display: flex; gap: 10px; } .set .pips i { width: 16px; height: 16px; transform: rotate(45deg); box-shadow: inset 0 0 0 2px rgba(244,246,255,0.4); } .set .pips i.w1 { background: var(--p1); box-shadow: none; }
+  .ttl { margin-top: 22px; font: 800 96px/0.86 'Barlow Condensed'; text-transform: uppercase; transform: skewX(var(--slant)); transform-origin: 0 100%; animation: fade var(--t-base) linear both; animation-delay: 220ms; }
+  .rk { margin-top: 28px; display: grid; gap: 12px; }
+  .rw { position: relative; height: 120px; background: rgba(16,19,43,0.92); display: flex; align-items: center; gap: 20px; padding: 0 22px 0 0; box-shadow: inset 0 1px 0 rgba(244,246,255,0.10);
     animation: rwin var(--t-base) var(--e-snap) both; }
-  .rw:nth-child(1) { animation-delay: 260ms; } .rw:nth-child(2) { animation-delay: 284ms; }
+  .rw:nth-child(1) { animation-delay: 260ms; } .rw:nth-child(2) { animation-delay: 284ms; } .rw:nth-child(3) { animation-delay: 308ms; } .rw:nth-child(4) { animation-delay: 332ms; }
   @keyframes rwin { from { opacity: 0; transform: translateX(40px); } }
-  .rw .pl { width: 96px; height: 100%; display: grid; place-items: center; background: var(--pc); color: var(--void); font: 900 84px/1 'Barlow Condensed'; }
-  .rw.lost .pl { background: var(--ink-700); color: var(--pc); box-shadow: inset 6px 0 0 var(--pc); }
-  .rw .ic { width: 64px; height: 64px; border-radius: 50%; background: var(--ink-600); box-shadow: inset 0 0 0 3px rgba(244,246,255,0.25); }
-  .rw .nm { font: 800 44px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; } .rw .nm small { display: block; margin-top: 6px; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.08em; color: var(--haze); }
-  .rw .stk { margin-left: auto; display: flex; gap: 6px; } .rw .stk .stock { width: 28px; height: 28px; box-shadow: none; } .rw .stk .stock::after { inset: 6px; }
+  /* the place block is the player's port colour in every row; the numeral is void */
+  .rw .pl { width: 96px; height: 100%; display: grid; place-items: center; background: var(--pc); color: var(--void); font: 900 84px/1 'Barlow Condensed'; flex: none; }
+  .rw .ic { width: 64px; height: 64px; flex: none; } .rw .ic.stock { background-size: 64px 64px; box-shadow: 0 0 0 3px var(--void); }
+  .rw .nm { font: 800 44px/1 'Barlow Condensed'; text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; } .rw .nm small { display: block; margin-top: 6px; font: 500 13px/1 'JetBrains Mono'; letter-spacing: 0.08em; color: var(--haze); }
+  .rw .stk { margin-left: auto; display: flex; gap: 12px; align-items: center; } .rw .stk .stock { width: 28px; height: 28px; background-size: 28px 28px; box-shadow: 0 0 0 3px var(--void); }
   .rw .stk .gone { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink-500); }
+  /* three or four players: rows of 96u and the head-to-head bars become columns in the row */
+  .rk.four .rw { height: 100px; } .rk.four .rw .pl { font-size: 72px; width: 84px; } .rk.four .rw .ic { width: 52px; height: 52px; } .rk.four .rw .ic.stock { background-size: 52px 52px; }
+  .rk.four .nm { font-size: 36px; width: 170px; }
+  .cols4 { margin-left: auto; display: grid; grid-template-columns: 52px 52px 44px 100px; gap: 0 14px; text-align: right; }
+  .cols4 b { font: 800 34px/1 'Barlow Condensed'; } .cols4 b.lead { color: var(--paper); } .cols4 b { color: var(--mist); }
+  .hd4 { display: flex; height: 22px; align-items: flex-end; padding: 0 22px 0 0; color: var(--haze); margin-top: 20px; margin-bottom: -18px; }
+  .hd4 .cols4 { align-items: end; } .hd4 .cols4 span { white-space: nowrap; }
+  .tm { display: flex; align-items: center; gap: 12px; color: var(--mist); margin-top: 8px; } .tm:first-child { margin-top: 0; } .tm .chip { height: 26px; font-size: 18px; }
+  .tm i { flex: 1; height: 1px; background: rgba(244,246,255,0.22); }
 
   /* head-to-head bars: broadcast-style, tabular, centre-out */
-  .h2h { margin-top: 34px; display: grid; gap: 18px; }
+  .h2h { margin-top: 30px; display: grid; gap: 16px; }
   .h2r { display: grid; grid-template-columns: 110px 1fr 110px; align-items: center; gap: 16px; animation: fade var(--t-base) linear both; animation-delay: 340ms; }
   .h2r .v { font: 800 44px/1 'Barlow Condensed'; } .h2r .v.r { text-align: right; }
   .h2r .mid .mono { display: block; text-align: center; color: var(--haze); margin-bottom: 8px; }
@@ -64,27 +88,44 @@
   .h2r .bar .a { background: var(--p1); transform-origin: 100% 50%; } .h2r .bar .b { background: var(--p2); transform-origin: 0 50%; }
   @keyframes grow { from { transform: skewX(var(--slant)) scaleX(0); } }
   .h2r .v.lead { color: var(--paper); } .h2r .v.trail { color: var(--haze); }
+  .nc { margin-top: 30px; color: var(--mist); max-width: 560px; }
+
+  /* ---------- 4:3 (#r43, 1440 x 1080): mockup round 3. Margins 60u; what the section's 4:3 note says, and nothing else ---------- */
+  /* 6.12 had no 4:3 note: the blade's edge stands at x 590 at the bottom; the figure is 620u; the name fits to 520u; the column runs from x 850 to the 60u margin */
+  body.s-r43 .wb { width: 850px; } body.s-r43 .wb .one { left: 250px; font-size: 760px; top: -30px; } body.s-r43 .wfig { left: 318px; top: 230px; width: 397px; height: 620px; }
+  body.s-r43 .ph-tag.wf { left: 500px; top: 210px; } body.s-r43 .meta, body.s-r43 .win { left: 60px; } body.s-r43 .meta { gap: 10px; } body.s-r43 .win .name { font-size: 250px; } body.s-r43 .win .name.fit { font-size: 118px; margin-top: 110px; }
+  body.s-r43 .col { left: 850px; right: 60px; } body.s-r43 .rw .nm { font-size: 36px; } body.s-r43 .rw { gap: 14px; } body.s-r43 .h2r { grid-template-columns: 96px 1fr 96px; } body.s-r43 .h2r .v { font-size: 38px; }
+  body.s-r43 .rk.four .nm { width: 130px; font-size: 30px; } body.s-r43 .cols4 { grid-template-columns: 40px 40px 34px 84px; gap: 0 10px; } body.s-r43 .cols4 b { font-size: 28px; } body.s-r43 .hd4 { font-size: 11px; }
 </style>
 </head>
 <body>
 <div class="stage">
   <div class="bg"></div><div class="bp-grid" style="opacity:.5"></div>
-  <div class="wb"><div class="ht halftone"></div><div class="one">1</div></div>
-  <div class="wart ph"></div>
+  <div class="wb"><div class="ht halftone" data-in="std four teams"></div><div class="one" data-in="std four teams">1</div></div>
+
+  <!-- the winner's figure, behind the name -->
+  <div class="fig wfig" data-in="std four"><svg viewBox="0 0 300 470" preserveAspectRatio="xMidYMax meet"><use href="#man-full"/></svg></div>
+  <div class="fig wfig two" data-in="teams"><svg viewBox="0 0 300 470" preserveAspectRatio="xMidYMax meet"><use href="#man-full"/></svg></div>
+  <div class="fig wfig" data-in="teams" style="left:560px;top:190px;height:660px;width:422px"><svg viewBox="0 0 300 470" preserveAspectRatio="xMidYMax meet"><use href="#man-full"/></svg></div>
+  <span class="ph-tag wf" data-in="std four teams">THE GAME'S OWN VICTORY POSE · STAND-IN</span>
   <div class="vignette" style="opacity:.6"></div>
   <i class="reg tr"></i><i class="reg br"></i>
 
-  <div class="meta mono"><b>GAME SET</b><i></i>BATTLEFIELD<i></i>03:17.42<i></i>RANKED · GAME 1</div>
+  <div class="meta mono" data-in="std"><b>GAME SET</b><i></i>BATTLEFIELD<i></i>03:17.42<i></i>RANKED · GAME 1 OF 3</div>
+  <div class="meta mono" data-in="four"><b>GAME SET</b><i></i>YOSHI'S STORY<i></i>05:02.10<i></i>VS. MODE · MELEE</div>
+  <div class="meta mono" data-in="teams"><b>GAME SET</b><i></i>DREAM LAND<i></i>04:41.86<i></i>VS. MODE · TEAM MELEE</div>
+  <div class="meta mono" data-in="nocontest"><b>NO CONTEST</b><i></i>BATTLEFIELD<i></i>01:12.03<i></i>VS. MODE · MELEE</div>
 
-  <div class="win">
-    <div class="lab"><span class="w">Winner</span></div>
+  <div class="win" data-in="std">
+    <div class="lab"><svg class="em"><use href="#em1"/></svg><span class="w">Winner</span></div>
     <div class="name">Fox</div>
     <div class="who"><span class="port">P1</span><span class="tg">Wren</span>
       <span class="stk"><i class="stock"></i><i class="stock"></i></span></div>
   </div>
 
-  <div class="col">
-    <div class="set label-l"><span>Set</span><span class="pips"><i class="w1"></i><i></i><i></i></span><span class="mono c-haze">BEST OF 3</span><span class="delta">+18.4</span></div>
+  <!-- ================= 1v1 ================= -->
+  <div class="col" data-in="std">
+    <div class="set label-l"><span>Set</span><span class="pips"><i class="w1"></i><i></i></span><span class="mono c-haze">VESPER LEADS 1 – 0 · BEST OF 3</span></div>
     <div class="ttl">Results</div>
     <div class="rk">
       <div class="rw p1"><div class="pl">1</div><div class="ic"></div><div class="nm">Wren<small>P1 · FOX · WREN#204</small></div>
@@ -93,19 +134,78 @@
         <div class="stk"><i class="gone"></i><i class="gone"></i><i class="gone"></i><i class="gone"></i></div></div>
     </div>
     <div class="h2h">
-      <div class="h2r"><span class="v lead tnum">4</span><div class="mid"><span class="mono">KOS</span><div class="bar"><i class="a" style="width:57%"></i><i class="b" style="width:43%"></i></div></div><span class="v r trail tnum">2</span></div>
+      <div class="h2r"><span class="v lead tnum">4</span><div class="mid"><span class="mono">KOS</span><div class="bar"><i class="a" style="width:67%"></i><i class="b" style="width:33%"></i></div></div><span class="v r trail tnum">2</span></div>
+      <div class="h2r"><span class="v lead tnum">2</span><div class="mid"><span class="mono">FALLS</span><div class="bar"><i class="a" style="width:33%"></i><i class="b" style="width:67%"></i></div></div><span class="v r trail tnum">4</span></div>
       <div class="h2r"><span class="v lead tnum">412%</span><div class="mid"><span class="mono">DAMAGE DEALT</span><div class="bar"><i class="a" style="width:54%"></i><i class="b" style="width:46%"></i></div></div><span class="v r trail tnum">351%</span></div>
-      <div class="h2r"><span class="v trail tnum">0</span><div class="mid"><span class="mono">SELF-DESTRUCTS</span><div class="bar"><i class="a" style="width:6%"></i><i class="b" style="width:94%"></i></div></div><span class="v r lead tnum">1</span></div>
+      <div class="h2r"><span class="v lead tnum">338%</span><div class="mid"><span class="mono">DAMAGE TAKEN</span><div class="bar"><i class="a" style="width:45%"></i><i class="b" style="width:55%"></i></div></div><span class="v r trail tnum">412%</span></div>
+      <div class="h2r"><span class="v lead tnum">0</span><div class="mid"><span class="mono">SELF-DESTRUCTS</span><div class="bar"><i class="a" style="width:6%"></i><i class="b" style="width:94%"></i></div></div><span class="v r trail tnum">1</span></div>
     </div>
+  </div>
+
+  <!-- ================= four players, offline: no pips, no rating; the bars become columns ================= -->
+  <div class="col" data-in="four">
+    <div class="set label-l"><span>Free-for-all</span><span class="mono c-haze">4 PLAYERS · 4 STOCK</span></div>
+    <div class="ttl">Results</div>
+    <div class="hd4 mono"><span class="cols4"><span>KOS</span><span>FALLS</span><span>SD</span><span>DEALT</span></span></div>
+    <div class="rk four">
+      <div class="rw p3"><div class="pl">1</div><i class="ic stock k3"></i><div class="nm">CPU<small>P3 · JIGGLYPUFF · LV 9</small></div><span class="cols4"><b class="lead tnum">5</b><b class="tnum">3</b><b class="tnum">0</b><b class="lead tnum">587%</b></span></div>
+      <div class="rw p1"><div class="pl">2</div><i class="ic stock k1"></i><div class="nm">Vesper<small>P1 · FOX</small></div><span class="cols4"><b class="tnum">4</b><b class="tnum">4</b><b class="tnum">1</b><b class="tnum">502%</b></span></div>
+      <div class="rw p4"><div class="pl">3</div><i class="ic stock k4"></i><div class="nm">Orrin<small>P4 · SAMUS</small></div><span class="cols4"><b class="tnum">2</b><b class="tnum">4</b><b class="tnum">0</b><b class="tnum">391%</b></span></div>
+      <div class="rw p2"><div class="pl">4</div><i class="ic stock k2"></i><div class="nm">Nova<small>P2 · MARTH</small></div><span class="cols4"><b class="tnum">1</b><b class="tnum">4</b><b class="lead tnum">2</b><b class="tnum">288%</b></span></div>
+    </div>
+  </div>
+
+  <!-- ================= teams: rows group by team, the winning team first ================= -->
+  <div class="col" data-in="teams">
+    <div class="set label-l"><span>Team Melee</span><span class="mono c-haze">2 VS 2 · 4 STOCK · FRIENDLY FIRE OFF</span></div>
+    <div class="ttl">Results</div>
+    <div class="hd4 mono"><span class="cols4"><span>KOS</span><span>FALLS</span><span>SD</span><span>DEALT</span></span></div>
+    <div class="rk four">
+      <div class="tm label"><span class="chip p2">Blue team</span><span>Winners</span><i></i><span class="mono">3 STOCKS LEFT</span></div>
+      <div class="rw p2"><div class="pl">1</div><i class="ic stock k2"></i><div class="nm">Nova<small>P2 · MARTH</small></div><span class="cols4"><b class="lead tnum">5</b><b class="tnum">3</b><b class="tnum">0</b><b class="lead tnum">566%</b></span></div>
+      <div class="rw p2"><div class="pl">1</div><i class="ic stock k4"></i><div class="nm">Orrin<small>P4 · SHEIK</small></div><span class="cols4"><b class="tnum">3</b><b class="tnum">2</b><b class="tnum">0</b><b class="tnum">402%</b></span></div>
+      <div class="tm label"><span class="chip p1">Red team</span><i></i><span class="mono">0 STOCKS LEFT</span></div>
+      <div class="rw p1"><div class="pl">2</div><i class="ic stock k1"></i><div class="nm">Vesper<small>P1 · FOX</small></div><span class="cols4"><b class="tnum">3</b><b class="tnum">4</b><b class="tnum">0</b><b class="tnum">470%</b></span></div>
+      <div class="rw p1"><div class="pl">2</div><i class="ic stock k3"></i><div class="nm">Kite<small>P3 · PEACH</small></div><span class="cols4"><b class="tnum">2</b><b class="tnum">4</b><b class="lead tnum">1</b><b class="tnum">333%</b></span></div>
+    </div>
+  </div>
+
+  <!-- ================= no contest: no winner, no numeral, no figure; the table as it stood ================= -->
+  <div class="col" data-in="nocontest">
+    <div class="set label-l"><span>No result</span><span class="mono c-haze">NOTHING IS RECORDED</span></div>
+    <div class="ttl">As it stood</div>
+    <div class="rk">
+      <div class="rw p1"><div class="pl">–</div><i class="ic stock k1"></i><div class="nm">Vesper<small>P1 · FOX</small></div>
+        <div class="stk"><i class="stock k1"></i><i class="stock k1"></i><i class="stock k1"></i><i class="gone"></i></div></div>
+      <div class="rw p2"><div class="pl">–</div><i class="ic stock k2"></i><div class="nm">Nova<small>P2 · MARTH</small></div>
+        <div class="stk"><i class="stock k2"></i><i class="stock k2"></i><i class="stock k2"></i><i class="stock k2"></i></div></div>
+    </div>
+    <p class="nc body">The match was ended from the pause sheet (L R A START) at 01:12. No winner is named and no record changes.</p>
   </div>
 
   <div class="footer">
     <span class="hint"><b class="gc a">A</b>Continue</span>
     <span class="hint"><b class="gc st">START</b>Skip</span>
     <span class="sp"></span>
-    <span class="mono c-haze">REPLAY SAVED · GAME_20261126T131412.SLP</span>
+    <span class="mono c-haze" data-in="std four teams">REPLAY SAVED · GAME_20261126T131412.SLP</span>
   </div>
 </div>
+<div class="dev"><a href="#">1v1, ranked</a><a href="#four">Four players, a CPU wins</a><a href="#teams">Teams</a><a href="#nocontest">No contest</a></div>
+<div class="note">RESULTS · DIRECTION 6.12 · mockup round 3 · style frame, not a game capture · the figure stands in for the game's own victory pose (an original mannequin); stock icons and emblems are original stand-ins; tags and numbers are invented</div>
+<script src="_man.js"></script>
+<script src="_emblems.js"></script>
 <script src="_stage.js"></script>
+<script>
+(function () {
+  var all = ['four', 'teams', 'nocontest'];
+  function apply() {
+    var st = 'std';
+    all.forEach(function (k) { if (document.body.classList.contains('s-' + k)) st = k; });
+    [].forEach.call(document.querySelectorAll('[data-in]'), function (e) { e.toggleAttribute('hidden', e.getAttribute('data-in').split(' ').indexOf(st) < 0); });
+  }
+  addEventListener('hashchange', function () { setTimeout(apply, 0); });
+  apply();
+})();
+</script>
 </body>
 </html>
