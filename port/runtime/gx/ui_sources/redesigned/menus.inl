@@ -766,7 +766,7 @@ inline ImU32 ping_threshold_color(int ping_ms, float alpha = 1.0f) {
 }
 
 inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const theme::SwissGrid& g,
-                                    const MuRedesignedUiSnapshot& snap,
+                                    const MuRedesignedUiSnapshot& snap, const char* sel_label,
                                     float slide_x, float alpha,
                                     const gx::redesigned_ui::NetTelemetry& net = {}) {
   if (alpha <= 0.0f) return;
@@ -779,7 +779,7 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const bool signed_in = snap.menu_online_connected != 0;
   const OnlineIdentity id = signed_in ? parse_online_identity(snap) : OnlineIdentity{};
   const bool has_rank = signed_in && (id.tier[0] != '\0' || id.rating[0] != '\0');
-  const bool has_facts = signed_in && net.valid && (net.ping_ms >= 0 || net.input_delay_frames >= 0 || !net.region.empty());
+  const bool has_facts = signed_in;   // live telemetry, else the queue overview (both true facts)
   const float ch_u = signed_in ? (g.is_narrow ? 180.0f : 218.0f) + (has_rank ? 192.0f : 0.0f) + (has_facts ? 140.0f : 0.0f)
                                : 550.0f;
   const float ch = ch_u * u;
@@ -855,8 +855,11 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
     const float code_base = std::round(av1.y - 4.0f * u);
     const float dsz = 8.0f * u;
     theme::diamond(dl, ImVec2(id_x + dsz * 0.5f, code_base - ml_cap * 0.5f), dsz, tok::ok(alpha));
-    const float cx = id_x + dsz + 12.0f * u;
-    theme::draw_text(dl, ml, ImVec2(std::round(cx), code_base), tok::mist(alpha), id.code, mlo);
+    float cx = id_x + dsz + 12.0f * u;
+    cx += theme::draw_text(dl, ml, ImVec2(std::round(cx), code_base), tok::mist(alpha), id.code, mlo);
+    if (cx + 90.0f * u < ix1) {
+      theme::draw_text(dl, ml, ImVec2(std::round(cx + 12.0f * u), code_base), tok::haze(alpha), "· SIGNED IN", mlo);
+    }
   }
 
   // Two-tone divider rule, only when something sits under it
@@ -945,8 +948,8 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
     }
   }
 
-  // Bottom 4-column telemetry facts (DIRECTION 6.4: PING, INPUT DELAY, SETS TODAY, REGION), only when
-  // live telemetry exists: never stand-in values.
+  // Bottom 4-column facts (DIRECTION 6.4). With live telemetry: PING, INPUT DELAY, SETS TODAY, REGION.
+  // Without it: the queue overview (SERVICE, NETCODE, MODE of the highlighted row, STATUS), all true.
   if (!has_facts) return;
   const float net_y = cy1 - 96.0f * u;
   const float col_gap = (g.is_narrow ? 14.0f : 24.0f) * u;
@@ -955,30 +958,44 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const char* keys[4] = {"PING", "INPUT DELAY", "SETS TODAY", "REGION"};
   ImU32 vcols[4] = {tok::paper(alpha), tok::paper(alpha), tok::paper(alpha), tok::paper(alpha)};
 
-  if (net.ping_ms >= 0) {
-    std::snprintf(val_buf[0], sizeof val_buf[0], "%d MS", net.ping_ms);
-    vcols[0] = ping_threshold_color(net.ping_ms, alpha);
+  if (net.valid && (net.ping_ms >= 0 || net.input_delay_frames >= 0 || !net.region.empty())) {
+    if (net.ping_ms >= 0) {
+      std::snprintf(val_buf[0], sizeof val_buf[0], "%d MS", net.ping_ms);
+      vcols[0] = ping_threshold_color(net.ping_ms, alpha);
+    } else {
+      std::snprintf(val_buf[0], sizeof val_buf[0], "-- MS");
+      vcols[0] = tok::haze(alpha);
+    }
+    if (net.input_delay_frames >= 0) {
+      std::snprintf(val_buf[1], sizeof val_buf[1], "%d F", net.input_delay_frames);
+    } else {
+      std::snprintf(val_buf[1], sizeof val_buf[1], "--");
+      vcols[1] = tok::haze(alpha);
+    }
+    if (net.sets_won_today >= 0 && net.sets_lost_today >= 0) {
+      std::snprintf(val_buf[2], sizeof val_buf[2], "%d - %d", net.sets_won_today, net.sets_lost_today);
+    } else {
+      std::snprintf(val_buf[2], sizeof val_buf[2], "--");
+      vcols[2] = tok::haze(alpha);
+    }
+    if (!net.region.empty()) {
+      upper_ascii(val_buf[3], sizeof val_buf[3], net.region.c_str());
+    } else {
+      std::snprintf(val_buf[3], sizeof val_buf[3], "--");
+      vcols[3] = tok::haze(alpha);
+    }
   } else {
-    std::snprintf(val_buf[0], sizeof val_buf[0], "-- MS");
-    vcols[0] = tok::haze(alpha);
-  }
-  if (net.input_delay_frames >= 0) {
-    std::snprintf(val_buf[1], sizeof val_buf[1], "%d F", net.input_delay_frames);
-  } else {
-    std::snprintf(val_buf[1], sizeof val_buf[1], "--");
-    vcols[1] = tok::haze(alpha);
-  }
-  if (net.sets_won_today >= 0 && net.sets_lost_today >= 0) {
-    std::snprintf(val_buf[2], sizeof val_buf[2], "%d - %d", net.sets_won_today, net.sets_lost_today);
-  } else {
-    std::snprintf(val_buf[2], sizeof val_buf[2], "--");
-    vcols[2] = tok::haze(alpha);
-  }
-  if (!net.region.empty()) {
-    upper_ascii(val_buf[3], sizeof val_buf[3], net.region.c_str());
-  } else {
-    std::snprintf(val_buf[3], sizeof val_buf[3], "--");
-    vcols[3] = tok::haze(alpha);
+    char q_val[24];
+    upper_ascii(q_val, sizeof q_val, (sel_label && sel_label[0]) ? sel_label : "RANKED");
+    const char* q_short = q_val;
+    if (std::strncmp(q_short, "YOUGAME ", 8) == 0) q_short += 8;
+    else if (std::strncmp(q_short, "SLIPPI ", 7) == 0) q_short += 7;
+    keys[0] = "SERVICE";  std::snprintf(val_buf[0], sizeof val_buf[0], "%s", snap.menu_online_page == 1 ? "SLIPPI" : "YOUGAME");
+    keys[1] = "NETCODE";  std::snprintf(val_buf[1], sizeof val_buf[1], "ROLLBACK");
+    keys[2] = "MODE";     std::snprintf(val_buf[2], sizeof val_buf[2], "%s", q_short);
+    keys[3] = "STATUS";   std::snprintf(val_buf[3], sizeof val_buf[3], "%s",
+                                        snap.css_online_opp_tag[0] ? "FOUND" : (snap.css_online_searching ? "QUEUE" : "READY"));
+    vcols[3] = snap.css_online_opp_tag[0] ? tok::ok(alpha) : (snap.css_online_searching ? tok::signal(alpha) : tok::ok(alpha));
   }
 
   const Type vt = theme::role(f, Role::Heading, u, g.is_narrow ? 28.0f : 36.0f);
@@ -1030,10 +1047,13 @@ inline void draw_matchmaking_console_box(ImDrawList* dl, const theme::Fonts& f, 
   const float pad_r = (compact_w ? 22.0f : 32.0f) * u;
   const float ix0 = cx0 + pad_l, ix1 = cx1 - pad_r, iw = ix1 - ix0;
 
+  // The shim sets menu_online_connected on the online menu only; the online character select shares
+  // this box, and a player there is signed in.
+  const bool conn = snap.menu_online_connected != 0 || snap.css_is_online != 0;
   const ImU32 edge_col = opp_found ? tok::ok(alpha)
                        : is_error  ? tok::danger(alpha)
                        : searching ? tok::signal(alpha)
-                       : tok::blueprint(alpha);
+                       : (conn ? tok::blueprint(alpha) : tok::warn(alpha));
 
   theme::plate(dl, ImVec2(cx0 + 10.0f * u, cy0 + 10.0f * u), ImVec2(cx1 + 10.0f * u, cy1 + 10.0f * u),
                tok::void_(tok::kHardShadow * alpha));
@@ -1216,16 +1236,24 @@ inline void draw_matchmaking_console_box(ImDrawList* dl, const theme::Fonts& f, 
     return;
   }
 
-  // Idle (6.4): the state word alone, with the type and baseline of "SEARCHING" so it does not move
-  // when a search starts. The box never reads menu_online_connected: the shim sets it on the menu
-  // only, and the online character select shares this box. The signed-out menu is the wrapper's job.
-  const Type ht = theme::role(f, Role::Heading, u, compact_w ? 38.0f : 54.0f);
-  const float hbase = std::round(cy0 + 22.0f * u + theme::cap_height(ht.font, ht.px));
-  theme::draw_text(dl, ht, ImVec2(std::round(ix0), hbase), tok::paper(alpha), "READY TO QUEUE");
-  if (snap.menu_notice[0]) {
-    draw_wrapped_text(dl, theme::role(f, Role::BodyS, u), ImVec2(ix0, hbase + 14.0f * u), iw, 22.0f * u, 2,
-                      tok::mist(0.85f * alpha), snap.menu_notice);
-  }
+  const float l1_y = cy0 + 20.0f * u;
+  theme::draw_text(dl, mt, ImVec2(std::round(ix0), std::round(l1_y + mcap)), tok::haze(alpha), "MATCHMAKING CONSOLE", mo_opts);
+  const char* svc = snap.menu_online_page == 1 ? "SLIPPI NETPLAY" : "YOUGAME NETPLAY";
+  theme::draw_text(dl, mt, ImVec2(std::round(ix1 - measure_type(mt, svc, mo_opts)), std::round(l1_y + mcap)),
+                   tok::blueprint(alpha), svc, mo_opts);
+
+  const Type ht = theme::role(f, Role::Heading, u, compact_w ? 30.0f : 40.0f);
+  const char* state_title = conn ? "READY TO QUEUE" : "SIGN IN REQUIRED";
+  const float hbase = std::round(l1_y + 24.0f * u + theme::cap_height(ht.font, ht.px));
+  theme::draw_text(dl, ht, ImVec2(std::round(ix0), hbase), tok::paper(alpha), state_title);
+
+  const char* sub = snap.menu_notice[0]
+                        ? snap.menu_notice
+                        : (conn
+                               ? "Select a queue on the left to enter matchmaking."
+                               : "Connect your account to enable online matchmaking.");
+  draw_wrapped_text(dl, theme::role(f, Role::BodyS, u), ImVec2(ix0, hbase + 12.0f * u), iw, 22.0f * u, 2,
+                    tok::mist(0.85f * alpha), sub);
 }
 
 inline void draw_matchmaking_console(ImDrawList* dl, const theme::Fonts& f, const theme::SwissGrid& g,
@@ -2674,7 +2702,10 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
   anim.ms_page_age += safe_dt;
   anim.ms_sel_age += safe_dt;
 
-  // Selected row description
+  // Selected row label & description
+  const char* sel_label = (has_dyn && snap.menu_row_labels[sel_item][0] != '\0')
+                              ? snap.menu_row_labels[sel_item]
+                              : ((sel_item < def->count && def->items[sel_item]) ? def->items[sel_item] : "");
   const char* sel_desc = "";
   if (has_dyn && snap.menu_row_descs[sel_item][0] != '\0') sel_desc = snap.menu_row_descs[sel_item];
   else if (sel_item >= 0 && sel_item < def->count && def->descs[sel_item]) sel_desc = def->descs[sel_item];
@@ -2987,7 +3018,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
       const float dw = std::min(700.0f * u, plate_rest_x1 - x_margin - 40.0f * u);
       ms::draw_wrapped_text(dl, bt, ImVec2(x_margin, g.uy(804.0f)), dw, 28.0f * u, 3, tok::mist(), sel_desc);
     }
-    ms::draw_online_player_card(dl, fonts, g, snap, right_dx, right_a, net);
+    ms::draw_online_player_card(dl, fonts, g, snap, sel_label, right_dx, right_a, net);
     ms::draw_matchmaking_console(dl, fonts, g, anim, snap, t, dt, right_dx, right_a, net);
   } else {
     // Caption (6.3, option C1): the selected row's description beside the row, no title, no counter,
@@ -3067,7 +3098,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
         prompts[pcount++] = {theme::Glyph::StickLR, false, theme::Glyph::A, nullptr, "SWITCH", 1.0f};
       }
     }
-    ms::draw_footer_bar(dl, fonts, g, prompts, pcount, "F1 PC SETTINGS");
+    ms::draw_footer_bar(dl, fonts, g, prompts, pcount, "ROLLBACK NETPLAY · F1 PC SETTINGS");
   } else {
     prompts[pcount++] = {theme::Glyph::A, false, theme::Glyph::A, nullptr, "SELECT", 1.0f};
     prompts[pcount++] = {theme::Glyph::B, false, theme::Glyph::A, nullptr, "BACK", 1.0f};
