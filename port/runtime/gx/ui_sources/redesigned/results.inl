@@ -47,13 +47,10 @@ inline const char* ordinal_label(int placing) {
   }
 }
 
+// The tag, else the fighter, else "PLAYER n". The port (or CPU) is said by the chip or the sub line.
 inline void format_player_name(char* out, size_t n, const MuRuiResultsPlayer& p) {
   if (p.name[0]) {
     ms::upper_ascii(out, n, p.name);
-    return;
-  }
-  if (p.is_cpu) {
-    std::snprintf(out, n, "CPU %d", (int)p.port + 1);
     return;
   }
   if (p.char_kind < 26) {
@@ -320,10 +317,15 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
         const char* pl = theme::port_label(wp.port, wp.is_cpu != 0);
         cx += theme::draw_chip(dl, fonts, pl, ImVec2(cx, chip_bot), u,
                                tok::void_(content_a), tok::paper(content_a), 42.0f, 26.0f) + 10.0f * u;
+        // The name chip only when it says something the big name does not (6.12).
         char pname[32];
         format_player_name(pname, sizeof pname, wp);
-        cx += theme::draw_chip(dl, fonts, pname, ImVec2(cx, chip_bot), u,
-                               tok::paper(content_a), tok::void_(content_a), 42.0f, 26.0f) + 14.0f * u;
+        if (std::strcmp(pname, hero_name) != 0) {
+          cx += theme::draw_chip(dl, fonts, pname, ImVec2(cx, chip_bot), u,
+                                 tok::paper(content_a), tok::void_(content_a), 42.0f, 26.0f) + 14.0f * u;
+        } else {
+          cx += 4.0f * u;
+        }
         if (w == 0 && res.match_mode == 1 && wp.stocks_left > 0) {
           draw_stock_row(dl, bank, wp.char_kind, wp.costume, wp.stocks_left,
                          wp.port, wp.team, wp.is_cpu != 0,
@@ -505,9 +507,15 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
         theme::draw_text(dl, tf, ImVec2(nx, y), col, fit);
       };
       draw_fit(nt, pname, std::round(mid_y - 2.0f * u), tok::paper(ra));
+      // The sub line prints only what the name line did not: the port, and the fighter when the
+      // name is a tag.
       char sub[48];
-      const char* fname = (p.char_kind < 26) ? theme::fighter_info(p.char_kind).upper_name : "FIGHTER";
-      std::snprintf(sub, sizeof sub, "%s · %s", theme::port_label(p.port, p.is_cpu != 0), fname);
+      if (p.name[0] && p.char_kind < 26) {
+        std::snprintf(sub, sizeof sub, "%s · %s", theme::port_label(p.port, p.is_cpu != 0),
+                      theme::fighter_info(p.char_kind).upper_name);
+      } else {
+        std::snprintf(sub, sizeof sub, "%s", theme::port_label(p.port, p.is_cpu != 0));
+      }
       draw_fit(stt, sub, std::round(mid_y + 22.0f * u), tok::haze(ra));
 
       // Right-aligned tabular stats: KO, FALL, SD, DMG
