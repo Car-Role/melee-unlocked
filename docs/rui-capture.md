@@ -22,7 +22,7 @@ python tools/rui_capture.py --rui off --surfaces train_ref --out captures/rui/p1
 Options: `--out DIR` (default `captures/rui/<timestamp>/`, gitignored), `--surfaces` (ids or
 prefixes), `--rui on|off|both`, `--res WxH`, `--aspect 4:3|16:9|fit`, `--exe`, `--iso`, `--jobs`,
 `--burst frames:step` (default `36:1`: 36 frames at 60 Hz), `--backend d3d12|vulkan|d3d11`, `--no-gif`,
-`--keep-work`.
+`--keep-work`, `--package`.
 
 `--aspect 4:3` draws the game at 4:3 with gutters (1440x1080 is native 4:3 with none), `16:9` uses
 True widescreen at 16:9, `fit` widens True widescreen to the window's own shape (1728x1080 for
@@ -42,7 +42,14 @@ The harness never changes the player's files. It copies the executable folder to
 user, card and replay folders. It reads the ISO in place; the path comes from
 `tools/melee_iso.py` (`--iso`, `MELEE_ISO`, or the path the game remembered). It runs
 `build-host-full/port/Release/melee_source.exe` by default; it warns when
-`build-sourceport-gcc/melee_game.dll` is newer than the copy next to the exe.
+`build-sourceport-gcc/melee_game.dll` is newer than the copy next to the exe. The Redesigned UI's HD
+art cache is the run's own `<out>/_work/hd-cache` (shared by its runs), never the player's
+`%LOCALAPPDATA%\MeleeUnlocked\Cache`, unless `MELEE_RUI_HD_CACHE_DIR` names another.
+
+`--package` tests a release folder as players get it: `--exe` points at the extracted package's
+`melee_source.exe`, and every run starts in the copied folder (its working directory there, not the
+repository), so the fonts and other files come from the package's own `ui_sources/` and a file
+missing from the package shows up as missing.
 
 ## How it works
 

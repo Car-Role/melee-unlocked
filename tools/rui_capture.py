@@ -854,6 +854,10 @@ class Runner:
         self.args, self.out, self.exe = args, out, exe
         self.work = out / "_work"
         self.work.mkdir(parents=True, exist_ok=True)
+        self.hd_cache = self.work / "hd-cache"
+        # --package: run from the copied release folder, as a player's double-click does, so the
+        # package's own ui_sources/, Sys and shadercache are what the game finds (not the repo's).
+        self.cwd = exe.parent if args.package else ROOT
 
     def run(self, tag, mode, route, variant, frames, capture=None):
         """One hidden game run; returns (log text, scene list, run folder)."""
@@ -874,13 +878,16 @@ class Runner:
         env["MELEE_NO_GC_ADAPTER"] = "1"
         env["MELEE_TEST_BIG_WINDOW"] = "1"   # the exact client size: the back buffer and the overlay agree
         env["MELEE_TEST_RUI_BUDGET"] = "1"   # per-frame overlay cost and events (bursts anchor on them)
+        # The HD art cache: the harness's own (warm across its runs), never the player's
+        # %LOCALAPPDATA%\MeleeUnlocked\Cache, unless MELEE_RUI_HD_CACHE_DIR names one.
+        env.setdefault("MELEE_RUI_HD_CACHE_DIR", str(self.hd_cache))
         cmd = [str(self.exe), "--iso", str(self.args.iso), "--hidden", "--fast", "--volume", "0", "--no-music",
                "--load-settings", "--settings-path", str(d / "settings.ini"), "--pc-settings",
                "--user-dir", str(d / "user"), "--card-dir", str(d / "card"), "--replay-dir", str(d / "replays"),
                "--log-file", str(d / "game.log"), "--window", self.args.res, "--scale", "auto",
                "--rng-seed", "305419896", "--time-base", "1",
                "--script", str(d / "script.txt"), "--frames", str(frames)]
-        cmd += (["--aspect", "4:3"] if self.args.aspect == "4:3" else
+        cmd += ([] if self.args.aspect == "auto" else ["--aspect", "4:3"] if self.args.aspect == "4:3" else
                 ["--widescreen"] if self.args.aspect == "slippi" else
                 ["--true-widescreen=fit"] if self.args.aspect == "fit" else ["--true-widescreen=16:9"])
         cmd += extra
@@ -897,7 +904,7 @@ class Runner:
         t0 = time.monotonic()
         try:
             with (d / "stdout.txt").open("w") as so:
-                code = subprocess.run(cmd, cwd=ROOT, env=env, stdout=so, stderr=subprocess.STDOUT,
+                code = subprocess.run(cmd, cwd=self.cwd, env=env, stdout=so, stderr=subprocess.STDOUT,
                                       timeout=self.args.timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
@@ -916,7 +923,7 @@ class Runner:
         cmd = [str(self.exe), "--settings-window", "--settings-path", str(d / "settings.ini"),
                "--log-file", str(d / "settings.log")]
         try:
-            code = subprocess.run(cmd, cwd=ROOT, env=env, timeout=60, stdout=subprocess.DEVNULL,
+            code = subprocess.run(cmd, cwd=self.cwd, env=env, timeout=60, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
         except subprocess.TimeoutExpired:
             code = "timeout"
@@ -1060,14 +1067,17 @@ def main():
     ap.add_argument("--all", action="store_true", help="include slow shots (hud_low_time)")
     ap.add_argument("--rui", choices=["on", "off", "both"], default="both")
     ap.add_argument("--res", default="1920x1080")
-    ap.add_argument("--aspect", choices=["4:3", "16:9", "fit", "slippi"], default="4:3",
-                    help="4:3 gutters, True widescreen 16:9, 'fit' (True widescreen at the window's shape), or "
-                         "'slippi' (the Slippi 16:9 code, --widescreen)")
+    ap.add_argument("--aspect", choices=["4:3", "16:9", "fit", "slippi", "auto"], default="4:3",
+                    help="4:3 gutters, True widescreen 16:9, 'fit' (True widescreen at the window's shape), "
+                         "'slippi' (the Slippi 16:9 code, --widescreen), or 'auto' (a new player's default: "
+                         "Melee's own 73:60 picture, narrower than 4:3)")
     ap.add_argument("--backend", choices=["d3d12", "vulkan", "d3d11"], default="d3d12",
                     help="graphics backend of the captured runs (the overlay's dynamic fonts need each one)")
     ap.add_argument("--stage", choices=sorted(STAGE_VARIANTS),
                     help="play every match route on this stage instead of Battlefield (e.g. ys, dl, fod)")
     ap.add_argument("--exe", type=Path)
+    ap.add_argument("--package", action="store_true",
+                    help="--exe is in a release folder: run from its copy (cwd there) so the package's own assets are used")
     ap.add_argument("--iso", type=Path)
     ap.add_argument("--jobs", type=int, default=max(2, min(10, (os.cpu_count() or 4) // 2)))
     ap.add_argument("--timeout", type=int, default=300, help="seconds per game run")
