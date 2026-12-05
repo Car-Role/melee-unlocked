@@ -30,6 +30,7 @@ uint32_t g_car_serial = 0;
 yg_panel::Image g_car;
 yg_panel::Image g_list;              // NC3's list, while open
 std::atomic<int64_t> g_asked_ms{0};
+std::string g_join_typed;             // Enter on the Join bar: what to join (taken by join_typed)
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 void worker() {
@@ -83,16 +84,36 @@ uint32_t poll() {
     static int last = -1;
     if (hud != last) { last = hud; g_dirty = true; }
   }
+  {   // the Join bar (the YouGame style): the line typed on the PC keyboard, and what its Enter, Escape or Down did
+    if (g_model.area == 5) {
+      const std::string typed = chat::capture_text();
+      if (typed != g_model.join_text) { g_model.join_text = typed; g_dirty = true; }
+      std::string done;
+      const int ev = chat::capture_event(&done);
+      if (ev == 1 && !done.empty()) {
+        g_join_typed = done;   // joined outside this lock (the poll's caller)
+        chat::capture_open(done);
+      } else if (ev == 1) chat::capture_open(std::string());
+      else if (ev == 2) { g_model.area = 0; g_model.focus = -1; g_dirty = true; }
+      else if (ev == 3) {
+        const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+        if (rooms > 0) { g_model.area = 2; g_model.focus = 0; } else chat::capture_open(g_model.join_text);
+        g_dirty = true;
+      }
+    } else if (chat::capture_active()) chat::capture_close();
+    if (g_model.layout != 1 && g_model.area == 5) { g_model.area = 0; g_dirty = true; }
+  }
   if (g_dirty) {
     g_dirty = false;
     // Settings > Online > Online HUD: a hidden piece is no picture (the page then shows as without the beta)
     g_model.show_cards = chat::hud_shows(chat::kHudCards);
     g_model.show_chat = chat::hud_shows(chat::kHudChat);
     g_model.plates = chat::settings().face_plates;
-    g_model.skin = chat::settings().panel_skin;
+    g_model.skin = chat::settings().panel_skin == 1 ? 1 : 0;
+    g_model.layout = chat::settings().panel_skin == 2 ? 1 : 0;   // the YouGame style (OJ1F)
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
     g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
-    g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) ? yg_panel::Image{} : yg_panel::party_chip(g_model);
+    g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) || g_model.layout == 1 ? yg_panel::Image{} : yg_panel::party_chip(g_model);   // OJ1F has no party chip
     g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
     if (++g_car_serial == 0) g_car_serial = 1;
     g_list = yg_panel::players_list(g_model);   // NC3, while open
@@ -114,6 +135,12 @@ int area() { std::lock_guard<std::mutex> lock(g_mx); return g_model.area; }
 int panel_enter() {
   std::lock_guard<std::mutex> lock(g_mx);
   const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+  if (g_model.layout == 1) {   // the YouGame style: the lobbies, else the Join bar
+    g_model.area = rooms > 0 ? 2 : 5; g_model.focus = rooms > 0 ? 0 : -1;
+    if (g_model.area == 5) chat::capture_open(g_model.join_text);
+    g_dirty = true;
+    return g_model.area;
+  }
   g_model.area = !g_model.friends.empty() ? 1 : rooms > 0 ? 2 : 4;   // nothing else: the players-online line
   g_model.focus = g_model.area == 2 ? 0 : -1;
   g_dirty = true;
@@ -121,6 +148,12 @@ int panel_enter() {
 }
 int panel_up() {
   std::lock_guard<std::mutex> lock(g_mx);
+  if (g_model.layout == 1) {   // the YouGame style: above the first lobby is the Join bar
+    if (g_model.area == 2 && g_model.focus > 0) --g_model.focus;
+    else if (g_model.area == 2) { g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); }
+    g_dirty = true;
+    return g_model.area;
+  }
   if (g_model.area == 3) { if (g_model.pick > 0) --g_model.pick; g_dirty = true; return g_model.area; }
   if (g_model.area == 1) { g_model.area = 4; g_dirty = true; return g_model.area; }   // the players-online line
   if (g_model.area == 2 && g_model.focus > 0) --g_model.focus;
@@ -131,6 +164,12 @@ int panel_up() {
 int panel_down() {
   std::lock_guard<std::mutex> lock(g_mx);
   const int rooms = (int)yg_panel::tab_rooms(g_model).size();
+  if (g_model.layout == 1) {
+    if (g_model.area == 5 && rooms > 0) { chat::capture_close(); g_model.area = 2; g_model.focus = 0; }
+    else if (g_model.area == 2 && g_model.focus + 1 < rooms) ++g_model.focus;
+    g_dirty = true;
+    return g_model.area;
+  }
   if (g_model.area == 3) { if (g_model.pick + 1 < (int)g_model.players.size()) ++g_model.pick; g_dirty = true; return g_model.area; }
   if (g_model.area == 4) { g_model.area = g_model.friends.empty() ? (rooms > 0 ? 2 : 4) : 1; if (g_model.area == 2) g_model.focus = 0; g_dirty = true; return g_model.area; }
   if (g_model.area == 1 && rooms > 0) { g_model.area = 2; g_model.focus = 0; }
@@ -192,7 +231,7 @@ void tab(int to) {
 }
 int focus_set(int f) {
   std::lock_guard<std::mutex> lock(g_mx);
-  if (f < 0) g_model.area = 0;
+  if (f < 0) { if (g_model.area == 5) chat::capture_close(); g_model.area = 0; }
   const int n = (int)yg_panel::tab_rooms(g_model).size();
   const int v = n == 0 ? -1 : std::max(-1, std::min(f, n - 1));
   if (v != g_model.focus) { g_model.focus = v; g_dirty = true; }
@@ -214,12 +253,25 @@ bool join_focus() {
   host::log("yougame page (beta): joining \"%s\" (%s)", name.c_str(), code.c_str());
   return slippi::online::join_friends_typed(code);
 }
-void closed() { g_asked_ms = 0; std::lock_guard<std::mutex> lock(g_mx); g_model.focus = -1; g_dirty = true; }
+void closed() { g_asked_ms = 0; chat::capture_close(); std::lock_guard<std::mutex> lock(g_mx); g_model.focus = -1; if (g_model.area == 5) g_model.area = 0; g_dirty = true; }
+int layout() { std::lock_guard<std::mutex> lock(g_mx); return g_model.layout; }
+// A on the Join bar (a controller), or Enter on it: the typed name, code or link, by the typed-code route.
+bool join_typed() {
+  std::string text;
+  { std::lock_guard<std::mutex> lock(g_mx); text = g_join_typed.empty() ? g_model.join_text : g_join_typed; g_join_typed.clear(); }
+  if (text.empty()) return false;
+  // an invite link: its last part is the room's code
+  const size_t slash = text.find_last_of('/');
+  if (slash != std::string::npos && slash + 1 < text.size()) text = text.substr(slash + 1);
+  host::log("yougame page (beta): joining \"%s\" from the Join bar", text.c_str());
+  return slippi::online::join_friends_typed(text);
+}
+bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_join_typed.empty(); }
 
 // ---- The mouse on the page (Beta, owner 12-04 "full mouse control"). Places are those of a 1440 x 1080 capture, where
 // the shim draws each picture (sourceport/game/shim/mu_yg_panel.inc yg_img), and inside the pictures yg_panel's own.
 namespace {
-enum HitKind { kHitNone, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel };
+enum HitKind { kHitNone, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel, kHitJoin };
 struct Hit { HitKind kind = kHitNone; int index = -1; };
 constexpr float kPanelX = 912, kPanelY = 236, kPanelW = 413, kPanelH = 585;   // the shim's yg_img[0]
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
@@ -236,7 +288,19 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
     else h.kind = kHitList;
     return h;
   }
-  if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= kTopY && cy < kTopY + kTopH) { h.kind = kHitTop; return h; }
+  const float top_y = m.layout == 1 ? 198.0f : kTopY;   // the shim's place for the line in the YouGame style
+  if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= top_y && cy < top_y + kTopH) { h.kind = kHitTop; return h; }
+  if (m.layout == 1) {   // OJ1F: 492 x 596 texels over 413 x 500 (mu_yg_panel.inc), its places 1.23 times the mockup's
+    if (!panel_shown || cx < kPanelX || cx >= kPanelX + kPanelW || cy < kPanelY || cy >= kPanelY + 500.0f) return h;
+    const float k = 492.0f / 400.0f, ty = (cy - kPanelY) * 596.0f / 500.0f;
+    h.kind = kHitPanel;
+    if (ty >= 6 * k && ty < 46 * k) { h.kind = kHitJoin; return h; }
+    const std::vector<int> rooms = yg_panel::tab_rooms(m);
+    const int shown = std::min<int>((int)rooms.size(), 4), first = m.focus >= shown ? m.focus - shown + 1 : 0;
+    const int row = (int)std::floor((ty - 96 * k) / (48 * k));
+    if (ty >= 96 * k && row < shown && first + row < (int)rooms.size()) { h.kind = kHitRoom; h.index = first + row; }
+    return h;
+  }
   if (!panel_shown || cx < kPanelX || cx >= kPanelX + kPanelW || cy < kPanelY || cy >= kPanelY + kPanelH) return h;
   // inside the panel, in its own texels (492 x 700), and NF4's measures (450 x 637) as panel() uses them
   const float tx = (cx - kPanelX) * 492.0f / kPanelW, ty = (cy - kPanelY) * 700.0f / kPanelH;
@@ -280,6 +344,7 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
         case kHitFace: g_model.area = 1; g_model.focus = -1; g_model.spin = g_spin_target = (float)h.index; break;
         case kHitCarLeft: case kHitCarRight: case kHitCarFront: g_model.area = 1; g_model.focus = -1; break;
         case kHitRoom: g_model.area = 2; g_model.focus = h.index; break;
+        case kHitJoin: break;   // a click puts the cursor on the bar
         case kHitNone: if (g_model.area != 0 && g_model.area != 3) { g_model.area = 0; g_model.focus = -1; } break;
         default: break;
       }
@@ -310,6 +375,12 @@ MouseResult mouse(float cx, float cy, bool have, bool moved, int left, int right
       case kHitCarRight: panel_turn(1); r.sound = 1; continue;
       case kHitTabs: tab(-1); r.sound = 1; continue;
       case kHitRoom: ok = join_focus(); r.joined = 2; break;
+      case kHitJoin: {   // the Join bar: the cursor goes there and the keyboard types into it
+        std::lock_guard<std::mutex> lock(g_mx);
+        if (g_model.area != 5) { g_model.area = 5; g_model.focus = -1; chat::capture_open(g_model.join_text); g_dirty = true; }
+        r.sound = 1;
+        continue;
+      }
       case kHitPanel: continue;
       case kHitNone:
         if (players_close()) { r.sound = 3; continue; }   // a click beside the open list closes it

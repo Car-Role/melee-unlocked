@@ -43,6 +43,8 @@ static int yg_focus = -1;    /* the room under the cursor, -1 none */
 static int yg_area;          /* 0 the menu's rows, 1 the friends, 2 the rooms */
 static int yg_rooms;         /* rooms in the tab */
 static int yg_folded;
+static int yg_layout;        /* 0 friends, rooms, chat (NF); 1 the YouGame style (OJ1F: Join bar, lobbies, chat) */
+static int yg_typed_sound;   /* the Join bar's Enter: 1 joining, 2 nothing to join */
 static HSD_Text* yg_text;
 /* The mouse (Beta, owner 12-04): the host's pointer at a place of a 1440 x 1080 capture, what its clicks did on the
  * pictures, and what is left for the rows (their A, B, Up and Down). */
@@ -137,6 +139,14 @@ static void yg_beta_frame(MainMenuData* data, int idle)
             yg_mouse_x = (short) ((poll[18] << 8) | poll[19]);
             yg_mouse_y = (short) ((poll[20] << 8) | poll[21]);
         }
+        if (got >= 24) {
+            /* The YouGame style (owner's OJ1F, a 400 x 484 panel): the same place and width, 500 tall; its players
+             * line under the page's tab, inside the frame (96, 176 of the mockup's 1280 x 960). */
+            yg_layout = poll[22];
+            yg_img[0].qh = yg_layout ? 500.0f : 585.0f;
+            yg_img[1].y = yg_layout ? 198.0f : 32.0f;
+            if (poll[23] != 0) yg_typed_sound = poll[23];
+        }
         if (serial != 0 && serial != yg_serial) {
             for (i = 0; i < 3; ++i) yg_fetch(i);
             if (yg_area == 3) yg_fetch(4); else yg_img[4].ok = 0;   /* the players list, while open */
@@ -177,6 +187,13 @@ static void yg_beta_frame(MainMenuData* data, int idle)
 static const char* yg_beta_line(int row)
 {
     if (!yg_active || slippi_submenu || !yg_img[0].ok) return NULL;   /* the rows' own words without the panel */
+    if (yg_layout == 1) {   /* the owner's OJ1F / OJ2F lines; the brackets and the plus are the font's own glyphs */
+        if (yg_area == 5) return "A: join   \x81\x69" "pasted links work too\x81\x6A";
+        if (yg_area == 2) return "Up: Join.  Type a name or code, or paste a link \x81\x69" "Ctrl\x81\x7B" "V\x81\x6A.";
+        if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
+        if (yg_area == 4) return "A: everyone online, B: back";
+        return "X: lobbies and Join, Y: chat";
+    }
     if (yg_area == 3) return "Up " YG_SL " Down: players, A: join, B: close";
     if (yg_area == 4) return "A: everyone online, Down: friends, B: back";
     if (yg_area == 1) return yg_img[3].ok ? "Left " YG_SL " Right: friends, Up: everyone online, A: join" : "Up: everyone online, A: join, B: back";
@@ -243,6 +260,10 @@ static int yg_beta_think(u32 buttons)
 {
     unsigned char back[2];
     if (!yg_active || !yg_img[0].ok) return 0;
+    if (yg_typed_sound != 0) {   /* Enter on the Join bar */
+        if (yg_typed_sound == 1) { sfxForward(); pages_notice_show("Joining..."); } else sfxBack();
+        yg_typed_sound = 0;
+    }
     if (yg_area != 0) {
         if (buttons & (MenuInput_Up | MenuInput_Down)) {
             if (yg_ask(0x73, (buttons & MenuInput_Up) ? 1 : 2, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; }
@@ -251,7 +272,7 @@ static int yg_beta_think(u32 buttons)
             if (yg_area == 1) { yg_ask(0x73, (buttons & MenuInput_Left) ? 4 : 5, back, sizeof back); sfxMove(); }
         } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
             const int was = yg_area;
-            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 1 ? "Joining your friend..." : was == 3 ? "Joining their game..." : "Joining the room..."); }
+            if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Joining their game..." : "Joining the room..."); }
             else sfxBack();
             mn_804D6BC8.cooldown = 20;
         } else if (buttons & (MenuInput_Back | MenuInput_XButton)) {

@@ -11205,9 +11205,10 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           chat_changed |= settings_toggle("Lobby panel on YouGame's page", &cs.hud_panel);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("The lobby beta's panel beside the YouGame rows: friends, rooms and chat.");
           {
-            static const char* const looks[] = {"Melee (dark, gold)", "Launcher (purple)"};
+            static const char* const looks[] = {"Melee (friends, rooms, chat)", "Launcher colours (purple)", "YouGame (join bar, lobbies, chat)"};
             ImGui::SetNextItemWidth(220.0f);
-            chat_changed |= settings_combo("Lobby panel look", &cs.panel_skin, looks, 2);
+            chat_changed |= settings_combo("Lobby page style", &cs.panel_skin, looks, 3);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("How the lobby beta's panel on the YouGame page looks.\nMelee: friends, rooms and chat on Melee's dark plate.\nLauncher colours: the same in the launcher's purple.\nYouGame: one screen with a Join bar (type a name or a code, or paste a link), the lobbies and the chat.");
           }
           chat_changed |= settings_toggle("Name plates on friends' faces", &cs.face_plates);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("On: each friend's face is the select screen's icon with the fighter's name plate (PEACH, MARTH).\nOff: the fighter's head alone, bigger.");

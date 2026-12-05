@@ -747,7 +747,7 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
     dot(dc, x0 + 33, ay + 30, 10, P.shell); dot(dc, x0 + 33, ay + 30, 6, pl.in_match ? kAmber : kOk);
     const double ty = y + 6 + (content - block) / 2;
     double nx = x0 + 42;
-    if (pl.friend_) { icon(dc, I_FRIEND, nx, ty + 0.6, 12, P.accent); nx += 18; }
+    if (pl.friend_ && !g_beta) { icon(dc, I_FRIEND, nx, ty + 0.6, 12, P.accent); nx += 18; }   // PF13: the heading says who is a friend
     {
       const std::wstring shown = pl.you ? pl.name + L" (you)" : pl.name;
       const launcher::yglobby::NameTag* tag = launcher::yglobby::tag_of(pl);
@@ -777,7 +777,7 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       outline_button(dc, x0 + 128, y + (h - 22) / 2, 80, 22, L"Ask to join", true, false, A_JOIN_PARTY, i);
     } else if (pl.in_match && !pl.you) { icon(dc, I_EYE, x0 + 184, y + (h - 16) / 2, 16, P.accent); hit(R(x0 + 180, y + (h - 24) / 2, 24, 24), A_WATCH_PLAYER); }
     const double by = g_elo ? y + 6 + (content - 40) / 2 : y + (h - 22) / 2;
-    launcher::yglobby::draw_badge(dc, pl.rating, X(x0 + 213), X(by), X(22));
+    if (!g_beta || g_elo) launcher::yglobby::draw_badge(dc, pl.rating, X(x0 + 213), X(by), X(22));   // PF13: no badge column; Elo on brings it back
     if (g_elo) tx(dc, pl.rating >= 0 ? std::to_wstring(pl.rating) : L"\u2013", x0 + 207, by + 23, g_f11b, t >= 0 ? kTier[t] : P.dim, 34, DT_CENTER);
     y += h; return true;
   };
@@ -810,7 +810,9 @@ void rail(HDC dc, const launcher::yglobby::Data& d, int W, int H) {
       if (g_beta) {   // PF2: "Friends online \u00B7 4", "Everyone online \u00B7 128"
         const std::wstring head = sec == 0 ? fill(L"Friends online {}", std::wstring(kDot + 1) + std::to_wstring(shown_friends))
                                            : fill(L"Everyone online {}", std::wstring(kDot + 1) + std::to_wstring(d.known ? std::max(d.online, shown_others) : shown_others));
-        tx(dc, head, x0 + 6, y + 8, g_f12, P.dim); y += 26;
+        // PF13 (owner 12-04): the headings in gold capitals, no box around a section
+        std::wstring caps = L10(head); for (auto& ch : caps) ch = (wchar_t)towupper(ch);
+        tx(dc, caps, x0 + 6, y + 8, g_f11b, RGB(240, 194, 74)); y += 26;
       } else section(sec == 0 ? L"Friends" : L"Everyone");
       last = sec;
     }

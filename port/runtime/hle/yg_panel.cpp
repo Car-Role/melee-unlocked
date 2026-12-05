@@ -273,8 +273,102 @@ std::vector<int> tab_rooms(const Model& m) {
   return out;
 }
 
+
+namespace {
+// A rule word's colour, as the launcher's rooms and the owner's OM5R / OJ mockups colour them: the mode purple, seats and
+// formats cyan, 20XX orange, items green, tap jump blue, stocks pink.
+RGBA rule_colour(const std::string& w0) {
+  std::string w; for (char ch : w0) w += (char)std::tolower((unsigned char)ch);
+  auto has = [&](const char* t) { return w.find(t) != std::string::npos; };
+  if (has("20xx")) return rgb(0xFFB35C);
+  if (has("item")) return rgb(0x8FE39C);
+  if (has("tap")) return rgb(0x8FB4FF);
+  if (has("stock")) return rgb(0xFF9EC4);
+  if (has("seat") || has("bo3") || has("bo5") || has("best of") || has("triples") || has("winner") || has("turns")) return rgb(0x7FE0E8);
+  return rgb(0xC9A8FF);
+}
+// OJ1F / OJ2F (owner 12-04, "YouGame style: one screen, lobby list + chat"), from its generator's numbers
+// (friends-mockups/onemenu1204.py oj1fit: a 400 x 484 panel; here 1.23 times that): the Join bar on top, the lobbies
+// (four, each with its rules in colour), the chat under them.
+Image panel_oj(const Model& m) {
+  use_skin(0);
+  const float k = 492.0f / 400.0f, f = 1.15f;   // places, and the font's cell for the mockup's sizes
+  Canvas c(492, 596);
+  fill_box(c, 0, 0, 492, 596, 12 * k, rgb(0x0E0C18, 240 / 255.0f));
+  line_box(c, 0, 0, 492, 596, 12 * k, 3 * k * 0.8f, rgb(0xECECF0));
+  const RGBA warm = rgb(0xFFC450), gold = rgb(0xF8D81C);
+  {   // the Join bar
+    const bool on = m.area == 5;
+    const float x0 = 6 * k, y0 = 6 * k, w = 492 - 12 * k, h = 40 * k;
+    fill_box(c, x0, y0, w, h, 8 * k, on ? rgb(0x3C280C) : rgb(0x1E1814));
+    line_box(c, x0, y0, w, h, 8 * k, 2 * k, warm);
+    text(c, "Join", x0 + 12 * k, y0 + 8 * k, 22 * f, warm);
+    const float tx = x0 + 72 * k;
+    if (!m.join_text.empty() || on) {
+      const std::string shown = fit(m.join_text, 18 * f, w - 72 * k - 30 * k);
+      const float tw = text(c, shown, tx, y0 + 10 * k, 18 * f, kWhite);
+      if (on) fill_box(c, tx + tw + 3 * k, y0 + 30 * k, 14 * k, 2 * k, 0, kWhite);   // the caret
+    } else text(c, "name, code or invite link", tx, y0 + 11 * k, 16 * f, rgb(0xB4AA96), w - 72 * k - 12 * k);
+  }
+  const float L = 14 * k, R = 492 - 14 * k;
+  float y = 50 * k;
+  text(c, "Lobbies", L, y + 10 * k, 24 * f, gold);
+  {
+    const std::string n = m.known ? std::to_string(m.rooms.size()) + " open" : std::string("...");
+    text(c, n, R, y + 16 * k, 14 * f, rgb(0xBEBEC8), 0, true);
+  }
+  y += 46 * k;
+  const std::vector<int> list = tab_rooms(m);
+  const float rh = 48 * k;
+  const int shown = std::min<int>((int)list.size(), 4);
+  const int first = m.focus >= shown ? m.focus - shown + 1 : 0;
+  if (list.empty()) text(c, m.known ? "No lobbies open right now." : "Connecting to YouGame...", L + 4, y + 14 * k, 16 * f, kDim);
+  for (int i = 0; i < shown && first + i < (int)list.size(); ++i) {
+    const Room& r = m.rooms[list[first + i]];
+    const bool hot = m.area == 2 && first + i == m.focus;
+    const float ry = y + i * rh;
+    fill_box(c, 8 * k, ry, 492 - 16 * k, rh - 6 * k, 6 * k, rgb(0x1A1622));
+    line_box(c, 8 * k, ry, 492 - 16 * k, rh - 6 * k, 6 * k, 2 * k, hot ? warm : rgb(0x46425A));
+    const std::string count = std::to_string(r.players) + "/" + std::to_string(r.size);
+    const float cw = text_w(count, 17 * f);
+    text(c, r.name, 18 * k, ry + 3 * k, 18 * f, kWhite, 492 - 36 * k - cw - 10 * k);
+    text(c, count, 492 - 18 * k, ry + 4 * k, 17 * f, r.players >= r.size || r.in_game ? rgb(0xFFBE5A) : rgb(0x96E696), 0, true);
+    // its rules, each word in its colour, a grey dot between
+    float xx = 18 * k;
+    std::string rest = r.line;
+    for (int n = 0; !rest.empty() && xx < 492 - 60 * k; ++n) {
+      const size_t at = rest.find(" . ");
+      const std::string word = rest.substr(0, at);
+      rest = at == std::string::npos ? std::string() : rest.substr(at + 3);
+      if (word.empty()) continue;
+      if (n) { text(c, ".", xx, ry + 24 * k, 13 * f, rgb(0x9696A0)); xx += 12 * k; }
+      xx += text(c, word, xx, ry + 24 * k, 13 * f, rule_colour(word), 492 - 18 * k - xx) + 6 * k;
+    }
+  }
+  const float chat_top = 298 * k;
+  hline(c, 8 * k, chat_top, 492 - 16 * k, rgb(0x787887));
+  text(c, "Chat", 12 * k, chat_top + 12 * k, 20 * f, gold);
+  float ly = chat_top + 40 * k;
+  const int max_lines = 5;
+  const int from = !m.show_chat ? (int)m.chat.size() : std::max(0, (int)m.chat.size() - max_lines);
+  for (int i = from; i < (int)m.chat.size(); ++i) {
+    const ChatLine& l = m.chat[i];
+    float x = 12 * k;
+    x += text(c, "[" + l.tag + "] ", x, ly, 15 * f, l.channel == 2 ? rgb(0x78E678) : kWhite);
+    if (!l.name.empty()) x += text(c, l.name + ": ", x, ly, 15 * f, rgb(0xFF6E6E));
+    text(c, l.text, x, ly, 15 * f, kWhite, 492 - 12 * k - x);
+    ly += 22 * k;
+  }
+  if (m.show_chat && m.chat.empty()) text(c, "Say hi: Y or Enter opens the chat.", 12 * k, ly, 15 * f, kDim);
+  hline(c, 10 * k, 596 - 30 * k, 492 - 20 * k, rgb(0x787887));
+  text(c, "Y / Enter: chat", 12 * k, 596 - 26 * k, 14 * f, rgb(0xAAAAB9));
+  return to_gx(c);
+}
+}  // namespace
+
 Image panel(const Model& m) {
   if (!menu_label_art::font_ready()) return {};
+  if (m.layout == 1) return panel_oj(m);
   use_skin(m.skin);
   Canvas c(492, 700);
   // NF4's panel is 450 x 637 pixels; this picture 492 x 700: every place measured there, scaled here.

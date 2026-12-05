@@ -397,7 +397,7 @@ bool settings_read(const std::string& key, const std::string& value) {
   else if (key == "chat_hud_cards") g_settings.hud_cards = n != 0;
   else if (key == "chat_hud_panel") g_settings.hud_panel = n != 0;
   else if (key == "chat_face_plates") g_settings.face_plates = n != 0;
-  else if (key == "chat_panel_skin") g_settings.panel_skin = std::clamp(n, 0, 1);
+  else if (key == "chat_panel_skin") g_settings.panel_skin = std::clamp(n, 0, 2);
   else if (key == "chat_mute") {
     const size_t bar = value.find('|');
     if (bar != std::string::npos && bar > 0 && g_settings.muted.size() < 200)
@@ -546,6 +546,25 @@ bool available() { std::lock_guard<std::mutex> lk(g_mu); return available_locked
 void set_scene(bool in_match) { std::lock_guard<std::mutex> lk(g_mu); g_in_match = in_match; }
 bool keyboard_open() { std::lock_guard<std::mutex> lk(g_mu); return g_kb.open; }
 
+// ---- A line typed for something else (the lobby page's Join bar): the PC keyboard's line with every rule it has
+// (typed keys never reach the game, paste, backspace), its text read by the caller instead of sent as chat.
+bool g_capture = false;
+int g_capture_event = 0;          // 1 Enter, 2 Escape, 3 Down
+std::string g_capture_done;
+void capture_open(const std::string& initial) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  g_kb = Typer{}; g_kb.open = true; g_kb.text = initial; g_capture = true; g_capture_event = 0; g_skip_char = false;
+}
+void capture_close() { std::lock_guard<std::mutex> lk(g_mu); if (g_capture) { g_capture = false; g_kb.open = false; } }
+bool capture_active() { std::lock_guard<std::mutex> lk(g_mu); return g_capture && g_kb.open; }
+std::string capture_text() { std::lock_guard<std::mutex> lk(g_mu); return g_capture ? g_kb.text : g_capture_done; }
+int capture_event(std::string* text) {
+  std::lock_guard<std::mutex> lk(g_mu);
+  const int e = g_capture_event; g_capture_event = 0;
+  if (e && text) *text = g_capture_done;
+  return e;
+}
+
 bool can_fold_locked();
 void fold_locked();
 
@@ -567,6 +586,13 @@ bool key_down(int vk, bool shift, bool ctrl, bool alt, bool bound_live) {
     return true;
   }
   if (vk >= kVkF1 && vk <= kVkF24) return false;   // F1 (settings) and the other function keys stay the game's
+  if (g_capture) {
+    if (vk == kVkReturn || vk == kVkEscape || vk == kVkDown) {
+      g_capture_done = g_kb.text; g_capture_event = vk == kVkReturn ? 1 : vk == kVkEscape ? 2 : 3;
+      g_capture = false; g_kb.open = false;
+    } else if (vk == kVkBack) wire::pop_char(g_kb.text);
+    return true;
+  }
   if (g_kb.picker) {
     const int count = g_kb.picker_fighters ? (int)wire::icon_codes().size() : (int)pad::emoji().size();
     if (vk == kVkLeft) g_kb.picker_index = (g_kb.picker_index + count - 1) % count;
@@ -738,7 +764,7 @@ View view() {
     l.age = (float)(now - e.ms) / 1000.0f;
     v.lines.push_back(std::move(l));
   }
-  if (g_kb.open) v.typers.push_back(g_kb);
+  if (g_kb.open && !g_capture) v.typers.push_back(g_kb);
   for (int s = 0; s < 4; ++s) if (g_pads[s].open) v.typers.push_back(g_pads[s]);
   for (const auto& r : g_recent) { v.mute_names.push_back(r.second); v.mute_on.push_back(muted(r.first)); }
   return v;

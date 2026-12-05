@@ -4853,6 +4853,12 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
             q.insert(q.end(), {(uint8_t)mr.sound, (uint8_t)(int8_t)mr.joined, (uint8_t)std::min(9, mr.left), (uint8_t)std::min(9, mr.right),
                                (uint8_t)(int8_t)std::max(-9, std::min(9, mr.wheel)), flags,
                                (uint8_t)((ix >> 8) & 0xFF), (uint8_t)(ix & 0xFF), (uint8_t)((iy >> 8) & 0xFF), (uint8_t)(iy & 0xFF)});
+            // 22 the page's layout (1 the YouGame style); 23 the Join bar's Enter: 1 joining, 2 nothing to join
+            {
+              uint8_t joined = 0;
+              if (yg_page::join_typed_pending()) joined = yg_page::join_typed() ? 1 : 2;
+              q.insert(q.end(), {(uint8_t)yg_page::layout(), joined});
+            }
             break;
           }
           case 0x71: {
@@ -4876,7 +4882,7 @@ bool handle_command(uint8_t cmd, const uint8_t* payload, uint32_t payload_len, s
           }
           case 0x74: {   // A: the line opens the players list, the list joins, a friend joins, a room joins
             const int a = yg_page::area();
-            const bool ok = a == 4 ? yg_page::players_open() : a == 3 ? yg_page::join_player() : a == 1 ? yg_page::join_friend() : yg_page::join_focus();
+            const bool ok = a == 5 ? yg_page::join_typed() : a == 4 ? yg_page::players_open() : a == 3 ? yg_page::join_player() : a == 1 ? yg_page::join_friend() : yg_page::join_focus();
             q.assign(1, ok ? 1 : 0);
             break;
           }
