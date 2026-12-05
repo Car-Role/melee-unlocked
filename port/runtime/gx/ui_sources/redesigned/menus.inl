@@ -797,19 +797,14 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const Type bt = theme::role(f, Role::Body, u);
 
   if (!signed_in) {
-    // Signed out state (DIRECTION 6.4).
+    // Signed out state (DIRECTION 6.4): one plate. No "SIGNED OUT" label: the top bar says OFFLINE.
     const float top_y = cy0 + 44.0f * u;
-    const float dsz = 8.0f * u;
-    const float mcap = theme::cap_height(mt.font, mt.px);
-    theme::diamond_outline(dl, ImVec2(ix0 + dsz * 0.5f, top_y + mcap * 0.5f), dsz, tok::warn(alpha), g.stroke(1.5f));
-    theme::draw_text(dl, mt, ImVec2(std::round(ix0 + dsz + 10.0f * u), std::round(top_y + mcap)),
-                     tok::warn(alpha), "SIGNED OUT", mo_opts);
 
     const Type ht = theme::role(f, Role::DisplayL, u, g.is_narrow ? 54.0f : 72.0f);
     char fitted[48];
     Type hf = ht;
     hf.px = theme::fit_text(ht, "SIGN IN TO PLAY ONLINE", TextOpts{}, iw, fitted, sizeof fitted);
-    const float hbase = std::round(top_y + 28.0f * u + theme::cap_height(hf.font, hf.px));
+    const float hbase = std::round(top_y + theme::cap_height(hf.font, hf.px));
     theme::draw_text(dl, hf, ImVec2(std::round(ix0), hbase), tok::paper(alpha), fitted);
 
     const float ry = std::round(hbase + 28.0f * u);
@@ -1236,6 +1231,12 @@ inline void draw_matchmaking_console(ImDrawList* dl, const theme::Fonts& f, cons
   const float u = g.u;
   const float cx0 = (g.is_narrow ? g.ux(810.0f) : g.ux(1010.0f)) + slide_x;
   const float cw = (g.is_narrow ? 570.0f : 846.0f) * u;
+  // Signed out and idle: the card already says to sign in, so no console (6.4). Checked here, not in
+  // the shared box: on the online character select menu_online_connected is always 0.
+  if (!snap.menu_online_connected && snap.css_online_opp_tag[0] == '\0' && !snap.css_online_searching &&
+      snap.css_online_status[0] == '\0') {
+    return;
+  }
   draw_matchmaking_console_box(dl, f, g, anim, snap, cx0, cx0 + cw, g.uy(940.0f), t, dt, alpha, net);
 }
 
