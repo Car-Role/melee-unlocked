@@ -1658,6 +1658,20 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
     Type nt = theme::role(f, Role::DisplayXXL, u, 300.0f);
     theme::draw_text(dl, nt, ImVec2(f0.x + 6.0f * u, f0.y + theme::ascent(nt.font, nt.px) - 34.0f * u),
                      tok::haze(0.14f * enter_alpha), num_s);
+    // Centre mark (owner, 2026-12-05): an outlined diamond with a plus, drawn as shapes (the font has no
+    // usable "+"). It says "a player can join here" without words; ink-500 like the outline.
+    {
+      const ImVec2 c(std::round((f0.x + f1.x) * 0.5f), std::round((f0.y + f1.y) * 0.5f));
+      const float r = 34.0f * u, arm = 13.0f * u, sw = g.stroke(2.0f);
+      dl->AddQuadFilled(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y),
+                        tok::ink800(0.85f * enter_alpha));
+      dl->AddQuad(ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y),
+                  tok::ink500(enter_alpha), sw);
+      dl->AddRectFilled(ImVec2(c.x - arm, c.y - sw * 0.5f), ImVec2(c.x + arm, c.y + sw * 0.5f),
+                        tok::haze(enter_alpha));
+      dl->AddRectFilled(ImVec2(c.x - sw * 0.5f, c.y - arm), ImVec2(c.x + sw * 0.5f, c.y + arm),
+                        tok::haze(enter_alpha));
+    }
   } else {
     // Active Door Field: 1. gradient -> 2. halftone -> 3. ghost numeral -> 4. fighter + shadow -> 5. series+name -> 6. flash
     draw_port_gradient_rect(dl, f0, f1, p_bright, p_deep);
