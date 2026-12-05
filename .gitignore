@@ -75,3 +75,10 @@ build-*/
 /melee_port_crash.*
 /*.ppm
 /settings-view.txt
+
+# Redesigned UI design work (mockups, renders, reviews, research, the spec) and test-tool notes:
+# kept on disk, never pushed (owner 2026-12-05).
+/docs/redesigned-ui/
+/docs/flow-audit.md
+/docs/rui-capture.md
+/docs/testing/console-pair.md
