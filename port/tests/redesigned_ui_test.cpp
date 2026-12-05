@@ -13,6 +13,7 @@
 #include "ui_sources/redesigned/theme.h"
 #include "ui_sources/redesigned/settings_theme.inl"
 #include "ui_sources/redesigned/toasts.inl"
+#include "ui_sources/redesigned/online_identity.h"
 
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb/stb_image_write.h"
@@ -3271,6 +3272,27 @@ std::vector<uint8_t> malformed_hal_archive(uint32_t root_cnt, uint32_t ref_cnt, 
   return f;
 }
 
+// The online card's identity (DIRECTION 6.4, audit 4): the game writes "NAME (CODE)", so a bracket
+// is a connect code unless it starts with a digit and has no '#'. Nothing is invented.
+void run_online_identity_tests() {
+  namespace oi = gx::redesigned::online_identity;
+  const oi::OnlineIdentity pd = oi::parse("PD (PD#711)", "", "");
+  expect(std::strcmp(pd.name, "PD") == 0, "identity: 'PD (PD#711)' gives the name PD");
+  expect(std::strcmp(pd.code, "PD#711") == 0, "identity: 'PD (PD#711)' gives the code PD#711");
+  expect(pd.rating[0] == '\0' && pd.tier[0] == '\0', "identity: 'PD (PD#711)' has no rating and no tier");
+  const oi::OnlineIdentity kite = oi::parse("KITE (1200 RP)", "", "");
+  expect(std::strcmp(kite.name, "KITE") == 0 && std::strcmp(kite.rating, "1200 RP") == 0 && kite.code[0] == '\0',
+         "identity: 'KITE (1200 RP)' still gives the rating 1200 RP");
+  const oi::OnlineIdentity piped = oi::parse("player | plyr#123", "", "GOLD II | 1642.8");
+  expect(std::strcmp(piped.name, "PLAYER") == 0 && std::strcmp(piped.code, "PLYR#123") == 0,
+         "identity: 'NAME | CODE' gives both, upper-cased");
+  expect(std::strcmp(piped.tier, "GOLD II") == 0 && std::strcmp(piped.rating, "1642.8") == 0,
+         "identity: the rank string gives the tier and the rating");
+  const oi::OnlineIdentity empty = oi::parse("", "", "");
+  expect(std::strcmp(empty.name, "PLAYER") == 0 && empty.code[0] == '\0',
+         "identity: no tag gives PLAYER and no stand-in code");
+}
+
 void run_malformed_disc_tests() {
   IMGUI_CHECKVERSION();
   ImGui::CreateContext();
@@ -3481,6 +3503,7 @@ int main(int argc, char** argv) {
     return g_failures ? 1 : 0;
   }
   run_abi_and_options_tests();
+  run_online_identity_tests();
   run_headless_render_tests(out_dir, iso_path);
   run_malformed_disc_tests();
   if (g_failures > 0) {

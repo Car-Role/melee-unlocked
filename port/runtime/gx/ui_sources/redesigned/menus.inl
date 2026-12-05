@@ -4,6 +4,8 @@
 // (zero legacy_theme.inl dependencies). Original clean-room code.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include "online_identity.h"
+
 namespace gx::redesigned::menus {
 
 // The live 3D fighter in door 1 on the last drawn select frame (live-3d.md; test and budget line only).
@@ -317,7 +319,7 @@ inline void draw_signal_plate(ImDrawList* dl, float x0, float y0, float x1, floa
 // Top chrome for menu-class screens: breadcrumb left, online status + tag + version right.
 inline void draw_top_chrome(ImDrawList* dl, const theme::Fonts& f, const theme::SwissGrid& g,
                             const MuRedesignedUiSnapshot& snap, const char* breadcrumb,
-                            const char* tag_override, bool show_tag_on_narrow) {
+                            const char* tag_override, bool show_tag_on_narrow, bool hide_tag = false) {
   const float u = g.u;
   const Type mt = theme::role(f, Role::Mono, u);
   TextOpts mo_opts;
@@ -357,7 +359,7 @@ inline void draw_top_chrome(ImDrawList* dl, const theme::Fonts& f, const theme::
   theme::draw_text(dl, mt, ImVec2(std::round(rx), base_y), tok::haze(), ver, mo_opts);
 
   const char* tag = (tag_override && tag_override[0]) ? tag_override : snap.menu_online_tag;
-  if (tag && tag[0] && (!g.is_narrow || show_tag_on_narrow)) {
+  if (!hide_tag && tag && tag[0] && (!g.is_narrow || show_tag_on_narrow)) {
     char clean_tag[36];
     upper_ascii(clean_tag, sizeof clean_tag, tag);
     const float tw = measure_type(mt, clean_tag, mo_opts);
@@ -703,60 +705,14 @@ inline void extract_active_slider_token(const char* raw, char* out, size_t cap) 
   }
 }
 
-struct OnlineIdentity {
-  char name[40] = {};
-  char code[32] = {};
-  char tier[32] = {};
-  char rating[24] = {};
-};
+using online_identity::OnlineIdentity;
 
 inline OnlineIdentity parse_online_identity(const MuRedesignedUiSnapshot& snap) {
-  OnlineIdentity id{};
-  const char* tag = snap.menu_online_tag;
-  const char* local = snap.css_online_local_tag;
-  const char* rank = snap.css_online_rank;
-
-  // Parse menu_online_tag formats: "KITE (1200 RP)", "PLAYER · PLYR#123", "PLAYER | PLYR#123", "PLYR#123"
-  if (tag[0]) {
-    const char* lp = std::strchr(tag, '(');
-    const char* rp = lp ? std::strchr(lp + 1, ')') : nullptr;
-    const char* pipe = std::strchr(tag, '|');
-    if (lp && rp && rp > lp + 1) {
-      trim_copy(id.name, sizeof id.name, tag, lp);
-      trim_copy(id.rating, sizeof id.rating, lp + 1, rp);
-    } else if (pipe) {
-      trim_copy(id.name, sizeof id.name, tag, pipe);
-      trim_copy(id.code, sizeof id.code, pipe + 1, tag + std::strlen(tag));
-    } else {
-      trim_copy(id.name, sizeof id.name, tag, tag + std::strlen(tag));
-      if (std::strchr(tag, '#')) std::snprintf(id.code, sizeof id.code, "%s", id.name);
-    }
-  }
-  if (local[0]) {
-    if (!id.name[0]) std::snprintf(id.name, sizeof id.name, "%s", local);
-    else if (!id.code[0]) std::snprintf(id.code, sizeof id.code, "%s", local);
-  }
-  if (rank[0]) {
-    const char* sep = std::strchr(rank, '|');
-    if (!sep) sep = std::strchr(rank, '/');
-    if (sep) {
-      trim_copy(id.tier, sizeof id.tier, rank, sep);
-      if (!id.rating[0]) trim_copy(id.rating, sizeof id.rating, sep + 1, rank + std::strlen(rank));
-    } else {
-      trim_copy(id.tier, sizeof id.tier, rank, rank + std::strlen(rank));
-    }
-  }
-  if (!id.name[0]) std::snprintf(id.name, sizeof id.name, "%s", snap.menu_online_page == 1 ? "SLIPPI PLAYER" : "YOUGAME PLAYER");
-  if (!id.code[0]) std::snprintf(id.code, sizeof id.code, "%s", snap.menu_online_page == 1 ? "SLIPPI ACCOUNT" : "YOUGAME ACCOUNT");
-  upper_ascii(id.name, sizeof id.name, id.name);
-  upper_ascii(id.code, sizeof id.code, id.code);
-  upper_ascii(id.tier, sizeof id.tier, id.tier);
-  upper_ascii(id.rating, sizeof id.rating, id.rating);
-  return id;
+  return online_identity::parse(snap.menu_online_tag, snap.css_online_local_tag, snap.css_online_rank);
 }
 
-// Neutral bust stand-in avatar in a 10-degree slanted blade mask (DIRECTION 3.8 & 6.4).
-inline void draw_online_avatar(ImDrawList* dl, const theme::Fonts& f, ImVec2 p0, ImVec2 p1, float u, float alpha) {
+// Neutral bust stand-in avatar in a 10-degree slanted blade mask, no caption (DIRECTION 3.8 & 6.4).
+inline void draw_online_avatar(ImDrawList* dl, ImVec2 p0, ImVec2 p1, float u, float alpha) {
   const float w = p1.x - p0.x, h = p1.y - p0.y;
   const float mid = (p0.y + p1.y) * 0.5f;
   const float sh = h * 0.5f * theme::kTanSlant;
@@ -796,9 +752,6 @@ inline void draw_online_avatar(ImDrawList* dl, const theme::Fonts& f, ImVec2 p0,
     };
     theme::poly_n(dl, bust, 6, tok::paper(0.16f * alpha));
   }
-  const Type mt = theme::role(f, Role::Mono, u, 11.0f);
-  theme::draw_text(dl, mt, ImVec2(std::round(p0.x + sh + 10.0f * u), std::round(p0.y + 18.0f * u)),
-                   tok::paper(0.45f * alpha), "AVATAR");
 }
 
 inline ImU32 ping_threshold_color(int ping_ms, float alpha = 1.0f) {
@@ -817,7 +770,15 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const float cx0 = (g.is_narrow ? g.ux(810.0f) : g.ux(1010.0f)) + slide_x;
   const float cw = (g.is_narrow ? 570.0f : 846.0f) * u;
   const float cy0 = g.uy(150.0f);
-  const float ch = 550.0f * u;
+  // The plate is as tall as what it holds (6.4): identity alone, plus the rank block, plus the facts.
+  // Signed out keeps the full plate. The height snaps, no spring.
+  const bool signed_in = snap.menu_online_connected != 0;
+  const OnlineIdentity id = signed_in ? parse_online_identity(snap) : OnlineIdentity{};
+  const bool has_rank = signed_in && (id.tier[0] != '\0' || id.rating[0] != '\0');
+  const bool has_facts = signed_in && net.valid && (net.ping_ms >= 0 || net.input_delay_frames >= 0 || !net.region.empty());
+  const float ch_u = signed_in ? (g.is_narrow ? 180.0f : 218.0f) + (has_rank ? 192.0f : 0.0f) + (has_facts ? 140.0f : 0.0f)
+                               : 550.0f;
+  const float ch = ch_u * u;
   const float cx1 = cx0 + cw;
   const float cy1 = cy0 + ch;
   const float pad = (g.is_narrow ? 24.0f : 32.0f) * u;
@@ -835,7 +796,7 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   mo_opts.upper = true;
   const Type bt = theme::role(f, Role::Body, u);
 
-  if (!snap.menu_online_connected) {
+  if (!signed_in) {
     // Signed out state (DIRECTION 6.4).
     const float top_y = cy0 + 44.0f * u;
     const float dsz = 8.0f * u;
@@ -870,11 +831,10 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   }
 
   // Signed in player card (DIRECTION 6.4, mockups/online.html).
-  const OnlineIdentity id = parse_online_identity(snap);
   const float av_sz = (g.is_narrow ? 112.0f : 150.0f) * u;
   const ImVec2 av0(ix0 + 8.0f * u, cy0 + 34.0f * u);
   const ImVec2 av1(av0.x + av_sz, av0.y + av_sz);
-  draw_online_avatar(dl, f, av0, av1, u, alpha);
+  draw_online_avatar(dl, av0, av1, u, alpha);
 
   const float id_x = av1.x + (g.is_narrow ? 22.0f : 30.0f) * u;
   const float id_w = std::max(80.0f * u, ix1 - id_x);
@@ -887,117 +847,108 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
   const float tag_base = std::round(av1.y - 34.0f * u);
   theme::draw_text(dl, tag_f, ImVec2(std::round(id_x), tag_base), tok::paper(alpha), tag_fit, tag_o);
 
-  // Connect code line below tag: [ok diamond] CODE
-  const Type ml = theme::role(f, Role::MonoL, u);
-  TextOpts mlo;
-  mlo.tracking = ml.tracking;
-  const float ml_cap = theme::cap_height(ml.font, ml.px);
-  const float code_base = std::round(av1.y - 4.0f * u);
-  const float dsz = 8.0f * u;
-  theme::diamond(dl, ImVec2(id_x + dsz * 0.5f, code_base - ml_cap * 0.5f), dsz, tok::ok(alpha));
-  float cx = id_x + dsz + 12.0f * u;
-  theme::draw_text(dl, ml, ImVec2(std::round(cx), code_base), tok::mist(alpha), id.code, mlo);
-
-  // Two-tone divider rule
-  const float ry = std::round(av1.y + 30.0f * u);
-  dl->AddRectFilled(ImVec2(ix0, ry), ImVec2(ix0 + 120.0f * u, ry + g.stroke(2.0f)), tok::paper(alpha));
-  dl->AddRectFilled(ImVec2(ix0 + 120.0f * u, ry), ImVec2(ix1, ry + g.stroke(2.0f)), tok::paper(0.14f * alpha));
-
-  // Middle rank / service section
-  const float sec_y = ry + 26.0f * u;
-  const bool has_rank = (id.tier[0] != '\0' || id.rating[0] != '\0');
-  const float mcap = theme::cap_height(mt.font, mt.px);
-  theme::draw_text(dl, mt, ImVec2(std::round(ix0), std::round(sec_y + mcap)),
-                   tok::haze(alpha), has_rank ? "RANK" : "SERVICE", mo_opts);
-
-  const char* big_left = has_rank ? (id.tier[0] ? id.tier : "RANKED")
-                                  : (snap.menu_online_page == 1 ? "SLIPPI" : "YOUGAME");
-  const Type tier_t = theme::role(f, Role::DisplayL, u, g.is_narrow ? 62.0f : 80.0f);
-  char tier_fit[36];
-  Type tier_f = tier_t;
-  const float left_max = has_rank && id.rating[0] ? iw * 0.48f : iw * 0.65f;
-  tier_f.px = theme::fit_text(tier_t, big_left, TextOpts{}, left_max, tier_fit, sizeof tier_fit);
-  const float tier_base = std::round(sec_y + 22.0f * u + theme::cap_height(tier_f.font, tier_f.px));
-  theme::draw_text(dl, tier_f, ImVec2(std::round(ix0), tier_base), tok::paper(alpha), tier_fit);
-
-  if (has_rank && id.rating[0]) {
-    float right_cursor = ix1;
-    if (net.valid && net.has_last_rating_delta) {
-      const bool pos = net.last_rating_delta >= 0.0f;
-      char d_str[20];
-      std::snprintf(d_str, sizeof d_str, "%+.1f", net.last_rating_delta);
-      const float ls_w = measure_type(mt, "LAST SET", mo_opts);
-      if (!g.is_narrow) {
-        right_cursor -= ls_w;
-        theme::draw_text(dl, mt, ImVec2(std::round(right_cursor), tier_base - 4.0f * u),
-                         tok::haze(alpha), "LAST SET", mo_opts);
-        right_cursor -= 12.0f * u;
-      }
-      Type dt_f = theme::role(f, Role::Title, u, 24.0f);
-      dt_f.font = theme::pick_font(f.bc800);
-      TextOpts dto; dto.tabular = true;
-      const float dw = measure_type(dt_f, d_str, dto) + 20.0f * u;
-      const float dh = 32.0f * u;
-      right_cursor -= dw;
-      theme::blade(dl, ImVec2(right_cursor, tier_base - dh), ImVec2(right_cursor + dw, tier_base),
-                   pos ? tok::ok(alpha) : tok::danger(alpha), tier_base - dh * 0.5f);
-      const float dcap = theme::cap_height(dt_f.font, dt_f.px);
-      theme::draw_text(dl, dt_f,
-                       ImVec2(std::round(right_cursor + 10.0f * u), std::round(tier_base - (dh - dcap) * 0.5f)),
-                       tok::void_(alpha), d_str, dto);
-      right_cursor -= 14.0f * u;
-    }
-    Type rt = theme::role(f, Role::DisplayL, u, g.is_narrow ? 56.0f : 78.0f);
-    TextOpts ro;
-    ro.tabular = true;
-    const float rw = measure_type(rt, id.rating, ro);
-    theme::draw_text(dl, rt, ImVec2(std::round(right_cursor - rw), tier_base), tok::paper(alpha), id.rating, ro);
-  } else {
-    const char* badge = "CONNECTED";
-    Type bt2 = theme::role(f, Role::Title, u, 24.0f);
-    bt2.font = theme::pick_font(f.bc800);
-    TextOpts bo;
-    bo.tracking = bt2.tracking;
-    const float bw = measure_type(bt2, badge, bo) + 24.0f * u;
-    const float bh = 34.0f * u;
-    const float bx0 = ix1 - bw;
-    const float by0 = tier_base - bh;
-    theme::blade(dl, ImVec2(bx0, by0), ImVec2(ix1, tier_base), tok::ok(alpha), tier_base - bh * 0.5f);
-    const float bcap = theme::cap_height(bt2.font, bt2.px);
-    theme::draw_text(dl, bt2, ImVec2(std::round(bx0 + 12.0f * u), std::round(tier_base - (bh - bcap) * 0.5f)),
-                     tok::void_(alpha), badge, bo);
+  // Connect code line below tag: [ok diamond] CODE, only when there is a code that is not the name.
+  if (id.code[0] && std::strcmp(id.code, id.name) != 0) {
+    const Type ml = theme::role(f, Role::MonoL, u);
+    TextOpts mlo;
+    mlo.tracking = ml.tracking;
+    const float ml_cap = theme::cap_height(ml.font, ml.px);
+    const float code_base = std::round(av1.y - 4.0f * u);
+    const float dsz = 8.0f * u;
+    theme::diamond(dl, ImVec2(id_x + dsz * 0.5f, code_base - ml_cap * 0.5f), dsz, tok::ok(alpha));
+    const float cx = id_x + dsz + 12.0f * u;
+    theme::draw_text(dl, ml, ImVec2(std::round(cx), code_base), tok::mist(alpha), id.code, mlo);
   }
 
-  // Progress track (uses live net.rank_progress when published; never a hardcoded guess when telemetry says unknown)
-  const float trk_y = tier_base + 26.0f * u;
-  const float trk_h = 10.0f * u;
+  // Two-tone divider rule, only when something sits under it
+  const float ry = std::round(av1.y + 30.0f * u);
+  if (has_rank || has_facts) {
+    dl->AddRectFilled(ImVec2(ix0, ry), ImVec2(ix0 + 120.0f * u, ry + g.stroke(2.0f)), tok::paper(alpha));
+    dl->AddRectFilled(ImVec2(ix0 + 120.0f * u, ry), ImVec2(ix1, ry + g.stroke(2.0f)), tok::paper(0.14f * alpha));
+  }
+
+  const float mcap = theme::cap_height(mt.font, mt.px);
+  // Rank block, only with a real tier or rating. Big left: the tier, else the rating; the rating on
+  // the right only beside a tier.
   if (has_rank) {
-    const bool has_prog = (net.valid && net.rank_progress >= 0.0f);
-    const float prog = has_prog ? std::clamp(net.rank_progress, 0.0f, 1.0f) : 0.0f;
-    theme::blade(dl, ImVec2(ix0, trk_y), ImVec2(ix1, trk_y + trk_h), tok::ink600(alpha), trk_y + trk_h * 0.5f);
-    if (has_prog) {
-      const float fill_x = ix0 + iw * prog;
-      if (fill_x > ix0 + 2.0f * u) {
-        theme::blade(dl, ImVec2(ix0, trk_y), ImVec2(fill_x, trk_y + trk_h), tok::paper(alpha), trk_y + trk_h * 0.5f);
+    const float sec_y = ry + 26.0f * u;
+    theme::draw_text(dl, mt, ImVec2(std::round(ix0), std::round(sec_y + mcap)), tok::haze(alpha), "RANK", mo_opts);
+
+    const char* big_left = id.tier[0] ? id.tier : id.rating;
+    const Type tier_t = theme::role(f, Role::DisplayL, u, g.is_narrow ? 62.0f : 80.0f);
+    char tier_fit[36];
+    Type tier_f = tier_t;
+    const float left_max = id.tier[0] && id.rating[0] ? iw * 0.48f : iw * 0.65f;
+    tier_f.px = theme::fit_text(tier_t, big_left, TextOpts{}, left_max, tier_fit, sizeof tier_fit);
+    const float tier_base = std::round(sec_y + 22.0f * u + theme::cap_height(tier_f.font, tier_f.px));
+    theme::draw_text(dl, tier_f, ImVec2(std::round(ix0), tier_base), tok::paper(alpha), tier_fit);
+
+    if (id.tier[0] && id.rating[0]) {
+      float right_cursor = ix1;
+      if (net.valid && net.has_last_rating_delta) {
+        const bool pos = net.last_rating_delta >= 0.0f;
+        char d_str[20];
+        std::snprintf(d_str, sizeof d_str, "%+.1f", net.last_rating_delta);
+        const float ls_w = measure_type(mt, "LAST SET", mo_opts);
+        if (!g.is_narrow) {
+          right_cursor -= ls_w;
+          theme::draw_text(dl, mt, ImVec2(std::round(right_cursor), tier_base - 4.0f * u),
+                           tok::haze(alpha), "LAST SET", mo_opts);
+          right_cursor -= 12.0f * u;
+        }
+        Type dt_f = theme::role(f, Role::Title, u, 24.0f);
+        dt_f.font = theme::pick_font(f.bc800);
+        TextOpts dto; dto.tabular = true;
+        const float dw = measure_type(dt_f, d_str, dto) + 20.0f * u;
+        const float dh = 32.0f * u;
+        right_cursor -= dw;
+        theme::blade(dl, ImVec2(right_cursor, tier_base - dh), ImVec2(right_cursor + dw, tier_base),
+                     pos ? tok::ok(alpha) : tok::danger(alpha), tier_base - dh * 0.5f);
+        const float dcap = theme::cap_height(dt_f.font, dt_f.px);
+        theme::draw_text(dl, dt_f,
+                         ImVec2(std::round(right_cursor + 10.0f * u), std::round(tier_base - (dh - dcap) * 0.5f)),
+                         tok::void_(alpha), d_str, dto);
+        right_cursor -= 14.0f * u;
       }
-      theme::blade(dl, ImVec2(fill_x - 2.0f * u, trk_y - 5.0f * u),
-                   ImVec2(fill_x + 2.0f * u, trk_y + trk_h + 5.0f * u), tok::signal(alpha), trk_y + trk_h * 0.5f);
+      Type rt = theme::role(f, Role::DisplayL, u, g.is_narrow ? 56.0f : 78.0f);
+      TextOpts ro;
+      ro.tabular = true;
+      const float rw = measure_type(rt, id.rating, ro);
+      theme::draw_text(dl, rt, ImVec2(std::round(right_cursor - rw), tier_base), tok::paper(alpha), id.rating, ro);
     }
-    // The captions under the bar only when the service named the tiers: no stand-in text.
-    const float cap_y = std::round(trk_y + trk_h + 12.0f * u + mcap);
-    if (net.valid && !net.rank_floor_label.empty()) {
-      theme::draw_text(dl, mt, ImVec2(std::round(ix0), cap_y), tok::haze(alpha), net.rank_floor_label.c_str(), mo_opts);
-    }
-    if (net.valid && !net.rank_ceil_label.empty()) {
-      const char* rcap = net.rank_ceil_label.c_str();
-      theme::draw_text(dl, mt, ImVec2(std::round(ix1 - measure_type(mt, rcap, mo_opts)), cap_y),
-                       tok::haze(alpha), rcap, mo_opts);
+
+    // Progress track (uses live net.rank_progress when published; never a hardcoded guess when telemetry says unknown)
+    const float trk_y = tier_base + 26.0f * u;
+    const float trk_h = 10.0f * u;
+    {
+      // The track only with live progress: an empty track says nothing.
+      const bool has_prog = (net.valid && net.rank_progress >= 0.0f);
+      if (has_prog) {
+        const float prog = std::clamp(net.rank_progress, 0.0f, 1.0f);
+        theme::blade(dl, ImVec2(ix0, trk_y), ImVec2(ix1, trk_y + trk_h), tok::ink600(alpha), trk_y + trk_h * 0.5f);
+        const float fill_x = ix0 + iw * prog;
+        if (fill_x > ix0 + 2.0f * u) {
+          theme::blade(dl, ImVec2(ix0, trk_y), ImVec2(fill_x, trk_y + trk_h), tok::paper(alpha), trk_y + trk_h * 0.5f);
+        }
+        theme::blade(dl, ImVec2(fill_x - 2.0f * u, trk_y - 5.0f * u),
+                     ImVec2(fill_x + 2.0f * u, trk_y + trk_h + 5.0f * u), tok::signal(alpha), trk_y + trk_h * 0.5f);
+      }
+      // The captions under the bar only when the service named the tiers: no stand-in text.
+      const float cap_y = std::round(trk_y + trk_h + 12.0f * u + mcap);
+      if (net.valid && !net.rank_floor_label.empty()) {
+        theme::draw_text(dl, mt, ImVec2(std::round(ix0), cap_y), tok::haze(alpha), net.rank_floor_label.c_str(), mo_opts);
+      }
+      if (net.valid && !net.rank_ceil_label.empty()) {
+        const char* rcap = net.rank_ceil_label.c_str();
+        theme::draw_text(dl, mt, ImVec2(std::round(ix1 - measure_type(mt, rcap, mo_opts)), cap_y),
+                         tok::haze(alpha), rcap, mo_opts);
+      }
     }
   }
 
   // Bottom 4-column telemetry facts (DIRECTION 6.4: PING, INPUT DELAY, SETS TODAY, REGION), only when
   // live telemetry exists: never stand-in values.
-  if (!(net.valid && (net.ping_ms >= 0 || net.input_delay_frames >= 0 || !net.region.empty()))) return;
+  if (!has_facts) return;
   const float net_y = cy1 - 96.0f * u;
   const float col_gap = (g.is_narrow ? 14.0f : 24.0f) * u;
   const float col_w = (iw - 3.0f * col_gap) * 0.25f;
@@ -2714,13 +2665,8 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
   } else {
     std::snprintf(crumb, sizeof crumb, "MAIN MENU / %s", def->heading);
   }
-  const char* top_tag = nullptr;
-  ms::OnlineIdentity online_id{};
-  if (is_online_menu && snap.menu_online_connected && std::strchr(snap.menu_online_tag, '|')) {
-    online_id = ms::parse_online_identity(snap);
-    top_tag = online_id.code;
-  }
-  ms::draw_top_chrome(dl, fonts, g, snap, crumb, top_tag, true);
+  // The online menu shows no tag in the status: its card does (6.3).
+  ms::draw_top_chrome(dl, fonts, g, snap, crumb, nullptr, true, is_online_menu);
 
   // ---- LAYER 2: Eyebrow & Online Service Segment Tab ----
   const float x_margin = g.safe_x0 + g.menu_margin;
