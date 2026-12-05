@@ -580,7 +580,7 @@ void mu_rui_note_css_type_menu(int door, int owner, int choice, int count, const
         rui_copy_ascii(g_rui.css_type_menu_rows[i], 16, (rows != NULL && i < count) ? rows[i] : NULL);
 }
 
-/* The pro a CPU door plays as ("Mang0"...), NULL or "" for none. */
+/* The pro a CPU door plays as (a name from the player-type list), NULL or "" for none. */
 void mu_rui_note_css_type_name(int door, const char* name)
 {
     if (door < 0 || door >= 4) return;
