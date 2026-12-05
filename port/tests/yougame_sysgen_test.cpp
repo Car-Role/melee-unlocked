@@ -280,8 +280,11 @@ static void applier_tests(const fs::path& root) {
   }
   write(root / "blocked-data", bytes("file, not directory"));
   bad_config.data_dir = root / "blocked-data";
-  check(!assets.prepare(bad_config, disc, error) && error.find("atomically write") != std::string::npos,
-        "write failure fails closed");
+  // A data folder that cannot take the file no longer stops the boot (48a0c726): the final check writes a
+  // checked copy to the temp folder and the lookup points there.
+  check(assets.prepare(bad_config, disc, error) &&
+            assets.lookup(sys, "GameSetup_gui.dat").u8string().find("MeleeUnlocked-SysGenerated") != std::string::npos,
+        "a write that cannot land uses the checked temp copy: " + error);
   // Two source files concatenate in manifest order.
   j["files"][0]["sources"].push_back({{"disc", "GmTou2p.dat"},
       {"sha1", host::sysgen::sha1(second_source)}, {"size", second_source.size()}});
