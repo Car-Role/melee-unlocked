@@ -2916,8 +2916,7 @@ inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, b
       static const HandPt kThumbLow[] = {{-20.5f, 44.5f, 0.0f}, {-20.5f, 50.0f, e}, {-9.5f, 58.5f, e}, {-4.0f, 65.0f, e}, {5.0f, 65.0f, 0.0f}, {-2.5f, 53.0f, 0.0f}, {-12.0f, 51.0f, 0.0f}};
       const ImU32 low = theme::lerp_color(tok::mist(), tok::haze(), 0.5f), half = theme::lerp_color(tok::paper(), tok::mist(), 0.55f);
       if (holding) {
-        // Holding the coin: a closed fist that grips it. No finger: the index curls into the knuckle row
-        // and the thumb wraps over the front. The hand stays where it was, so the coin under the hotspot
+        // Holding the coin: a closed fist that grips it. No finger: the index curls into the knuckle row. The hand stays where it was, so the coin under the hotspot
         // sits against the knuckles.
         static const HandPt kFist[] = {{-7.8f, 24.5f, e}, {-3.0f, 19.0f, e}, {6.0f, 18.0f, e}, {9.8f, 21.0f, e}, {14.0f, 21.5f, e},
                                        {31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.0f, 57.0f, e}, {31.0f, 65.0f, e}, {-4.0f, 65.0f, e},
@@ -2925,11 +2924,7 @@ inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, b
         static const HandPt kKnuckles[] = {{-7.8f, 24.5f, e}, {-3.0f, 19.0f, e}, {6.0f, 18.0f, e}, {9.8f, 21.0f, e}, {14.0f, 21.5f, e},
                                            {31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.7f, 37.0f, 0.0f}, {-8.0f, 33.5f, 0.0f}};
         static const HandPt kIndexSide[] = {{6.0f, 18.0f, e}, {9.8f, 21.0f, e}, {9.0f, 34.5f, 0.0f}, {4.5f, 34.0f, 0.0f}};
-        static const HandPt kThumbWrap[] = {{-18.0f, 37.0f, e}, {-8.0f, 31.0f, e}, {8.0f, 31.5f, e}, {14.5f, 35.5f, e},
-                                            {11.0f, 41.0f, e}, {-5.0f, 42.5f, e}, {-17.0f, 45.0f, e}};
-        static const HandPt kThumbWrapLow[] = {{14.5f, 35.5f, e}, {11.0f, 41.0f, e}, {-5.0f, 42.5f, e}, {-17.0f, 45.0f, e},
-                                               {-16.0f, 41.5f, 0.0f}, {-4.0f, 39.0f, 0.0f}, {10.0f, 37.5f, 0.0f}};
-        const int nf = IM_ARRAYSIZE(kFist), nt = IM_ARRAYSIZE(kThumbWrap);
+        const int nf = IM_ARRAYSIZE(kFist);
         hand_grown(dl, xf, kFist, nf, shadow, ow, shade);
         hand_grown(dl, xf, kCuffG, 4, shadow, ow, shade);
         hand_grown(dl, xf, kFist, nf, none, ow, ink);
@@ -2939,9 +2934,6 @@ inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, b
         hand_face(dl, xf, kIndexSide, IM_ARRAYSIZE(kIndexSide), tok::mist());     // the index knuckle's right face
         hand_face(dl, xf, kSide, IM_ARRAYSIZE(kSide), tok::mist());               // the hand's right side
         hand_face(dl, xf, kThumbLow, IM_ARRAYSIZE(kThumbLow), low);               // under the thumb's root
-        hand_grown(dl, xf, kThumbWrap, nt, none, ow, ink);                        // the thumb crosses in front
-        hand_face(dl, xf, kThumbWrap, nt, tok::paper());
-        hand_face(dl, xf, kThumbWrapLow, IM_ARRAYSIZE(kThumbWrapLow), tok::mist());
         hand_face(dl, xf, kCuffG, 4, pcol);
         hand_face(dl, xf, kCuffGLow, 4, pdeep);
         return chip_at(37.0f, 82.0f);
