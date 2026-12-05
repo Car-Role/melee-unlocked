@@ -119,8 +119,6 @@ namespace tok = theme::tok;
 constexpr float kPi = 3.14159265f;
 constexpr float kCos58 = 0.52991926f;
 constexpr float kSin58 = 0.84804810f;
-constexpr float kCos22 = 0.92718385f;
-constexpr float kSin22 = 0.37460659f;
 
 #ifdef MELEE_PORT_VERSION
 inline const char* version_str() { return "V" MELEE_PORT_VERSION; }
@@ -234,7 +232,7 @@ inline float draw_wrapped_text(ImDrawList* dl, const Type& t, ImVec2 top_left, f
         }
       }
       const float base_y = std::round(top_left.y + (float)lines * line_h + asc);
-      theme::draw_text(dl, t, ImVec2(std::round(top_left.x), base_y), col, line, o);
+      if (dl) theme::draw_text(dl, t, ImVec2(std::round(top_left.x), base_y), col, line, o);
       ++lines;
     }
   }
@@ -432,7 +430,7 @@ inline void draw_footer_bar(ImDrawList* dl, const theme::Fonts& f, const theme::
 }
 
 // ============================================================================================
-// Perspective Floor & Rotating Stage Mark (DIRECTION 3.6, menu tree only)
+// Perspective Floor (DIRECTION 3.6, menu tree only)
 // ============================================================================================
 inline ImVec2 project_floor(const theme::SwissGrid& g, float x_f, float z_f) {
   constexpr float kPersp = 700.0f;
@@ -466,65 +464,6 @@ inline void draw_perspective_floor(ImDrawList* dl, const theme::SwissGrid& g, fl
   }
 }
 
-inline void draw_stage_mark(ImDrawList* dl, const theme::SwissGrid& g, float t) {
-  if (g.is_narrow) return;   // 6.3: dropped on 4:3
-  const float cx_f = 661.0f, cz_f = 360.0f;
-  const float rot = mo::full() ? t * (4.0f * kPi / 180.0f) : 0.0f;
-  const float cr = std::cos(rot), sr = std::sin(rot);
-  auto pt = [&](float x, float y) {
-    const float rx = x * cr - y * sr;
-    const float ry = x * sr + y * cr;
-    return project_floor(g, cx_f + rx, cz_f - ry);
-  };
-  auto draw_ring = [&](float r, int segs, bool dashed, int dash_skip, ImU32 col, float stroke_u) {
-    const float sw = std::max(1.0f, stroke_u * g.u);
-    if (!dashed) {
-      ImVec2 pts[64];
-      const int n = std::min(segs, 64);
-      for (int i = 0; i < n; ++i) {
-        const float a = (float)i * (2.0f * kPi / (float)n);
-        pts[i] = pt(std::cos(a) * r, std::sin(a) * r);
-      }
-      dl->AddPolyline(pts, n, col, ImDrawFlags_Closed, sw);
-    } else {
-      for (int i = 0; i < segs; i += dash_skip) {
-        const float a0 = (float)i * (2.0f * kPi / (float)segs);
-        const float a1 = (float)(i + 1) * (2.0f * kPi / (float)segs);
-        dl->AddLine(pt(std::cos(a0) * r, std::sin(a0) * r),
-                    pt(std::cos(a1) * r, std::sin(a1) * r), col, sw);
-      }
-    }
-  };
-  draw_ring(272.0f, 64, true, 2, tok::blueprint(0.45f), 2.5f);
-  draw_ring(236.0f, 56, false, 1, tok::blueprint(0.50f), 2.5f);
-  // Long dashed inner ring (r=186, 12 arcs covering ~70% each).
-  {
-    const float sw = std::max(1.0f, 4.0f * g.u);
-    const ImU32 col = tok::blueprint(0.50f);
-    for (int d = 0; d < 10; ++d) {
-      const float base = (float)d * (2.0f * kPi / 10.0f);
-      ImVec2 arc[8];
-      for (int k = 0; k < 8; ++k) {
-        const float a = base + ((float)k / 7.0f) * (2.0f * kPi / 10.0f) * 0.72f;
-        arc[k] = pt(std::cos(a) * 186.0f, std::sin(a) * 186.0f);
-      }
-      dl->AddPolyline(arc, 8, col, 0, sw);
-    }
-  }
-  draw_ring(120.0f, 40, false, 1, tok::blueprint(0.30f), 2.0f);
-  // Crosshair
-  dl->AddLine(pt(-272.0f, 0.0f), pt(272.0f, 0.0f), tok::blueprint(0.25f), std::max(1.0f, 2.0f * g.u));
-  dl->AddLine(pt(0.0f, -272.0f), pt(0.0f, 272.0f), tok::blueprint(0.25f), std::max(1.0f, 2.0f * g.u));
-  // Bright paper quarter arc at r=236
-  {
-    ImVec2 arc[16];
-    for (int k = 0; k < 16; ++k) {
-      const float a = kPi + ((float)k / 15.0f) * (0.5f * kPi);
-      arc[k] = pt(std::cos(a) * 236.0f, std::sin(a) * 236.0f);
-    }
-    dl->AddPolyline(arc, 16, tok::paper(0.45f), 0, std::max(1.0f, 4.0f * g.u));
-  }
-}
 
 // ============================================================================================
 // Hollow Condensed Vector Ghost Word (DIRECTION 3.6 & 6.3)
@@ -664,7 +603,8 @@ inline const VecGlyph* ghost_glyph(char ch) {
 }
 
 inline void draw_ghost_word(ImDrawList* dl, const theme::SwissGrid& g, const char* word,
-                            float right_x, float top_y, float height_u, float max_w_u, float alpha) {
+                            float right_x, float top_y, float height_u, float max_w_u, float alpha,
+                            bool bottom_anchor = false) {
   if (!word || !*word || alpha <= 0.0f) return;
   const float gap_n = 0.055f;
   float total_n = 0.0f;
@@ -685,8 +625,8 @@ inline void draw_ghost_word(ImDrawList* dl, const theme::SwissGrid& g, const cha
   }
   const float h_px = cap_u * g.u;
   const float w_px = total_n * h_px;
-  const float y0 = top_y;
-  const float y1 = top_y + h_px;
+  const float y0 = bottom_anchor ? top_y - h_px : top_y;   // bottom_anchor: top_y is the baseline
+  const float y1 = y0 + h_px;
   const float x0 = right_x - w_px;
   const Affine shear = Affine::shear_about(y1);
   const ImU32 col = tok::blueprint(0.24f * alpha);
@@ -713,10 +653,8 @@ inline void draw_ghost_word(ImDrawList* dl, const theme::SwissGrid& g, const cha
 }
 
 // ============================================================================================
-// Menu Metadata: Short Ghost Words, Child Menu Links, Leaf Facts & Preview Schematic Kind
+// Menu Metadata: Short Ghost Words
 // ============================================================================================
-enum class SchematicKind { Css, MenuList, TrophyGrid, StageRules };
-
 inline const char* ghost_word_for(int menu_kind, int item_idx) {
   switch (menu_kind) {
     case 0: { static const char* k[] = {"1-P", "VS.", "TOY", "OPT", "DATA"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : "MENU"; }
@@ -732,244 +670,7 @@ inline const char* ghost_word_for(int menu_kind, int item_idx) {
   }
 }
 
-inline int child_menu_kind_for(int menu_kind, int item_idx) {
-  if (menu_kind == 0) {
-    static const int kChild[5] = {1, 2, 3, 4, 5};
-    return (item_idx >= 0 && item_idx < 5) ? kChild[item_idx] : -1;
-  }
-  if (menu_kind == 1) {
-    if (item_idx == 0) return 6;
-    if (item_idx == 2) return 8;
-    if (item_idx == 3) return 9;
-  }
-  if (menu_kind == 2 && item_idx == 2) return 12;
-  return -1;
-}
 
-inline SchematicKind schematic_for(int menu_kind, int item_idx) {
-  if (menu_kind == 0) {
-    if (item_idx == 1) return SchematicKind::Css;
-    if (item_idx == 2) return SchematicKind::TrophyGrid;
-    return SchematicKind::MenuList;
-  }
-  if (menu_kind == 2) {
-    if (item_idx == 0 || item_idx == 1 || item_idx == 2) return SchematicKind::Css;
-    return SchematicKind::StageRules;
-  }
-  if (menu_kind == 3 || (menu_kind == 5 && (item_idx == 0 || item_idx == 1))) return SchematicKind::TrophyGrid;
-  if (menu_kind == 6 || menu_kind == 12 || (menu_kind == 1 && item_idx == 4)) return SchematicKind::Css;
-  if (menu_kind == 9 || (menu_kind == 1 && item_idx == 1)) return SchematicKind::StageRules;
-  return SchematicKind::MenuList;
-}
-
-// ============================================================================================
-// Tilted 16:9 Blueprint Miniature Preview (DIRECTION 6.3, mockups/main-menu.html)
-// ============================================================================================
-inline void draw_preview_schematic(ImDrawList* dl, const theme::Fonts& f, const theme::SwissGrid& g,
-                                   int row_num_1based, const char* row_label, SchematicKind kind,
-                                   float slide_x, float alpha) {
-  if (g.is_narrow || alpha <= 0.0f) return;
-  const float u = g.u;
-
-  // Caption line at (1296, 600), width 542: "FIG. 02" [row_name] ────── "PREVIEW"
-  {
-    const Type mt = theme::role(f, Role::Mono, u);
-    TextOpts mo_opts;
-    mo_opts.tracking = mt.tracking;
-    mo_opts.upper = true;
-    const float cap = theme::cap_height(mt.font, mt.px);
-    const float x0 = g.ux(1296.0f) + slide_x;
-    const float x1 = g.ux(1838.0f) + slide_x;
-    const float base_y = std::round(g.uy(600.0f) + cap);
-    const float mid_y = std::round(base_y - cap * 0.5f);
-    char fig_str[16];
-    std::snprintf(fig_str, sizeof fig_str, "FIG. %02d", row_num_1based);
-    float x = x0;
-    x += theme::draw_text(dl, mt, ImVec2(std::round(x), base_y), tok::blueprint(alpha), fig_str, mo_opts);
-    x += 14.0f * u;
-    x += theme::draw_text(dl, mt, ImVec2(std::round(x), base_y), tok::mist(alpha), row_label ? row_label : "", mo_opts);
-    x += 14.0f * u;
-    const float pw = measure_type(mt, "PREVIEW", mo_opts);
-    const float rx = x1 - pw;
-    if (rx - 14.0f * u > x + 12.0f * u) {
-      dl->AddRectFilled(ImVec2(std::round(x), std::round(mid_y)),
-                        ImVec2(std::round(rx - 14.0f * u), std::round(mid_y + g.stroke(1.0f))),
-                        tok::blueprint(0.50f * alpha));
-    }
-    theme::draw_text(dl, mt, ImVec2(std::round(rx), base_y), tok::blueprint(alpha), "PREVIEW", mo_opts);
-  }
-
-  // Exact CSS perspective(1500px) perspective-origin(-30% 50%) rotateY(-22deg) about right edge.
-  const float fx = g.ux(1270.0f) + slide_x;
-  const float fy = g.uy(632.0f);
-  const float W = 568.0f, H = 320.0f;
-  const float ox = -0.30f * W, oy = 0.50f * H, P = 1500.0f;
-  auto proj = [&](float lx, float ly) -> ImVec2 {
-    const float dx = lx - W;
-    const float px = W + dx * kCos22;
-    const float rz = -dx * kSin22;
-    const float sc = P / (P + rz);
-    return ImVec2(fx + (ox + (px - ox) * sc) * u, fy + (oy + (ly - oy) * sc) * u);
-  };
-  auto pquad = [&](float x0, float y0, float x1, float y1, ImU32 fill, ImU32 border, float bw_u) {
-    const ImVec2 pts[4] = {proj(x0, y0), proj(x1, y0), proj(x1, y1), proj(x0, y1)};
-    if (theme::alpha_of(fill) > 0.0f) dl->AddConvexPolyFilled(pts, 4, fill);
-    if (theme::alpha_of(border) > 0.0f && bw_u > 0.0f)
-      dl->AddPolyline(pts, 4, border, ImDrawFlags_Closed, std::max(1.0f, bw_u * u));
-  };
-  auto pquad_grad = [&](float x0, float y0, float x1, float y1, ImU32 top_col, ImU32 bot_col, ImU32 border, float bw_u) {
-    const ImVec2 pts[4] = {proj(x0, y0), proj(x1, y0), proj(x1, y1), proj(x0, y1)};
-    const ImVec2 uv = dl->_Data->TexUvWhitePixel;
-    dl->PrimReserve(6, 4);
-    const ImDrawIdx idx = (ImDrawIdx)dl->_VtxCurrentIdx;
-    dl->PrimWriteVtx(pts[0], uv, top_col);
-    dl->PrimWriteVtx(pts[1], uv, top_col);
-    dl->PrimWriteVtx(pts[2], uv, bot_col);
-    dl->PrimWriteVtx(pts[3], uv, bot_col);
-    dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 1)); dl->PrimWriteIdx((ImDrawIdx)(idx + 2));
-    dl->PrimWriteIdx(idx); dl->PrimWriteIdx((ImDrawIdx)(idx + 2)); dl->PrimWriteIdx((ImDrawIdx)(idx + 3));
-    if (theme::alpha_of(border) > 0.0f && bw_u > 0.0f)
-      dl->AddPolyline(pts, 4, border, ImDrawFlags_Closed, std::max(1.0f, bw_u * u));
-  };
-  auto pblade = [&](float x0, float y0, float x1, float y1, ImU32 fill, ImU32 border, float bw_u) {
-    const float sh = (y1 - y0) * 0.5f * theme::kTanSlant;
-    const ImVec2 pts[4] = {proj(x0 + sh, y0), proj(x1 + sh, y0), proj(x1 - sh, y1), proj(x0 - sh, y1)};
-    if (theme::alpha_of(fill) > 0.0f) dl->AddConvexPolyFilled(pts, 4, fill);
-    if (theme::alpha_of(border) > 0.0f && bw_u > 0.0f)
-      dl->AddPolyline(pts, 4, border, ImDrawFlags_Closed, std::max(1.0f, bw_u * u));
-  };
-
-  // Hard shadow (14, 14)u
-  {
-    const ImVec2 sh_off(14.0f * u, 14.0f * u);
-    const ImVec2 pts[4] = {
-      ImVec2(proj(0, 0).x + sh_off.x, proj(0, 0).y + sh_off.y),
-      ImVec2(proj(W, 0).x + sh_off.x, proj(W, 0).y + sh_off.y),
-      ImVec2(proj(W, H).x + sh_off.x, proj(W, H).y + sh_off.y),
-      ImVec2(proj(0, H).x + sh_off.x, proj(0, H).y + sh_off.y),
-    };
-    dl->AddConvexPolyFilled(pts, 4, tok::void_(0.50f * alpha));
-  }
-  // Frame
-  pquad(0.0f, 0.0f, W, H, tok::ink900(0.78f * alpha), tok::blueprint(0.95f * alpha), 2.0f);
-
-  const ImU32 bp_line = tok::blueprint(0.90f * alpha);
-  const ImU32 bp_fill = tok::blueprint(0.10f * alpha);
-  const float bx0 = 22.0f, bx1 = W - 22.0f, bw = bx1 - bx0;
-
-  switch (kind) {
-    case SchematicKind::Css: {
-      // Exact wireframe of main-menu.html: header bar, 9/9/8 slanted tiles, seamline, 4 doors.
-      pquad(bx0, 18.0f, bx0 + 96.0f, 34.0f, tok::paper(0.85f * alpha), tok::paper(alpha), 1.5f);
-      pquad(bx0 + 102.0f, 18.0f, bx1 - 50.0f, 34.0f, 0, bp_line, 1.5f);
-      pquad(bx1 - 44.0f, 18.0f, bx1, 34.0f, 0, bp_line, 1.5f);
-
-      const float cell_gap = 5.0f;
-      const float cell_w = (bw - 8.0f * cell_gap) / 9.0f;
-      const float cell_h = 31.0f;
-      for (int row = 0; row < 3; ++row) {
-        const int cols = (row == 2) ? 8 : 9;
-        const float row_inset = (row == 2) ? (cell_w + cell_gap) * 0.5f : 0.0f;
-        const float ry0 = 46.0f + (float)row * (cell_h + cell_gap);
-        for (int col = 0; col < cols; ++col) {
-          const float cx0 = bx0 + row_inset + (float)col * (cell_w + cell_gap);
-          ImU32 fill = bp_fill, bord = bp_line;
-          if (row == 1 && col == 1) { fill = theme::port_bright(0, -1, false, alpha); bord = fill; }
-          else if (row == 2 && col == 5) { fill = theme::port_bright(1, -1, false, alpha); bord = fill; }
-          pblade(cx0, ry0, cx0 + cell_w, ry0 + cell_h, fill, bord, 1.5f);
-        }
-      }
-      // Seamline
-      dl->AddLine(proj(bx0, 162.0f), proj(bx1, 162.0f), tok::blueprint(0.60f * alpha), std::max(1.0f, 1.5f * u));
-      // Four doors
-      const float dgap = 8.0f, dw = (bw - 3.0f * dgap) * 0.25f;
-      for (int d = 0; d < 4; ++d) {
-        const float dx0 = bx0 + (float)d * (dw + dgap);
-        const float dy0 = 176.0f, dy1 = H - 20.0f;
-        if (d == 0) {
-          pquad_grad(dx0, dy0, dx0 + dw, dy1,
-                     theme::port_bright(0, -1, false, alpha), theme::port_deep(0, -1, false, alpha),
-                     theme::port_bright(0, -1, false, alpha), 1.5f);
-        } else if (d == 1) {
-          pquad_grad(dx0, dy0, dx0 + dw, dy1,
-                     theme::port_bright(1, -1, false, alpha), theme::port_deep(1, -1, false, alpha),
-                     theme::port_bright(1, -1, false, alpha), 1.5f);
-        } else if (d == 2) {
-          pquad(dx0, dy0, dx0 + dw, dy1, bp_fill, bp_line, 1.5f);
-        } else {
-          pquad(dx0, dy0, dx0 + dw, dy1, 0, bp_line, 1.5f);
-          // Diagonal hatch lines inside empty 4th door
-          for (float hx = dx0 + 8.0f; hx < dx0 + dw - 4.0f; hx += 10.0f) {
-            const float htop = std::min(dx0 + dw, hx + (dy1 - dy0) * theme::kTanSlant);
-            dl->AddLine(proj(hx, dy1), proj(htop, dy0), tok::blueprint(0.35f * alpha), std::max(1.0f, 1.0f * u));
-          }
-        }
-      }
-      break;
-    }
-    case SchematicKind::MenuList: {
-      // Header bar + 5 menu rows (row 1 signal-highlighted blade) + right peek lines.
-      pquad(bx0, 20.0f, bx0 + 110.0f, 30.0f, tok::paper(0.75f * alpha), 0, 0);
-      pquad(bx0, 56.0f, bx0 + 48.0f, 60.0f, tok::signal(alpha), 0, 0);
-      for (int r = 0; r < 5; ++r) {
-        const float ry0 = 76.0f + (float)r * 38.0f;
-        if (r == 1) {
-          pblade(0.0f, ry0, 248.0f, ry0 + 30.0f, tok::signal(alpha), tok::signal(alpha), 1.0f);
-          pquad(28.0f, ry0 + 9.0f, 168.0f, ry0 + 21.0f, tok::signal_ink(alpha), 0, 0);
-        } else {
-          pquad(28.0f, ry0 + 9.0f, 146.0f + (float)(r % 3) * 18.0f, ry0 + 21.0f, bp_fill, bp_line, 1.2f);
-        }
-      }
-      // Right peek panel schematic
-      pquad(296.0f, 76.0f, 440.0f, 96.0f, tok::paper(0.75f * alpha), 0, 0);
-      pquad(296.0f, 108.0f, 520.0f, 118.0f, bp_fill, 0, 0);
-      pquad(296.0f, 126.0f, 480.0f, 136.0f, bp_fill, 0, 0);
-      dl->AddLine(proj(296.0f, 154.0f), proj(bx1, 154.0f), bp_line, std::max(1.0f, 1.5f * u));
-      pquad(296.0f, 170.0f, bx1, H - 24.0f, bp_fill, bp_line, 1.5f);
-      break;
-    }
-    case SchematicKind::TrophyGrid: {
-      // Showcase gallery: 3x3 tiles left + highlighted pedestal wireframe right.
-      pquad(bx0, 18.0f, bx0 + 130.0f, 32.0f, tok::paper(0.80f * alpha), 0, 0);
-      const float tw = 74.0f, th = 72.0f, tg = 10.0f;
-      for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-          const float tx0 = bx0 + (float)c * (tw + tg);
-          const float ty0 = 48.0f + (float)r * (th + tg);
-          const bool sel = (r == 0 && c == 1);
-          pblade(tx0, ty0, tx0 + tw, ty0 + th, sel ? tok::signal(alpha) : bp_fill,
-                 sel ? tok::signal(alpha) : bp_line, 1.5f);
-        }
-      }
-      // Right display pedestal
-      pquad(300.0f, 48.0f, bx1, H - 24.0f, bp_fill, bp_line, 1.5f);
-      pquad(360.0f, 224.0f, 486.0f, 256.0f, tok::blueprint(0.32f * alpha), bp_line, 1.5f);
-      pquad(392.0f, 110.0f, 454.0f, 214.0f, tok::paper(0.18f * alpha), tok::paper(0.75f * alpha), 1.5f);
-      break;
-    }
-    case SchematicKind::StageRules: {
-      // Stage schematic: Battlefield platforms + reticle + 7-card bottom strip.
-      pquad(bx0, 18.0f, bx0 + 140.0f, 32.0f, tok::paper(0.80f * alpha), 0, 0);
-      // Main deck & 3 floating platforms
-      pquad(170.0f, 150.0f, 398.0f, 168.0f, tok::blueprint(0.28f * alpha), tok::paper(0.85f * alpha), 1.5f);
-      pquad(196.0f, 110.0f, 266.0f, 118.0f, bp_fill, bp_line, 1.5f);
-      pquad(302.0f, 110.0f, 372.0f, 118.0f, bp_fill, bp_line, 1.5f);
-      pquad(249.0f, 76.0f, 319.0f, 84.0f, bp_fill, bp_line, 1.5f);
-      // Reticle cross
-      dl->AddLine(proj(264.0f, 116.0f), proj(304.0f, 116.0f), tok::signal(alpha), std::max(1.0f, 1.5f * u));
-      dl->AddLine(proj(284.0f, 96.0f), proj(284.0f, 136.0f), tok::signal(alpha), std::max(1.0f, 1.5f * u));
-      // 7-card stage strip along bottom
-      const float cg = 6.0f, cw = (bw - 6.0f * cg) / 7.0f;
-      for (int i = 0; i < 7; ++i) {
-        const float cx0 = bx0 + (float)i * (cw + cg);
-        const bool sel = (i == 2);
-        pblade(cx0, 224.0f, cx0 + cw, H - 22.0f, sel ? tok::signal(alpha) : bp_fill,
-               sel ? tok::signal(alpha) : bp_line, 1.5f);
-      }
-      break;
-    }
-  }
-}
 
 // ============================================================================================
 // Online Helpers: Identity Parsing, Slider Value Extraction, Player Card & Matchmaking Console
@@ -3005,7 +2706,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
   if (has_dyn && snap.menu_row_descs[sel_item][0] != '\0') sel_desc = snap.menu_row_descs[sel_item];
   else if (sel_item >= 0 && sel_item < def->count && def->descs[sel_item]) sel_desc = def->descs[sel_item];
 
-  // ---- LAYER 0: Arena Backdrop, Blueprint Grid, Perspective Floor, Ghost Word, Stage Mark ----
+  // ---- LAYER 0: Arena Backdrop, Blueprint Grid, Perspective Floor, Ghost Word ----
   if (is_online_menu) {
     ms::draw_radial_backdrop(dl, g.pic_min, g.pic_max,
                              ImVec2(g.pic_min.x + g.W * 0.74f, g.pic_min.y + g.H * 0.42f),
@@ -3021,14 +2722,12 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
 
   if (!is_online_menu) {
     ms::draw_perspective_floor(dl, g, t);
-    // Ghost word (6.3): 580u on 16:9 (top 548, right 1480), 420u on 4:3 under peek text (right at margin).
-    const char* gw = ms::ghost_word_for((int)snap.menu_kind, sel_item);
-    if (g.is_narrow) {
-      ms::draw_ghost_word(dl, g, gw, g.safe_x1 - g.menu_margin, g.uy(624.0f), 420.0f, 540.0f, 1.0f);
-    } else {
-      ms::draw_ghost_word(dl, g, gw, g.ux(1480.0f), g.uy(548.0f), 580.0f, 780.0f, 1.0f);
+    // Ghost word (6.3, option C1): the row's short name outlined on the floor, 16:9 only. Right edge x 1790,
+    // bottom on y 952, fitted to a 480u box (about 460u type for "1-P", less for longer words).
+    if (!g.is_narrow) {
+      const char* gw = ms::ghost_word_for((int)snap.menu_kind, sel_item);
+      ms::draw_ghost_word(dl, g, gw, g.ux(1790.0f), g.uy(952.0f), 460.0f, 480.0f, 1.0f, true);
     }
-    ms::draw_stage_mark(dl, g, t);
   }
   ms::draw_vignette(dl, g.pic_min, g.pic_max);
   theme::registration_marks(dl, ImVec2(g.safe_x0, g.pic_min.y), ImVec2(g.safe_x1, g.pic_max.y), u, 1.0f);
@@ -3301,7 +3000,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     }
   }
 
-  // ---- LAYER 4: Right-Side Surface (Online Player Card + Console OR Normal Peek Panel + Preview) ----
+  // ---- LAYER 4: Right-Side Surface (Online Player Card + Console OR the Row Caption) ----
   const mo::Entrance right_e = mo::enter(anim.ms_enter_age, mo::kSlow, mo::kSnap, 0.06f);
   const float right_a = mo::full() ? right_e.alpha : 1.0f;
   const float right_dx = 36.0f * u * right_e.travel;
@@ -3316,132 +3015,67 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     ms::draw_online_player_card(dl, fonts, g, snap, sel_label, right_dx, right_a, net);
     ms::draw_matchmaking_console(dl, fonts, g, anim, snap, t, dt, right_dx, right_a, net);
   } else {
-    // Peek panel (6.3): (980, 236) width 876u on 16:9; (820, 236) width 556u on 4:3.
-    const float px = (g.is_narrow ? g.ux(820.0f) : g.ux(980.0f)) + right_dx;
-    const float pw = (g.is_narrow ? 556.0f : 876.0f) * u;
-    float py = g.uy(236.0f);
-
-    // 1. Position ("02 / 05") in mono signal
-    {
-      const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
+    // Caption (6.3, option C1): the selected row's description beside the row, no title, no counter,
+    // no child list. It is at the new row on frame 0; the lead rule wipes out of the plate side.
+    const float cap_x = plate_rest_x1 + (g.is_narrow ? 80.0f : 160.0f) * u + right_dx;
+    const float cap_w = 330.0f * u;
+    const float rule_x0 = plate_rest_x1 + (g.is_narrow ? 24.0f : 88.0f) * u + right_dx;
+    const float rule_x1 = plate_rest_x1 + (g.is_narrow ? 64.0f : 144.0f) * u + right_dx;
+    const float sel_mid = list_top + ((float)sel_row + 0.5f) * row_h;
+    const theme::Type bt = theme::role(fonts, theme::Role::Body, u);
+    const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
+    const float line_h = 28.0f * u;
+    const bool row_disabled = ((snap.menu_row_disabled_mask >> sel_item) & 1u) != 0u;
+    const char* disabled_str = "UNAVAILABLE IN CURRENT STATE";
+    const float mcap = theme::cap_height(mt.font, mt.px);
+    const float desc_h = (sel_desc && sel_desc[0])
+                             ? ms::draw_wrapped_text(nullptr, bt, ImVec2(0.0f, 0.0f), cap_w, line_h, 3,
+                                                     tok::paper(), sel_desc)
+                             : 0.0f;
+    const float dis_h = row_disabled ? (desc_h > 0.0f ? 12.0f * u : 0.0f) + mcap : 0.0f;
+    const float block_h = desc_h + dis_h;
+    const float top = std::round(sel_mid - block_h * 0.5f);
+    float py = top;
+    if (desc_h > 0.0f) {
+      ms::draw_wrapped_text(dl, bt, ImVec2(cap_x, top), cap_w, line_h, 3, tok::paper(right_a), sel_desc);
+      py += desc_h;
+    }
+    if (row_disabled) {
+      if (desc_h > 0.0f) py += 12.0f * u;
       theme::TextOpts mo_opts;
       mo_opts.tracking = mt.tracking;
-      mo_opts.tabular = true;
-      char pos_str[16];
-      std::snprintf(pos_str, sizeof pos_str, "%02d / %02d", sel_row + 1, visible_count);
-      const float mcap = theme::cap_height(mt.font, mt.px);
-      theme::draw_text(dl, mt, ImVec2(std::round(px), std::round(py + mcap)), tok::signal(right_a), pos_str, mo_opts);
-      py += mcap + 12.0f * u;
+      theme::draw_text(dl, mt, ImVec2(std::round(cap_x), std::round(py + mcap)), tok::haze(right_a),
+                       disabled_str, mo_opts);
+      py += mcap;
+    }
+    // Lead rule: 2u signal on the centre of the first line; same mark as the eyebrow rule over the list.
+    if (block_h > 0.0f) {
+      const float first_mid = (desc_h > 0.0f)
+                                  ? top + theme::ascent(bt.font, bt.px) - theme::cap_height(bt.font, bt.px) * 0.5f
+                                  : top + mcap * 0.5f;
+      const mo::Entrance wipe = mo::enter_value(anim.ms_sel_age, mo::kFast, mo::kSnap);
+      const float wt = mo::full() ? wipe.t : 1.0f;
+      const float rh = g.stroke(2.0f);
+      const float ry = std::round(first_mid - rh * 0.5f);
+      dl->AddRectFilled(ImVec2(std::round(rule_x0), ry),
+                        ImVec2(std::round(rule_x0 + (rule_x1 - rule_x0) * wt), ry + rh), tok::signal(right_a));
     }
 
-    // 2. Title in heading 48u slanted paper
-    {
-      char title_up[40];
-      ms::upper_ascii(title_up, sizeof title_up, sel_label);
-      const theme::Type ht = theme::role(fonts, theme::Role::Heading, u, 48.0f);
-      char fitted[40];
-      theme::Type hf = ht;
-      hf.px = theme::fit_text(ht, title_up, theme::TextOpts{}, pw, fitted, sizeof fitted);
-      const float hcap = theme::cap_height(hf.font, hf.px);
-      theme::draw_text(dl, hf, ImVec2(std::round(px), std::round(py + hcap)), tok::paper(right_a), fitted);
-      py += hcap + 14.0f * u;
-    }
-
-    // 3. Description in body 20u (max 560u) mist
-    if (sel_desc && sel_desc[0]) {
-      const theme::Type bt = theme::role(fonts, theme::Role::Body, u);
-      const float dh = ms::draw_wrapped_text(dl, bt, ImVec2(px, py), std::min(560.0f * u, pw),
-                                             28.0f * u, 3, tok::mist(right_a), sel_desc);
-      py += dh + 20.0f * u;
-    } else {
-      py += 12.0f * u;
-    }
-
-    // 4. Two-tone accent rule (120u paper then paper 14%)
-    const float rule_h = g.stroke(2.0f);
-    dl->AddRectFilled(ImVec2(px, std::round(py)), ImVec2(px + 120.0f * u, std::round(py + rule_h)),
-                      tok::paper(right_a));
-    dl->AddRectFilled(ImVec2(px + 120.0f * u, std::round(py)), ImVec2(px + pw, std::round(py + rule_h)),
-                      tok::paper(0.14f * right_a));
-    py += rule_h + 14.0f * u;
-
-    // 5. Destination's own rows (two columns, 3 rows x 50u, column-major, letter indices A..F)
-    //    or leaf summary / notice plate (all ending by y 580u).
-    const int child_kind = ms::child_menu_kind_for((int)snap.menu_kind, sel_item);
-    const auto* child_def = (child_kind >= 0) ? theme::menu_def(child_kind, (int)snap.menu_online_page) : nullptr;
-    if (child_def && child_def->count > 0) {
-      const char* sub_items[6] = {};
-      int sub_n = 0;
-      for (int i = 0; i < child_def->count && sub_n < 6; ++i) {
-        if (child_def->items[i] && child_def->items[i][0]) sub_items[sub_n++] = child_def->items[i];
-      }
-      const float grid_w = std::min(620.0f * u, pw);
-      const float col_gap = (g.is_narrow ? 24.0f : 48.0f) * u;
-      const float col_w = (grid_w - col_gap) * 0.5f;
-      const float sub_rh = 50.0f * u;
-      const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
-      const theme::Type it = theme::role(fonts, theme::Role::Title, u, g.is_narrow ? 22.0f : 26.0f);
-      const float mcap = theme::cap_height(mt.font, mt.px);
-      for (int i = 0; i < sub_n; ++i) {
-        const int col = i / 3;
-        const int row = i % 3;
-        const float ix = px + (float)col * (col_w + col_gap);
-        const float iy = py + (float)row * sub_rh;
-        const float imid = iy + sub_rh * 0.5f;
-        char letter[2] = {(char)('A' + i), '\0'};
-        theme::draw_text(dl, mt, ImVec2(std::round(ix), std::round(imid + mcap * 0.5f)),
-                         tok::haze(right_a), letter);
-        char fitted[32];
-        theme::Type inf = it;
-        inf.px = theme::fit_text(it, sub_items[i], theme::TextOpts{}, col_w - 38.0f * u, fitted, sizeof fitted);
-        const float icap = theme::cap_height(inf.font, inf.px);
-        theme::draw_text(dl, inf, ImVec2(std::round(ix + 34.0f * u), std::round(imid + icap * 0.5f)),
-                         tok::paper(right_a), fitted, theme::TextOpts{}, theme::Affine{}, nullptr, true, false);
-        dl->AddRectFilled(ImVec2(ix, std::round(iy + sub_rh - g.stroke(1.0f))),
-                          ImVec2(ix + col_w, std::round(iy + sub_rh)), tok::paper(0.10f * right_a));
-      }
-      py += (float)std::min(sub_n, 3) * sub_rh + 14.0f * u;
-    } else if (snap.menu_row_has_slider[sel_item] && snap.menu_row_slider_text[sel_item][0]) {
-      const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
-      const theme::Type vt = theme::role(fonts, theme::Role::Title, u, 28.0f);
-      char sv[36];
-      ms::extract_active_slider_token(snap.menu_row_slider_text[sel_item], sv, sizeof sv);
-      theme::draw_text(dl, mt, ImVec2(std::round(px), std::round(py + theme::cap_height(mt.font, mt.px))),
-                       tok::haze(right_a), "CURRENT VALUE");
-      theme::draw_text(dl, vt, ImVec2(std::round(px), std::round(py + 24.0f * u + theme::cap_height(vt.font, vt.px))),
-                       tok::signal(right_a), sv, theme::TextOpts{}, theme::Affine{}, nullptr, true, false);
-      py += 64.0f * u;
-    } else {
-      const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
-      const char* hint_str = (((snap.menu_row_disabled_mask >> sel_item) & 1u) != 0u)
-                                 ? "UNAVAILABLE IN CURRENT STATE"
-                                 : "PRESS A TO ENTER";
-      theme::draw_text(dl, mt, ImVec2(std::round(px), std::round(py + 12.0f * u + theme::cap_height(mt.font, mt.px))),
-                       tok::haze(right_a), hint_str);
-      py += 44.0f * u;
-    }
-
-    // Optional notice plate (6.3: warn-edged plate under description, body-s)
+    // Optional notice plate (6.3: warn-edged plate under the caption, body-s), kept above y 940.
     if (snap.menu_notice[0] != '\0') {
-      const float ny0 = std::min(py + 6.0f * u, g.uy(510.0f));
-      const float nw = std::min(560.0f * u, pw);
+      const float nw = 560.0f * u;
       const float nh = 64.0f * u;
-      theme::plate(dl, ImVec2(px + 6.0f * u, ny0 + 6.0f * u), ImVec2(px + nw + 6.0f * u, ny0 + nh + 6.0f * u),
+      const float ny0 = std::min(py + 20.0f * u, g.uy(940.0f) - nh);
+      const float nx = cap_x;
+      theme::plate(dl, ImVec2(nx + 6.0f * u, ny0 + 6.0f * u), ImVec2(nx + nw + 6.0f * u, ny0 + nh + 6.0f * u),
                    tok::void_(tok::kHardShadow * right_a));
-      theme::plate(dl, ImVec2(px, ny0), ImVec2(px + nw, ny0 + nh), tok::ink800(0.92f * right_a));
-      dl->AddRectFilled(ImVec2(px, ny0), ImVec2(px + 4.0f * u, ny0 + nh), tok::warn(right_a));
-      dl->AddRectFilled(ImVec2(px, ny0), ImVec2(px + nw, ny0 + g.stroke(1.0f)), tok::paper(0.10f * right_a));
+      theme::plate(dl, ImVec2(nx, ny0), ImVec2(nx + nw, ny0 + nh), tok::ink800(0.92f * right_a));
+      dl->AddRectFilled(ImVec2(nx, ny0), ImVec2(nx + 4.0f * u, ny0 + nh), tok::warn(right_a));
+      dl->AddRectFilled(ImVec2(nx, ny0), ImVec2(nx + nw, ny0 + g.stroke(1.0f)), tok::paper(0.10f * right_a));
       ms::draw_wrapped_text(dl, theme::role(fonts, theme::Role::BodyS, u),
-                            ImVec2(px + 18.0f * u, ny0 + 11.0f * u), nw - 32.0f * u, 21.0f * u, 2,
+                            ImVec2(nx + 18.0f * u, ny0 + 11.0f * u), nw - 32.0f * u, 21.0f * u, 2,
                             tok::paper(right_a), snap.menu_notice);
     }
-
-    // 6. Tilted 16:9 Blueprint Miniature Preview (16:9 only; dropped on 4:3 per 6.3)
-    const mo::Entrance prev_e = mo::enter(anim.ms_enter_age, mo::kSlow, mo::kSnap, 0.12f);
-    const float prev_a = mo::full() ? prev_e.alpha : 1.0f;
-    const float prev_dx = 36.0f * u * prev_e.travel;
-    ms::draw_preview_schematic(dl, fonts, g, sel_row + 1, sel_label,
-                               ms::schematic_for((int)snap.menu_kind, sel_item), prev_dx, prev_a);
   }
 
   // ---- LAYER 5: Footer Hint Bar (Frame 0, never animates) ----

@@ -46,7 +46,7 @@ Why it is right for this game:
 | Pause | One blade, one command sheet, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
 | Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral and the fighter alive in them (live-3d round 1); READY TO FIGHT band. |
 | Stage select | Legal stages first, one block of facts. | Blueprint schematic of the hovered stage, drawn on, beside the stage itself (live-3d round 1). |
-| Menus | One list, one highlight object, one description. | The signal plate; the next-screen wireframe. |
+| Menus | One list, one highlight object, one description. | The signal plate; the row's ghost word on the floor. |
 | Results | One winner, one table. | The winner blade: a full-height port-colour slash. |
 | Online | Status always says what is happening and for how long. | Opponent-found reveal. |
 | Settings, toasts | Tokens only. No signature. | None. They are tools. |
@@ -175,7 +175,7 @@ Rules:
 - Select screens: 110u side margins, shared by header, roster, doors and footer, giving a 1700u content width.
 - **16:9** is the reference.
 - **16:10**: the extra height goes to backdrop above and below; nothing rescales.
-- **4:3** (1440 x 1080): side margins become 60u. Right-hand "peek" panels narrow to their text column and drop their decorative wireframe and ghost word. Select-screen tiles and doors narrow with the frame (their rects come from the game, section 6.5). Display type above 150u scales by 0.8.
+- **4:3** (1440 x 1080): side margins become 60u. Right-hand captions and panels narrow to their text column and drop their ghost word. Select-screen tiles and doors narrow with the frame (their rects come from the game, section 6.5). Display type above 150u scales by 0.8.
 - **Ultrawide**: all layout stays inside the centred 16:9 safe frame; only backdrops and full-bleed blades extend to the window edge. The HUD never leaves the safe frame.
 - Keep `theme::SwissGrid` and its `pt(nx, ny)` mapping; replace its 12.35% rail with the margins above.
 
@@ -200,7 +200,7 @@ Rules:
 
 - **Blueprint grid**: 64u cells in `ink-500` at 22%, every fourth line in `blueprint` at 20%. Static. On every menu-class backdrop at 35 to 55% layer opacity.
 - **Perspective floor**: a 128u grid, `blueprint` at 42%, pitched 58 degrees, fading out by 82% of its height, drifting toward the viewer at 9u per second. Menu tree only.
-- **Stage mark** (the wireframe ring; mockup round 1): concentric circles and a crosshair, `blueprint`, 50% opacity, rotating 4 degrees per second, **lying on the perspective floor** (same pitch, same vanishing point) under the preview of 6.3. It is drawn in floor space, 500u across with 3u and 5u strokes, so it lands on screen as an ellipse about 350u wide. Upright behind the text it cut through every line of the peek panel; on the floor it reads as the mark the preview stands on. Menu tree only.
+- **Stage mark** (retired 2026-12-05): the rotating wireframe ring under the main menu's preview. It went with the preview (6.3).
 - **Halftone**: `void` dots at 55%, 10u pitch, dot radius 28% of pitch, masked by a gradient. Only on port-colour fields. It adds print texture and hides the softness of upscaled disc portraits.
 - **Hatch**: 6u `void` stripes on a 13u pitch, leaning with the slant. Means "limited": last stock, locked, empty slot.
 - **Ghost type**: a word or numeral at 300 to 1200u, outlined 2u in `blueprint` at 16 to 24%, or filled `void` at 16 to 20% on a port field. Ghost type never sits behind body text or a table (mockup round 1).
@@ -266,7 +266,7 @@ Exits run at 60% of the matching entrance. Nothing a player triggers more than o
 
 ### 4.5 Ambient
 
-Allowed: perspective floor drift, wireframe ring rotation, a 4% scale breathing of full-bleed stage art over 9 s, the matchmaking scan bar, toast life bars, and (live-3d round 1) the idle animation of a locked fighter in its door. Nothing ambient ever runs on the match HUD, on a selected control, or on text.
+Allowed: perspective floor drift, a 4% scale breathing of full-bleed stage art over 9 s, the matchmaking scan bar, toast life bars, and (live-3d round 1) the idle animation of a locked fighter in its door. Nothing ambient ever runs on the match HUD, on a selected control, or on text.
 
 ### 4.6 Never animate
 
@@ -373,18 +373,18 @@ Layout:
 - Eyebrow at (64, 196): 56u `signal` rule and the menu's name in `label-l`.
 - List from y 240, rows 112u (100u when the menu has more than six rows, 84u for eight). Each row: `mono` index at x 64, name at x 132.
 - Selection plate: one `signal` blade, 900u wide from x -80, row height, with a (10, 10) `signal-deep` shadow and two `signal-ink` bars (10u and 4u) near its right end.
-- Peek panel at (980, 236), 876u wide, stacked top to bottom on the plain grid (nothing but the grid is ever behind it): `mono` position ("02 / 05") in `signal`; title in `heading` 48u; description in `body` (max 560u); a rule (120u `paper` then `paper` 14%); then the destination's own rows in two columns of `title` 26u with letter indices, filled column by column, three rows of 50u. For a leaf item the list is replaced by its current value or a one-line summary. The text block ends by y 580.
-- Preview (the next-screen wireframe; mockup round 1): a 568 x 320u blueprint miniature of the destination, in the picture's own 16:9 shape, at (1270, 632), standing on the stage mark (3.6) on the floor. `ink-900` 78% fill, 2u `blueprint` border, (14, 14) hard shadow, turned 22 degrees about its right edge so its left edge recedes toward the floor's vanishing point. Inside: the destination drawn in 1.5u `blueprint` (header bar, roster grid and doors for VS with two doors in P1 and P2 colour; a list for menus; a reticle and strip for stage select). Caption on one `mono` line above it, y 600: "FIG. 02" in `blueprint`, the row's name in `mist`, a 1u rule, "PREVIEW". This is the vanilla menu's preview panel, redrawn. It was a 300 x 380u portrait panel beside the text with a vertical caption; drawn, that left the lower third of the screen empty and put a portrait frame around a landscape screen.
-- Ghost word: the selected item's short name outlined at 580u (24%), top at y 548, right edge at x 1480, behind everything: it fills the gap between the list and the preview and its last letters tuck behind the preview. It never passes behind the peek text (mockup round 1; it was 620u, right-aligned to the frame, and ran through the description).
+- Caption (option C1, menu-preview round 2, 2026-12-05): the selected row's description beside the row, and nothing else. x 980, 330u wide, `body` 20/28 in `paper`, up to three lines, centred on the selected row. A 56u x 2u `signal` lead rule at x 908 to 964 sits on the centre of its first line (the same mark as the eyebrow rule). No title (the row is the title), no "02 / 05" counter (the list index already numbers the row), no list of the destination's rows (the description names them).
+- No preview. The next-screen wireframe and its "FIG. 02 ... PREVIEW" caption were removed: with the peek panel's child list it showed the next menu twice beside the menu itself (Carl: "menu-ception, 3 levels of UI showing"). The stage mark went with it.
+- Ghost word: the selected item's short name (`ghost_word_for`) outlined in 2u `blueprint` at 24%, standing on the floor: right edge x 1790, bottom on y 952, fitted to a 480u box (about 460u type for "1-P", smaller for longer words). It is the only thing on the right that changes with the row besides the caption, and it never meets the caption (caption ends at x 1310).
 - Footer: prompts left, current rules summary in `mono` right.
 
-Hierarchy: selected row, then peek title and description, then other rows, then the preview, then everything else.
+Hierarchy: selected row, then the caption, then other rows, then the ghost word, then everything else.
 
 States:
 
 - Idle row: `display-m` 72u, `mist` at 78%.
 - Selected row: `display-l` 92u, `signal-ink`, on the plate; trailing "ENTER (A)".
-- Disabled row (`menu_row_disabled_mask`): 28% opacity; selectable; peek explains why.
+- Disabled row (`menu_row_disabled_mask`): 28% opacity; selectable; the caption adds "UNAVAILABLE IN CURRENT STATE" in `mono` `haze` under the description.
 - Coming soon (`menu_row_coming_soon_mask`): disabled plus an outlined "COMING SOON" blade.
 - Locked or hidden (`menu_item_mask` clear): not drawn; indices do not skip.
 - Row with a value (`menu_row_has_slider`): a left arrow, the value in an inverted `signal-ink` blade, a right arrow, inside the plate at its right. Arrows flash `micro` on press.
@@ -393,7 +393,9 @@ States:
 
 Signature: the plate. It is one object for the life of the screen; it wipes in once, then only ever travels.
 
-4:3: the peek panel moves to x 820 with a 556u width; the preview and the stage mark are not drawn; the ghost word shrinks to 420u and sits under the peek text, right edge at the margin.
+4:3: the plate ends at x 760; the lead rule runs x 784 to 824 and the caption sits at x 840, 330u wide. The ghost word is not drawn.
+
+Motion: on a row change the caption is at the new row with its new text on frame 0 (no travel, no fade); the lead rule wipes out of the plate side, `snap`, 120 ms (none in Reduced and Off). On screen entry the caption slides 36u and fades, `slow`, 60 ms delay.
 
 ### 6.4 Online menus, sign-in, search status, chat
 

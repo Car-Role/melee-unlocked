@@ -1627,7 +1627,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     expect(measure_menu_bounds(m_unsup, 1920, 1080, 1.0f, 1.0f, nullptr, nullptr) == 0,
            "Main Stage Menu: menu_supported == 0 draws 0 vertices (whole screen vanilla)");
 
-    // Main Menu: 16:9 vs 4:3 (4:3 drops preview & stage mark -> fewer vertices), frame-0 & budget < 15k.
+    // Main Menu: 16:9 vs 4:3 (4:3 drops the floor ghost word -> fewer vertices), frame-0 & budget < 15k.
     reset_match_anim();
     MuRedesignedUiSnapshot m_main = make_v2_snap(MU_RUI_SCREEN_MAIN_MENU);
     m_main.menu_kind = 0;
@@ -1644,7 +1644,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     expect(menu_f0_vtx > 0 && menu_f0_vtx < 15000, "Main Stage Menu: frame 0 renders under 15k budget");
     expect(menu_169_vtx > 0 && menu_169_vtx < 15000, "Main Stage Menu 16:9: under 15k vertex budget");
     expect(menu_43_vtx > 0 && menu_43_vtx < menu_169_vtx,
-           "Main Stage Menu 4:3: drops preview schematic and stage mark (fewer vertices than 16:9)");
+           "Main Stage Menu 4:3: drops the floor ghost word (fewer vertices than 16:9)");
 
     // Mid-travel split-colour cursor pass: selection jump exercises draw_split cleanly within budget.
     m_main.menu_selection = 3;
