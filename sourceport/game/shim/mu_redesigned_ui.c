@@ -61,7 +61,7 @@ unsigned int mu_hud_scales_abi(void);
  * with the numbers MSVC gives for the same header (port/tests/redesigned_ui_test.cpp checks the append
  * order on that side), so a layout drift on either compiler fails the build instead of the screen. */
 #define RUI_OFS(f) __builtin_offsetof(MuRedesignedUiSnapshot, f)
-_Static_assert(sizeof(MuRedesignedUiSnapshot) == 5032, "snapshot size matches the host's");
+_Static_assert(sizeof(MuRedesignedUiSnapshot) == 5228, "snapshot size matches the host's");
 _Static_assert(sizeof(MuRuiCssPort) == 156 && sizeof(MuRuiHudPlayer) == 64 && sizeof(MuRuiHudPlayerExt) == 24,
                "CSS and HUD blocks match the host's");
 _Static_assert(sizeof(MuRuiCssLive) == 8 && sizeof(MuRuiCssDoorRects) == 80, "v5/v7 blocks match the host's");
@@ -76,6 +76,8 @@ _Static_assert(RUI_OFS(css_rects_valid) == 3304 && RUI_OFS(results) == 4184 && R
                "v7 offsets match the host's");
 _Static_assert(RUI_OFS(rules) == 4880 && RUI_OFS(name_entry) == 4900 && RUI_OFS(results_l_presses) == 5028,
                "v8 offsets match the host's");
+_Static_assert(RUI_OFS(css_type_menu_door) == 5032 && RUI_OFS(css_type_menu_rows) == 5036 &&
+               RUI_OFS(css_type_name) == 5164, "player-type list offsets match the host's");
 #undef RUI_OFS
 
 extern struct GameSceneInfo* gm_804D6720;
@@ -134,6 +136,12 @@ typedef struct MuRuiState {
     float css_door_rect[4][4];
     MuRuiCssDoorRects css_door_zones[4];
     float css_header_rect[3][4];
+    int css_type_menu_door1;   /* the player-type list's door + 1; 0 while closed (so a zeroed state is closed) */
+    int css_type_menu_owner;
+    int css_type_menu_choice;
+    int css_type_menu_count;
+    char css_type_menu_rows[8][16];
+    char css_type_name[4][16];
     int css_bounds_saved;
     int css_bounds_applied;
     int bounds_log;   /* MELEE_TEST_RUI_BOUNDS_LOG=1 (tests; -1 not read yet) */
@@ -552,6 +560,31 @@ void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int c
     p->puck_x = puck_x;
     p->puck_y = puck_y;
     rui_decode_sjis_name(p->nametag, sizeof(p->nametag), nametag);
+}
+
+/* The VS player-type list (include/mu_vs_cpu_picker.inc). door < 0 closes it. */
+void mu_rui_note_css_type_menu(int door, int owner, int choice, int count, const char* const* rows)
+{
+    int i;
+    if (door < 0 || door >= 4) {
+        g_rui.css_type_menu_door1 = 0;
+        return;
+    }
+    if (count < 0) count = 0;
+    if (count > 8) count = 8;
+    g_rui.css_type_menu_door1 = door + 1;
+    g_rui.css_type_menu_owner = owner;
+    g_rui.css_type_menu_choice = choice < 0 ? 0 : (choice >= count ? (count > 0 ? count - 1 : 0) : choice);
+    g_rui.css_type_menu_count = count;
+    for (i = 0; i < 8; ++i)
+        rui_copy_ascii(g_rui.css_type_menu_rows[i], 16, (rows != NULL && i < count) ? rows[i] : NULL);
+}
+
+/* The pro a CPU door plays as ("Mang0"...), NULL or "" for none. */
+void mu_rui_note_css_type_name(int door, const char* name)
+{
+    if (door < 0 || door >= 4) return;
+    rui_copy_ascii(g_rui.css_type_name[door], 16, name);
 }
 
 void mu_rui_note_css_tag_dropdown(int port, int open, int sel, int count, int scroll,
@@ -1995,6 +2028,12 @@ void mu_rui_publish_frame(void)
             __builtin_memcpy(snap.css_door_zones, g_rui.css_door_zones, sizeof(snap.css_door_zones));
             __builtin_memcpy(snap.css_header_rect, g_rui.css_header_rect, sizeof(snap.css_header_rect));
         }
+        snap.css_type_menu_door = (int8_t) (g_rui.css_type_menu_door1 - 1);
+        snap.css_type_menu_owner = (int8_t) g_rui.css_type_menu_owner;
+        snap.css_type_menu_choice = (uint8_t) g_rui.css_type_menu_choice;
+        snap.css_type_menu_count = (uint8_t) g_rui.css_type_menu_count;
+        __builtin_memcpy(snap.css_type_menu_rows, g_rui.css_type_menu_rows, sizeof(snap.css_type_menu_rows));
+        __builtin_memcpy(snap.css_type_name, g_rui.css_type_name, sizeof(snap.css_type_name));
         mu_live3d_publish(snap.css_live, &snap.live3d_sim_us, &snap.live3d_draw_us);   /* v5, v6: the doors' live fighters */
 
         if (snap.css_is_online) {

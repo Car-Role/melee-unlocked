@@ -57,6 +57,13 @@ ICON = {"fox": 10, "falco": 9}           # Melee CSSIcon indices
 EXT = {"fox": 2, "falco": 20}            # external character ids (MELEE_TEST_CSS_CHAR)
 
 
+def own_css_geometry(mode):
+    """The redesigned select once hit-tested its own layout (the helpers above). Since 2c0cec7b the
+    game hit-tests its vanilla icons and door zones in both modes, and the redesigned select draws
+    the hand so the arrow tip sits over what the game hits. So scripts steer with vanilla numbers."""
+    return False
+
+
 def nx_to_wx(nx): return WX0 + nx * (WX1 - WX0)
 def ny_to_wy(ny): return WY1 - ny * (WY1 - WY0)
 def tip_to_hand(x, y): return (x - TIP[0], y - TIP[1])
@@ -174,7 +181,7 @@ def to_vs_css(s):
 
 def css_pick_both(s, mode, start=100):
     """P1 (pinned on Fox) and P2 (placed on Falco by MELEE_TEST_CSS_CHAR) both lock in."""
-    if mode == "rui":   # the CSS_CHAR hand sits on the icon centre; the puck is the tip
+    if own_css_geometry(mode):   # the CSS_CHAR hand sits on the icon centre; the puck is the tip
         f1 = s.move("css", start, -TIP[0], -TIP[1])
         s.press("css", f1 + 2, "A")
         nxt = s.move("css", start, -TIP[0], -TIP[1], port=2)
@@ -188,14 +195,14 @@ def css_pick_both(s, mode, start=100):
 def p1_pin(mode, what):
     """MELEE_TEST_CSS_HAND / MELEE_TEST_CSS_CHAR settings for P1 by mode."""
     if what in ICON:
-        if mode == "rui":
+        if own_css_geometry(mode):
             x, y = tip_to_hand(*rui_icon_center(ICON[what]))
             return {"MELEE_TEST_CSS_HAND": "%.3f,%.3f" % (x, y)}
         return {"MELEE_TEST_CSS_CHAR": str(EXT[what])}
     if what == "p1_tag":
-        x, y = rui_door_zone(0, "tag") if mode == "rui" else (-25.0, -19.5)
+        x, y = rui_door_zone(0, "tag") if own_css_geometry(mode) else (-25.0, -19.5)
     else:
-        x, y = rui_header(what) if mode == "rui" else VANILLA_HEADER[what]
+        x, y = rui_header(what) if own_css_geometry(mode) else VANILLA_HEADER[what]
     return {"MELEE_TEST_CSS_HAND": "%.3f,%.3f,30" % (x, y)}
 
 
@@ -239,12 +246,12 @@ def route_css(mode, variant):
         # P1 picks Fox first (a door only shows a name tag once it is in use), then the hand is
         # pinned over P1's name tag box from frame 90 of the visit and A opens the list.
         env["MELEE_TEST_CSS_CHAR"] = str(EXT["fox"])
-        if mode == "rui":
+        if own_css_geometry(mode):
             f = s.move("css", 40, -TIP[0], -TIP[1])
             s.press("css", f + 2, "A")
         else:
             s.press("css", 40, "A")
-        x, y = rui_door_zone(0, "tag") if mode == "rui" else (-25.0, -19.5)
+        x, y = rui_door_zone(0, "tag") if own_css_geometry(mode) else (-25.0, -19.5)
         env["MELEE_TEST_CSS_HAND"] = "%.3f,%.3f,90" % (x, y)
         env["MELEE_TEST_NAMETAGS"] = "3"
         s.press("css", 110, "A")
@@ -255,9 +262,9 @@ def route_css(mode, variant):
         # P1 locks Fox; P2 starts on Falco, switches its door to CPU, drops the CPU puck on Falco,
         # then grabs its CPU level slider.
         env.update(p1_pin(mode, "fox"))
-        env["MELEE_TEST_CSS_CHAR"] = ("-," if mode == "rui" else "%d," % EXT["fox"]) + str(EXT["falco"])
+        env["MELEE_TEST_CSS_CHAR"] = ("-," if own_css_geometry(mode) else "%d," % EXT["fox"]) + str(EXT["falco"])
         s.press("css", 90, "A")
-        if mode == "rui":
+        if own_css_geometry(mode):
             start = rui_icon_center(ICON["falco"])
             toggle, slider = rui_door_zone(1, "toggle"), rui_door_zone(1, "tag")
             pick = tip_to_hand(*start)
@@ -273,6 +280,22 @@ def route_css(mode, variant):
         env["RUI_CAPTURE_CPU_PLACED_AT"] = str(f - 4)     # bookkeeping only (read back below)
         s.press("css", f + 20, "A", port=2)
         env["RUI_CAPTURE_SLIDER_AT"] = str(f + 20)
+    elif variant == "cpu_by_p1":
+        # One controller (the owner's flow): P1 locks Fox, then its hand is held on P2's HMN/CPU
+        # toggle. A opens the player-type list (include/mu_vs_cpu_picker.inc) on "Closed" (P2 is
+        # N/A); two D-pad downs wrap to "CPU"; A picks it. Each step must show on its own frame.
+        env["MELEE_TEST_CSS_CHAR"] = str(EXT["fox"])
+        s.press("css", 90, "A")
+        toggle = VANILLA_TOGGLE(1)
+        env["MELEE_TEST_CSS_HAND"] = "%.3f,%.3f,130" % toggle
+        env["RUI_CAPTURE_TOGGLE_HOVER_AT"] = "150"
+        s.press("css", 160, "A")
+        env["RUI_CAPTURE_TOGGLE_ONE_AT"] = "172"
+        s.press("css", 180, "DD")
+        s.press("css", 192, "DD")
+        env["RUI_CAPTURE_TOGGLE_ROW_AT"] = "204"
+        s.press("css", 210, "A")
+        env["RUI_CAPTURE_TOGGLE_TWO_AT"] = "224"
     return s, env, args, 1100
 
 
@@ -302,18 +325,18 @@ MATCH_CPU4 = "31:%d/c9:%d/c9:9/c9:15/c9" % (EXT["fox"], EXT["falco"])
 def css_teams_then_pick(s, mode, start=100):
     """Both hands start on their fighters (MELEE_TEST_CSS_CHAR); both lock in, then P1 walks up to the
     SINGLES / TEAMS tab and turns Teams on. Returns the first free frame."""
-    tip = (-TIP[0], -TIP[1]) if mode == "rui" else (0.0, 0.0)
+    tip = (-TIP[0], -TIP[1]) if own_css_geometry(mode) else (0.0, 0.0)
     f1 = s.move("css", start, tip[0], tip[1])
     s.press("css", f1 + 2, "A")
     f2 = s.move("css", start, tip[0], tip[1], port=2)
     s.press("css", f2 + 2, "A", port=2)
-    fox = rui_icon_center(ICON["fox"]) if mode == "rui" else VANILLA_ICON_CENTER["fox"]
-    here = tip_to_hand(*fox) if mode == "rui" else fox
-    tab = rui_header("teams") if mode == "rui" else VANILLA_HEADER["teams"]
+    fox = rui_icon_center(ICON["fox"]) if own_css_geometry(mode) else VANILLA_ICON_CENTER["fox"]
+    here = tip_to_hand(*fox) if own_css_geometry(mode) else fox
+    tab = rui_header("teams") if own_css_geometry(mode) else VANILLA_HEADER["teams"]
     f = s.move("css", f1 + 14, tab[0] - here[0], tab[1] - here[1])
     s.press("css", f + 2, "A")
     # Teams puts both on red; P2 cycles its door's team to blue so START is accepted.
-    if mode == "rui":
+    if own_css_geometry(mode):
         falco = rui_icon_center(ICON["falco"])
         here2 = tip_to_hand(*falco)
         zone = rui_door_zone(1, "team")
@@ -544,6 +567,10 @@ SHOTS = [
     ("burst_css", "lockin", "css", "lock", "02:00", 116, "burst", "P1 lock-in on Fox"),
     ("css", "cpu_p2", "css", "cpu", "env:RUI_CAPTURE_CPU_PLACED_AT", 0, "still", "P1 Fox locked, P2 switched to CPU on Falco"),
     ("css", "cpu_slider", "css", "cpu", "env:RUI_CAPTURE_SLIDER_AT", 12, "still", "P2 CPU level slider grabbed"),
+    ("css", "toggle_hover", "css", "cpu_by_p1", "env:RUI_CAPTURE_TOGGLE_HOVER_AT", 0, "still", "P1 Fox locked, P1's arrow on P2's N/A toggle"),
+    ("css", "toggle_list", "css", "cpu_by_p1", "env:RUI_CAPTURE_TOGGLE_ONE_AT", 0, "still", "A on P2's toggle: the player-type list opens on Closed"),
+    ("css", "toggle_row", "css", "cpu_by_p1", "env:RUI_CAPTURE_TOGGLE_ROW_AT", 0, "still", "Two D-pad downs: the list highlights CPU"),
+    ("css", "toggle_cpu", "css", "cpu_by_p1", "env:RUI_CAPTURE_TOGGLE_TWO_AT", 0, "still", "A picks CPU: P2 is a CPU, the list is closed"),
     ("css", "teams", "css", "teams", "02:00", 160, "still", "Teams toggled from the header"),
     ("css", "rules", "css", "rules", "02:00", 160, "still", "Rules header pressed"),
     ("css", "nametag", "css", "nametag", "02:00", 150, "still", "P1 name tag dropdown (3 seeded tags)"),

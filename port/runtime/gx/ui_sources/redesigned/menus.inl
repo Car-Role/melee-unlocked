@@ -1575,7 +1575,9 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
       theme::draw_chip(dl, f, ranked_rank_badge, ImVec2(tx, tmid + 13.0f * u), u,
                        tok::paper(enter_alpha), tok::void_(enter_alpha), 26.0f, 17.0f);
     } else {
-      const char* kind_s = is_open ? "N/A" : (is_cpu ? "CPU" : "HMN");
+      // A CPU door that plays as a pro (the player-type list) names the pro in place of "CPU".
+      const char* type_name = (port_idx >= 0 && port_idx < 4) ? snap.css_type_name[port_idx] : "";
+      const char* kind_s = is_open ? "N/A" : (is_cpu ? (type_name[0] ? type_name : "CPU") : "HMN");
       Type kt = theme::role(f, Role::Title, u, 20.0f);
       kt.tracking = 0.08f * kt.em;
       const float kcap = theme::cap_height(kt.font, kt.px);
@@ -2384,6 +2386,73 @@ inline CssRoster css_roster(const theme::SwissGrid& g) {
   }
   r.x1 = r.x0 + 9.0f * r.tw + 8.0f * r.tg;
   return r;
+}
+
+// The hand below the roster (CSS doors). The game hit-tests the hand against its own vanilla door
+// zones (toggle, team, name tag, CPU slider), which it publishes in css_door_zones. The doors here
+// sit somewhere else, so one roster-wide stretch put the HMN/CPU toggle 80u above and 140u left of
+// the drawn chip: A on the chip did nothing. Below the roster the hand is drawn through a per-door
+// map instead, so each vanilla zone lands on the part of the door that shows it. The roster tests
+// the coin point (hand + MU_RUI_CSS_HAND_TO_TIP), where the arrow tip is drawn; the door zones test
+// the hand point itself, so in the doors the tip is drawn where the hand maps. The top bar is
+// the toggle (port chip + kind) and then the team chip; the bottom bar is the name tag, or the CPU
+// slider on a CPU door. A band under the roster blends the two maps, so the arrow never jumps.
+struct CssDoorWarp {
+  bool valid = false;
+  int n = 0;
+  float dx0[4]{}, dx1[4]{};
+  float dy0 = 0.0f, dy1 = 0.0f, top_h = 0.0f;
+  float bot_h[4]{};
+  bool cpu[4]{};
+  MuRuiCssDoorRects z[4]{};
+};
+
+// Piecewise-linear through increasing knots xs -> ys, the end slopes carried on past both ends.
+inline float css_pwl(float x, const float* xs, const float* ys, int n) {
+  int i = 0;
+  while (i < n - 2 && x > xs[i + 1]) ++i;
+  const float span = xs[i + 1] - xs[i];
+  return ys[i] + (x - xs[i]) * (span > 1e-4f ? (ys[i + 1] - ys[i]) / span : 0.0f);
+}
+
+constexpr float kCssRosterBottomWy = -1.0f;   // vanilla roster's last row bottom (ICONROWHT_BTM_BTM)
+constexpr float kCssWarpBlendWy = 0.8f;       // tip travel under the roster over which the maps blend
+
+// (wx, wy) is the hand; roster_px is where the roster map puts the tip (hand + HAND_TO_TIP).
+inline ImVec2 css_door_warp_px(const CssDoorWarp& w, float wx, float wy, ImVec2 roster_px) {
+  const float tip_wy = wy + MU_RUI_CSS_HAND_TO_TIP_Y;
+  if (!w.valid || w.n <= 0 || tip_wy >= kCssRosterBottomWy) return roster_px;
+  // The door the hand is over: split halfway between one door's right edge and the next one's left.
+  int k = 0;
+  while (k < w.n - 1 && wx > 0.5f * (w.z[k].door[1] + w.z[k + 1].door[0])) ++k;
+  const MuRuiCssDoorRects& z = w.z[k];
+  const float dw = w.dx1[k] - w.dx0[k];
+
+  // y: toggle top -> door top; toggle bottom -> top bar bottom; the bottom bar's zone -> bottom bar.
+  const float* bz = w.cpu[k] ? z.slider : z.tag;
+  const float yk[4] = {-z.toggle[2], -z.toggle[3], -bz[2], -bz[3]};
+  const float yv[4] = {w.dy0, w.dy0 + w.top_h, w.dy1 - w.bot_h[k], w.dy1};
+  const bool y_ok = yk[0] < yk[1] && yk[1] < yk[2] && yk[2] < yk[3];
+  const float py = y_ok ? css_pwl(-wy, yk, yv, 4)
+                        : w.dy0 + (z.door[2] - wy) / std::max(1.0f, z.door[2] - z.door[3]) * (w.dy1 - w.dy0);
+
+  // x on the top bar: toggle -> port chip + kind (left 36%), team -> the rest of the bar.
+  const float xk[4] = {z.toggle[0], z.toggle[1], z.team[0], z.team[1]};
+  const float xv[4] = {w.dx0[k], w.dx0[k] + 0.36f * dw, w.dx0[k] + 0.37f * dw, w.dx1[k]};
+  const bool xt_ok = xk[0] < xk[1] && xk[1] < xk[2] && xk[2] < xk[3];
+  const float lin_k[2] = {z.door[0], z.door[1]};
+  const float lin_v[2] = {w.dx0[k], w.dx1[k]};
+  const float x_top = xt_ok ? css_pwl(wx, xk, xv, 4) : css_pwl(wx, lin_k, lin_v, 2);
+  // x on the bottom bar: its zone spans the bar.
+  const float bk[2] = {bz[0], bz[1]};
+  const float x_bot = (bz[1] > bz[0] + 0.5f) ? css_pwl(wx, bk, lin_v, 2) : css_pwl(wx, lin_k, lin_v, 2);
+  const float body0 = w.dy0 + w.top_h, body1 = w.dy1 - w.bot_h[k];
+  const float sb = std::clamp((py - body0) / std::max(1.0f, body1 - body0), 0.0f, 1.0f);
+  const float px = x_top + (x_bot - x_top) * sb;
+
+  const float s = std::clamp((kCssRosterBottomWy - tip_wy) / kCssWarpBlendWy, 0.0f, 1.0f);
+  const float e = s * s * (3.0f - 2.0f * s);
+  return ImVec2(roster_px.x + (px - roster_px.x) * e, roster_px.y + (py - roster_px.y) * e);
 }
 
 }  // namespace ms
@@ -3603,6 +3672,50 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
                        flash, da);
   }
 
+  // Player-type list (sourceport/game/include/mu_vs_cpu_picker.inc): A on a door's HMN/CPU toggle
+  // opens it over that door; the owner's stick moves the highlight, A picks, B closes. Without it the
+  // list was open but unseen: the hand seemed stuck, and the next A picked a row nobody saw.
+  if (!snap.css_is_online && snap.css_type_menu_door >= 0 && snap.css_type_menu_door < show_doors &&
+      snap.css_type_menu_count > 0) {
+    const int door = snap.css_type_menu_door;
+    const int cnt = std::min<int>(snap.css_type_menu_count, 8);
+    const int owner = std::clamp<int>(snap.css_type_menu_owner, 0, 3);
+    const float row_h = 32.0f * u;
+    const float hdr_h = 30.0f * u;
+    const float lx0 = x_left + (float)door * (door_w + dgap);
+    const float lw = std::max(door_w * 0.72f, std::min(door_w, 260.0f * u));
+    const ImVec2 pa(lx0, dy0 + 46.0f * u);
+    const ImVec2 pb(lx0 + lw, pa.y + hdr_h + (float)cnt * row_h + 8.0f * u);
+    theme::plate(dl, ImVec2(pa.x + 8.0f * u, pa.y + 8.0f * u), ImVec2(pb.x + 8.0f * u, pb.y + 8.0f * u),
+                 tok::void_(tok::kHardShadow));
+    theme::plate(dl, pa, pb, tok::ink900(0.97f));
+    dl->AddRect(pa, pb, tok::ink500(), 0.0f, 0, g.stroke(1.0f));
+    const ImU32 own = theme::port_bright(owner, -1, false, 1.0f);
+    dl->AddRectFilled(pa, ImVec2(pb.x, pa.y + g.stroke(3.0f)), own);
+    const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
+    theme::TextOpts mo_o;
+    mo_o.tracking = mt.tracking;
+    char hdr[32];
+    std::snprintf(hdr, sizeof hdr, "P%d PLAYER TYPE", door + 1);
+    theme::draw_text(dl, mt, ImVec2(std::round(pa.x + 14.0f * u), std::round(pa.y + 21.0f * u)), tok::haze(),
+                     hdr, mo_o);
+    dl->AddRectFilled(ImVec2(pa.x, pa.y + hdr_h), ImVec2(pb.x, pa.y + hdr_h + g.stroke(1.0f)), tok::paper(0.14f));
+    const theme::Type rt = theme::role(fonts, theme::Role::Title, u, 24.0f);
+    const float rcap = theme::cap_height(rt.font, rt.px);
+    const int sel = std::clamp<int>(snap.css_type_menu_choice, 0, cnt - 1);
+    for (int r = 0; r < cnt; ++r) {
+      const float ry0 = pa.y + hdr_h + 4.0f * u + (float)r * row_h;
+      const float ry1 = ry0 + row_h;
+      const bool on = (r == sel);
+      if (on) theme::plate(dl, ImVec2(pa.x + 4.0f * u, ry0), ImVec2(pb.x - 4.0f * u, ry1), own);
+      const char* row = snap.css_type_menu_rows[r][0] ? snap.css_type_menu_rows[r] : "---";
+      theme::TextOpts ro;
+      ro.upper = true;
+      theme::draw_text(dl, rt, ImVec2(std::round(pa.x + 14.0f * u), std::round((ry0 + ry1) * 0.5f + rcap * 0.5f)),
+                       on ? tok::void_() : tok::paper(), row, ro, theme::Affine{}, nullptr, true, false);
+    }
+  }
+
   // Online CSS Right Console (DIRECTION 6.6) when css_is_online & doors <= 2
   if (snap.css_is_online && show_doors <= 2) {
     const float ox0 = doors_right_x + dgap;
@@ -3737,34 +3850,70 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     }
   }
 
+  // The hand and its coin below the roster go through the door map (ms::css_door_warp_px).
+  ms::CssDoorWarp door_warp;
+  if (use_published_rects && !snap.css_is_online && show_doors == 4) {
+    door_warp.valid = true;
+    door_warp.n = show_doors;
+    door_warp.dy0 = dy0;
+    door_warp.dy1 = dy1;
+    door_warp.top_h = 46.0f * u;
+    for (int i = 0; i < show_doors; ++i) {
+      const auto& cp = snap.css_ports[i];
+      door_warp.dx0[i] = x_left + (float)i * (door_w + dgap);
+      door_warp.dx1[i] = door_warp.dx0[i] + door_w;
+      door_warp.cpu[i] = (cp.kind == 1);
+      door_warp.bot_h[i] = (cp.kind == 1 && cp.cpu_slider_open) ? 72.0f * u : 54.0f * u;
+      door_warp.z[i] = snap.css_door_zones[i];
+      const auto& d = door_warp.z[i].door;
+      if (!(d[1] > d[0] + 1.0f && d[2] > d[3] + 1.0f)) door_warp.valid = false;
+      if (i > 0 && !(d[0] > door_warp.z[i - 1].door[0])) door_warp.valid = false;
+    }
+  }
+  // (hx, hy) is a hand; the result is where its arrow tip (and a held coin) is drawn.
+  auto css_tip_px = [&](float hx, float hy) -> ImVec2 {
+    return ms::css_door_warp_px(door_warp, hx, hy,
+                                css_world_to_px(hx + MU_RUI_CSS_HAND_TO_TIP_X, hy + MU_RUI_CSS_HAND_TO_TIP_Y));
+  };
+
   // ---- LAYER 5: Coins (52u discs) & Original Vector Arrow Cursors (DIRECTION 6.5) ----
   for (int i = 0; i < doors; ++i) {
     const auto& cp = snap.css_ports[i];
-    if (cp.kind == 3) continue;
+    // An N/A door has no coin, but a plugged-in pad's hand still shows (the vanilla select draws it),
+    // so a second player can see their hand before they join.
+    const bool open_door = (cp.kind == 3);
+    if (open_door && !cp.connected) continue;
     const bool is_cpu = (cp.kind == 1);
     const ImU32 pcol = port_col_for(i, 1.0f);
     char tok_lbl[8];
     if (is_cpu) std::snprintf(tok_lbl, sizeof tok_lbl, "CPU");
     else std::snprintf(tok_lbl, sizeof tok_lbl, "P%d", i + 1);
 
-    // Coin (52u diameter, 4u void ring, 3u inner paper 55% ring, (6,6) void 45% shadow)
-    const ImVec2 ppos = css_world_to_px(cp.puck_x, cp.puck_y);
-    const float cr = 26.0f * u;
-    dl->AddCircleFilled(ImVec2(ppos.x + 6.0f * u, ppos.y + 6.0f * u), cr + 4.0f * u, tok::void_(0.45f), 32);
-    dl->AddCircleFilled(ppos, cr + 4.0f * u, tok::void_(), 32);
-    dl->AddCircleFilled(ppos, cr, pcol, 32);
-    dl->AddCircle(ppos, cr - 1.5f * u, tok::paper(0.55f), 32, std::max(1.5f, 3.0f * u));
-    theme::Type ct = theme::role(fonts, theme::Role::Title, u, is_cpu ? 20.0f : 24.0f);
-    ct.font = theme::pick_font(fonts.bc800);
-    const float cw_t = ms::measure_type(ct, tok_lbl);
-    const float ccap = theme::cap_height(ct.font, ct.px);
-    theme::draw_text(dl, ct, ImVec2(std::round(ppos.x - cw_t * 0.5f), std::round(ppos.y + ccap * 0.5f)),
-                     tok::void_(), tok_lbl, theme::TextOpts{}, theme::Affine{}, nullptr, true, false);
+    // A CPU coin with no fighter yet rests at the game's no-icon placeholder (3.4, -3.0), under the
+    // roster; the vanilla select does not show it there, so neither do we.
+    const bool parked = !cp.holding_puck && cp.char_kind >= 26 &&
+                        cp.puck_y < ms::kCssRosterBottomWy;
+    if (!open_door && !parked) {
+      // Coin (52u diameter, 4u void ring, 3u inner paper 55% ring, (6,6) void 45% shadow)
+      const ImVec2 ppos = css_tip_px(cp.puck_x - MU_RUI_CSS_HAND_TO_TIP_X, cp.puck_y - MU_RUI_CSS_HAND_TO_TIP_Y);
+      const float cr = 26.0f * u;
+      dl->AddCircleFilled(ImVec2(ppos.x + 6.0f * u, ppos.y + 6.0f * u), cr + 4.0f * u, tok::void_(0.45f), 32);
+      dl->AddCircleFilled(ppos, cr + 4.0f * u, tok::void_(), 32);
+      dl->AddCircleFilled(ppos, cr, pcol, 32);
+      dl->AddCircle(ppos, cr - 1.5f * u, tok::paper(0.55f), 32, std::max(1.5f, 3.0f * u));
+      theme::Type ct = theme::role(fonts, theme::Role::Title, u, is_cpu ? 20.0f : 24.0f);
+      ct.font = theme::pick_font(fonts.bc800);
+      const float cw_t = ms::measure_type(ct, tok_lbl);
+      const float ccap = theme::cap_height(ct.font, ct.px);
+      theme::draw_text(dl, ct, ImVec2(std::round(ppos.x - cw_t * 0.5f), std::round(ppos.y + ccap * 0.5f)),
+                       tok::void_(), tok_lbl, theme::TextOpts{}, theme::Affine{}, nullptr, true, false);
+    }
 
-    // Original Vector Arrow Cursor (replaces glove; tip at hotspot, port chip parked at +(40, 32)u)
-    if (!is_cpu) {
-      const ImVec2 tip = css_world_to_px(cp.hand_x + MU_RUI_CSS_HAND_TO_TIP_X,
-                                         cp.hand_y + MU_RUI_CSS_HAND_TO_TIP_Y);
+    // Original Vector Arrow Cursor (replaces glove; tip at hotspot, port chip parked at +(40, 32)u).
+    // The hand that owns an open player-type list cannot move; its arrow would cover the list's header.
+    const bool owns_type_list = snap.css_type_menu_door >= 0 && (int)snap.css_type_menu_owner == i;
+    if (!is_cpu && !owns_type_list) {
+      const ImVec2 tip = css_tip_px(cp.hand_x, cp.hand_y);
       // Outer void silhouette (56x68u shifted -5,-6) + inner paper arrow (44x54u)
       auto draw_arrow = [&](ImVec2 o, float aw, float ah, ImU32 col) {
         const ImVec2 tri1[3] = {o, ImVec2(o.x + aw, o.y + ah * 0.62f), ImVec2(o.x + aw * 0.36f, o.y + ah * 0.72f)};

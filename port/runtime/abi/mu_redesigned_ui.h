@@ -897,6 +897,15 @@ typedef struct MuRedesignedUiSnapshot {
     uint8_t results_l_presses;         /* free-running count of L press edges (any port) on the results screen */
     uint8_t results_r_presses;         /* same for R; the host toggles its SUMMARY | ADVANCED tab on a change */
     uint8_t pad_v8[2];
+
+    /* CSS player-type list (sourceport/game/include/mu_vs_cpu_picker.inc): A on a door's HMN/CPU
+     * toggle opens it; the stick moves css_type_menu_choice, A picks, B closes. Appended only. */
+    int8_t css_type_menu_door;         /* door the open list is for, -1 when closed */
+    int8_t css_type_menu_owner;        /* port whose hand drives the open list */
+    uint8_t css_type_menu_choice;      /* highlighted row */
+    uint8_t css_type_menu_count;       /* rows in css_type_menu_rows (0..8) */
+    char css_type_menu_rows[8][16];    /* "Human", "CPU", "20XX CPU", pros..., "Closed" */
+    char css_type_name[4][16];         /* per door: the pro a CPU door plays as, "" for none */
 } MuRedesignedUiSnapshot;
 
 #ifdef __cplusplus

@@ -230,6 +230,8 @@ void mu_rui_note_css_rects(const float icon_rects[26][4], const float door_rects
                            const float toggle_rects[4][4], const float team_rects[4][4],
                            const float tag_rects[4][4], const float slider_rects[4][4],
                            const float header_rects[3][4]);
+void mu_rui_note_css_type_menu(int door, int owner, int choice, int count, const char* const* rows);
+void mu_rui_note_css_type_name(int door, const char* name);
 void mu_rui_note_css_tag_dropdown(int port, int open, int sel, int count, int scroll,
                                   const char* const entries[8]);
 void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex);

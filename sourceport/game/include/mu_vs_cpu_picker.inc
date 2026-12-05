@@ -38,9 +38,11 @@ static void mu_vs_cpu_reset(void)
     mu_vs_cpu.menu = NULL;
     mu_vs_cpu.door = -1;
     mu_vs_cpu.repeat = 0;
+    mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);   /* the Redesigned UI draws this list too */
     for (port = 0; port < 4; ++port) {
         mu_vs_cpu.names[port] = NULL;
         mu_vs_cpu.drawn[port] = -99;
+        mu_rui_note_css_type_name(port, NULL);
     }
 }
 
@@ -87,6 +89,7 @@ static void mu_vs_cpu_menu(void)
     text->hidden = 0;
     for (row = 0; row < MU_VS_CPU_ROWS; ++row)
         HSD_SisLib_803A74F0(text, row + 1, row == mu_vs_cpu.choice ? &gold : &white);
+    mu_rui_note_css_type_menu(mu_vs_cpu.door, mu_vs_cpu.owner, mu_vs_cpu.choice, MU_VS_CPU_ROWS, mu_vs_cpu_names);
 }
 
 static void mu_vs_cpu_labels(void)
@@ -100,6 +103,7 @@ static void mu_vs_cpu_labels(void)
         const char* name = NULL;
         for (choice = MU_VS_CPU_ROW_20XX + 1; choice < MU_VS_CPU_ROW_CLOSED; ++choice)
             if (pro == mu_vs_cpu_pros[choice]) name = mu_vs_cpu_names[choice];
+        mu_rui_note_css_type_name(port, name);
         if (text != NULL && name == NULL) { text->hidden = 1; continue; }
         if (name == NULL || mnCharSel_803F0E8C[port].data == NULL) continue;
         if (text == NULL) {
@@ -146,6 +150,7 @@ static void mu_vs_cpu_choose(void)
     OSReport("vs cpu: P%d selected %s\n", port + 1, mu_vs_cpu_names[choice]);
     mu_vs_cpu.door = -1;
     mu_vs_cpu.menu->hidden = 1;
+    mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);
     mu_vs_cpu_labels();
 }
 
@@ -195,6 +200,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
     if (trigger & HSD_PAD_B) {
         mu_vs_cpu.door = -1;
         mu_vs_cpu.menu->hidden = 1;
+        mu_rui_note_css_type_menu(-1, 0, 0, 0, NULL);
         return 1;
     }
     getStickDelta(port, &dx, &dy);

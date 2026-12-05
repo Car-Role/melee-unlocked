@@ -396,6 +396,9 @@ void run_abi_and_options_tests() {
   static_assert(offsetof(MuRedesignedUiSnapshot, match_winner_port) == offsetof(MuRedesignedUiSnapshot, match_frame) + 4,
                 "v3 winner fields follow match_frame");
   static_assert(sizeof(MuRedesignedUiSnapshot) % 4 == 0, "snapshot size stays 4-byte aligned");
+  static_assert(offsetof(MuRedesignedUiSnapshot, css_type_menu_door) == offsetof(MuRedesignedUiSnapshot, pad_v8) + 2,
+                "the player-type list fields are appended after every v8 field");
+  static_assert(sizeof(MuRedesignedUiSnapshot) == 5228, "snapshot size matches the game DLL's (shim/mu_redesigned_ui.c)");
   static_assert(offsetof(MuRedesignedUiSnapshot, css_live) == offsetof(MuRedesignedUiSnapshot, training_values) +
                     sizeof(((MuRedesignedUiSnapshot*)nullptr)->training_values),
                 "v5 css_live is appended after every v4 field");
