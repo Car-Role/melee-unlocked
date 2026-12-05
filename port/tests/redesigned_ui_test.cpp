@@ -904,6 +904,41 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     }
   }
 
+  // The roster's nine columns fit every picture shape the select is drawn on, Melee's own 73:60 (the
+  // default Auto aspect, narrower than 4:3) included: it cut Ganondorf, Young Link and Random off.
+  {
+    const ImVec2 pics[] = {ImVec2(1314, 1080), ImVec2(876, 720), ImVec2(1752, 1440), ImVec2(1440, 1080),
+                           ImVec2(1920, 1080), ImVec2(2560, 1080), ImVec2(1024, 768), ImVec2(3840, 2160),
+                           ImVec2(1080, 1080), ImVec2(640, 528), ImVec2(1728, 1080)};
+    for (const ImVec2& pic : pics) {
+      const float over = gx::redesigned_ui::css_roster_overflow_for_test(ImVec2(0, 0), pic);
+      char what[128];
+      std::snprintf(what, sizeof what, "css roster at %.0fx%.0f: every tile inside the margins (%.1f px over)",
+                    pic.x, pic.y, over);
+      expect(over <= 0.5f, what);
+    }
+    // Every menu screen's canvas (1440u narrow, 1920u wide, from the safe frame's left) fits the
+    // picture, which the 4:3 and 16:9 layouts take for granted; 4:3 and 16:9 pictures are unchanged.
+    for (const ImVec2& pic : pics) {
+      namespace th = gx::redesigned::theme;
+      const th::SwissGrid g = th::compute_menu_grid(ImVec2(0, 0), pic);
+      const float canvas = g.safe_x0 + (g.is_narrow ? 1440.0f : 1920.0f) * g.u;
+      char what[128];
+      std::snprintf(what, sizeof what, "menu grid at %.0fx%.0f: the %s canvas fits (%.1f of %.0f px)", pic.x, pic.y,
+                    g.is_narrow ? "4:3" : "16:9", canvas, pic.x);
+      expect(canvas <= pic.x + 0.5f && g.pic_min.y >= -0.5f && g.pic_max.y <= pic.y + 0.5f, what);
+      const float a = pic.x / pic.y;
+      if (std::fabs(a - 4.0f / 3.0f) < 1e-3f || std::fabs(a - 16.0f / 9.0f) < 1e-3f || a > 16.0f / 9.0f) {
+        const th::SwissGrid p = th::compute_swiss_grid(ImVec2(0, 0), pic);
+        expect(near_f(g.u, p.u) && near_f(g.safe_x0, p.safe_x0) && near_f(g.pic_min.y, 0.0f),
+               "menu grid: a 4:3, 16:9 or wider picture is laid out on the picture itself");
+      }
+    }
+    // 4:3 and wider keep the full-size tiles: the roster had room there
+    expect(gx::redesigned_ui::css_roster_overflow_for_test(ImVec2(0, 0), ImVec2(1440, 1080)) < -1.0f,
+           "css roster at 1440x1080: full-size tiles, room to spare");
+  }
+
   auto ack_textures = [](ImDrawData* dd) {
     if (dd && dd->Textures) {
       for (int ti = 0; ti < dd->Textures->Size; ++ti) {

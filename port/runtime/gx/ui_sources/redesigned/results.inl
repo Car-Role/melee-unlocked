@@ -159,7 +159,7 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
   }
   st.last_frame = snap.frame_counter;
 
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const MuRuiResults& res = snap.results;
 
@@ -547,11 +547,21 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
       const Type nt = theme::role(fonts, Role::Title, u, 28.0f);
       const Type stt = theme::role(fonts, Role::Mono, u, 15.0f);
       const float nx = a.x + 144.0f * u;
-      theme::draw_text(dl, nt, ImVec2(nx, std::round(mid_y - 2.0f * u)), tok::paper(ra), pname);
+      // The name and subtitle end before the KO column (its widest value, two digits, right-aligned
+      // at b.x - 260u): "MR. GAME & WATCH" or a long tag otherwise runs under the stats in a 4:3 column.
+      const float name_w = (b.x - 260.0f * u - 44.0f * u) - nx;
+      auto draw_fit = [&](const Type& t, const char* s, float y, ImU32 col) {
+        char fit[64];
+        Type tf = t;
+        tf.px = theme::fit_text(t, s, TextOpts{}, name_w, fit, sizeof fit);
+        tf.tracking = t.tracking * tf.px / t.px;
+        theme::draw_text(dl, tf, ImVec2(nx, y), col, fit);
+      };
+      draw_fit(nt, pname, std::round(mid_y - 2.0f * u), tok::paper(ra));
       char sub[48];
       const char* fname = (p.char_kind < 26) ? theme::fighter_info(p.char_kind).upper_name : "FIGHTER";
       std::snprintf(sub, sizeof sub, "%s · %s", theme::port_label(p.port, p.is_cpu != 0), fname);
-      theme::draw_text(dl, stt, ImVec2(nx, std::round(mid_y + 22.0f * u)), tok::haze(ra), sub);
+      draw_fit(stt, sub, std::round(mid_y + 22.0f * u), tok::haze(ra));
 
       // Right-aligned tabular stats: KO, FALL, SD, DMG
       const Type stat_t = theme::role(fonts, Role::Title, u, 28.0f);
@@ -702,8 +712,11 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
     const Type rm = theme::role(fonts, Role::Mono, u, 15.0f);
     const float rmw = ms::measure_type(rm, right_meta);
     const float rcap = theme::cap_height(rm.font, rm.px);
-    theme::draw_text(dl, rm, ImVec2(std::round(rx1 - rmw), std::round(fy + rcap * 0.5f)),
-                     tok::haze(0.85f * content_a), right_meta);
+    // A 4:3 results column is too narrow for the prompts and the match tag on one row: the tag is the
+    // part to lose (the prompts are how the screen is left).
+    if (rx1 - rmw >= px)
+      theme::draw_text(dl, rm, ImVec2(std::round(rx1 - rmw), std::round(fy + rcap * 0.5f)),
+                       tok::haze(0.85f * content_a), right_meta);
   }
 }
 

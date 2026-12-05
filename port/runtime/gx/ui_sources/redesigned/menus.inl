@@ -2532,7 +2532,7 @@ inline void draw_stage_schematic(ImDrawList* dl, const theme::Fonts& f, assets::
 inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetBank& bank,
                                      const MuRedesignedUiSnapshot& snap, int stage_icon_idx,
                                      float band_age, float t, ImVec2 pic_min, ImVec2 pic_max) {
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
 
   // Full-bleed stationary HD stage picture (no breathe during load) + void 58% scrim + 35% blueprint grid
@@ -2734,6 +2734,34 @@ inline void draw_screen_sweep(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max, fl
   }
 }
 
+// The character select's roster tiles (vanilla 9 / 9 / 7 + Random) on this picture. The widest row
+// is nine tiles; on a picture narrower than 4:3 (Melee's own 73:60, the default Auto aspect) nine
+// 4:3-sized tiles ran past the picture's right edge and Ganondorf, Young Link and Random were cut
+// off, so the tiles shrink, keeping their shape, to the room between the select's margins.
+struct CssRoster {
+  float tw, tg, th, row_inset, x0, x1;
+};
+inline CssRoster css_roster(const theme::SwissGrid& g) {
+  const float u = g.u;
+  CssRoster r{};
+  r.tw = (g.is_narrow ? 140.0f : 180.0f) * u;
+  r.tg = (g.is_narrow ? 7.0f : 10.0f) * u;
+  r.th = 128.0f * u;
+  r.row_inset = (g.is_narrow ? 74.0f : 95.0f) * u;
+  r.x0 = g.safe_x0 + g.select_margin + (g.is_narrow ? 2.0f : 0.0f) * u;
+  const float room = (g.safe_x1 - g.select_margin) - r.x0;
+  const float want = 9.0f * r.tw + 8.0f * r.tg;
+  if (want > room && room > 0.0f) {
+    const float k = room / want;
+    r.tw *= k;
+    r.tg *= k;
+    r.th *= k;
+    r.row_inset *= k;
+  }
+  r.x1 = r.x0 + 9.0f * r.tw + 8.0f * r.tg;
+  return r;
+}
+
 }  // namespace ms
 
 // ============================================================================================
@@ -2755,7 +2783,7 @@ inline void draw_title(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimState&
   }
   anim.title_age += std::max(0.0f, dt);
 
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   namespace mo = gx::redesigned::motion;
   namespace tok = theme::tok;
@@ -2884,7 +2912,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
 
   namespace mo = gx::redesigned::motion;
   namespace tok = theme::tok;
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const bool is_online_menu = (snap.menu_kind == 8);
 
@@ -3454,7 +3482,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
 
   namespace mo = gx::redesigned::motion;
   namespace tok = theme::tok;
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float safe_dt = mo::clamp_dt(dt);
 
@@ -3517,13 +3545,13 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
   const float cw = x_right - x_left;
 
   // ---- World-to-Screen Single Affine Transform for Vanilla Roster Geometry (DIRECTION 6.5) ----
-  const float ro = (g.is_narrow ? 2.0f : 0.0f) * u;
-  const float tw = (g.is_narrow ? 140.0f : 180.0f) * u;
-  const float tg = (g.is_narrow ? 7.0f : 10.0f) * u;
-  const float th = 128.0f * u;
-  const float row_inset = (g.is_narrow ? 74.0f : 95.0f) * u;
-  const float roster_x0 = x_left + ro;
-  const float roster_x1 = roster_x0 + 9.0f * tw + 8.0f * tg;
+  const ms::CssRoster roster = ms::css_roster(g);
+  const float tw = roster.tw;
+  const float tg = roster.tg;
+  const float th = roster.th;
+  const float row_inset = roster.row_inset;
+  const float roster_x0 = roster.x0;
+  const float roster_x1 = roster.x1;
   const float roster_y0 = g.uy(140.0f);
   const float roster_y1 = roster_y0 + 3.0f * th + 2.0f * 10.0f * u;  // y 544u
 
@@ -4293,7 +4321,7 @@ inline void draw_sss(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
 
   namespace mo = gx::redesigned::motion;
   namespace tok = theme::tok;
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float safe_dt = mo::clamp_dt(dt);
 

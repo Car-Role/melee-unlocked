@@ -182,7 +182,7 @@ inline void draw_rules(ImDrawList* dl, const theme::Fonts& f, State& st, const M
   const MuRuiRules& r = snap.rules;
   const int cursor = std::clamp((int)r.cursor_row, 0, MU_RUI_RULES_ROWS - 1);
   track(st, MU_RUI_SCREEN_RULES, cursor, dt);
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float a0 = enter_alpha(st, 0);
 
@@ -384,7 +384,7 @@ inline void draw_name_entry(ImDrawList* dl, const theme::Fonts& f, State& st, co
   }
   const int sel = (int)n.selection;
   track(st, MU_RUI_SCREEN_NAME_ENTRY, sel, dt);
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float a0 = enter_alpha(st, 0);
 

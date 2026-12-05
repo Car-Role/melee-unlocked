@@ -1025,7 +1025,7 @@ void shutdown() {
 int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* first_cut, size_t first_cut_size) {
   namespace th = gx::redesigned::theme;
   if (first_cut && first_cut_size) first_cut[0] = 0;
-  const th::SwissGrid g = th::compute_swiss_grid(picture_min, picture_max);
+  const th::SwissGrid g = th::compute_menu_grid(picture_min, picture_max);
   const float u = g.u;
   // draw_css's door row: four doors across the select's width
   const float cw = (g.safe_x1 - g.select_margin) - (g.safe_x0 + g.select_margin);
@@ -1045,6 +1045,14 @@ int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* fi
     }
   }
   return cut;
+}
+
+float css_roster_overflow_for_test(ImVec2 picture_min, ImVec2 picture_max) {
+  const gx::redesigned::theme::SwissGrid g = gx::redesigned::theme::compute_menu_grid(picture_min, picture_max);
+  const gx::redesigned::menus::ms::CssRoster r = gx::redesigned::menus::ms::css_roster(g);
+  // Nine tiles on the top rows; the last row is seven fighters and Random from its inset.
+  const float right = std::max(r.x1, r.x0 + r.row_inset + 8.0f * r.tw + 7.0f * r.tg);
+  return right - (g.safe_x1 - g.select_margin);
 }
 
 void draw_snapshot_for_test(const MuRedesignedUiSnapshot& snapshot, ImDrawList* draw_list,

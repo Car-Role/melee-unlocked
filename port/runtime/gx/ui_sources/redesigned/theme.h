@@ -295,6 +295,27 @@ inline SwissGrid compute_swiss_grid(ImVec2 pic_min, ImVec2 pic_max) {
   return g;
 }
 
+// The menu screens' grid (title, menus, select, stage select, loading, results, rules, ranked). Their
+// layouts are drawn for two widths: 1920u (16:9) and 1440u (4:3, "narrow"). A picture narrower than
+// either (Melee's own 73:60, the default Auto aspect, 1314u wide; 16:10, 1728u) ran them past its
+// right edge: the select's last roster column, the results table, the stage strip. Those pictures
+// get the widest box of the shape the layout is drawn for, centred in them; the screens still fill
+// the whole picture with their backdrops. The match HUD keeps compute_swiss_grid (the picture).
+inline SwissGrid compute_menu_grid(ImVec2 pic_min, ImVec2 pic_max) {
+  const float w = std::max(1.0f, pic_max.x - pic_min.x);
+  const float h = std::max(1.0f, pic_max.y - pic_min.y);
+  const float a = w / h;
+  float box = 0.0f;
+  if (a < 4.0f / 3.0f - 1e-3f) box = 4.0f / 3.0f;
+  else if (a >= 1.55f && a < 16.0f / 9.0f - 1e-3f) box = 16.0f / 9.0f;
+  if (box > 0.0f) {
+    const float bh = w / box;
+    pic_min.y += (h - bh) * 0.5f;
+    pic_max.y = pic_min.y + bh;
+  }
+  return compute_swiss_grid(pic_min, pic_max);
+}
+
 // =============================================================================================
 // 3.2 Typography. Bundled static faces (SIL OFL 1.1, assets/fonts/), upright only; obliques are a
 // vertex shear at the system slant.

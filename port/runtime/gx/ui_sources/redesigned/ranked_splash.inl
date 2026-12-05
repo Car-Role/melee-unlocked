@@ -183,7 +183,7 @@ inline void draw_ranked_setup(ImDrawList* dl, const theme::Fonts& fonts, assets:
   const MuRuiRankedSet& rs = snap.ranked_set;
   step_anim(st, MU_RUI_SCREEN_RANKED_SETUP, (int)rs.seconds_left, dt);
 
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float enter_a = mo::off() ? 1.0f : mo::clamp01(st.age / mo::kFast);
 
@@ -479,7 +479,7 @@ inline void draw_rank_reveal(ImDrawList* dl, const theme::Fonts& fonts, assets::
   const MuRuiRankedSet& rs = snap.ranked_set;
   step_anim(st, MU_RUI_SCREEN_RANK_REVEAL, -1, dt);
 
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
 
   theme::plate(dl, pic_min, pic_max, tok::ink900());
@@ -666,7 +666,7 @@ inline void draw_vs_splash(ImDrawList* dl, const theme::Fonts& fonts, assets::Di
   const MuRuiRankedSet& rs = snap.ranked_set;
   step_anim(st, MU_RUI_SCREEN_VS_SPLASH, -1, dt);
 
-  const theme::SwissGrid g = theme::compute_swiss_grid(pic_min, pic_max);
+  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
   const float u = g.u;
   const float cx = (pic_min.x + pic_max.x) * 0.5f;
   const float cy = (pic_min.y + pic_max.y) * 0.5f;

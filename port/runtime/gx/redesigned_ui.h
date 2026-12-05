@@ -196,6 +196,9 @@ int results_tab_for_test();   // the tab the last results frame drew (0 SUMMARY,
 // The character select's four doors on this picture: how many fighters' door names would not show
 // whole (cut with an ellipsis, or wider than the door); the first such name to `first_cut`.
 int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* first_cut, size_t first_cut_size);
+// The character select's roster on this picture: how far (pixels) its widest row reaches past the
+// select's right margin (zero or less: every tile shows whole).
+float css_roster_overflow_for_test(ImVec2 picture_min, ImVec2 picture_max);
 
 }  // namespace redesigned_ui
 }  // namespace gx
