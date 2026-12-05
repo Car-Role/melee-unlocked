@@ -2507,16 +2507,15 @@ struct HandBox {
   float cx, cy, hx, hy, rot_deg, r;   // centre, half size, own turn, corner radius (local units)
 };
 
-// The glove: index finger, back of the hand, three curled knuckles, thumb; the cuff is index 6.
+// The glove: index finger, back of the hand, knuckle ridge, thumb, wrist; the cuff is index 5.
 inline const HandBox* hand_boxes(int* n) {
   static const HandBox k[] = {
-    {0.0f, 22.0f, 7.5f, 22.5f, 0.0f, 7.5f},      // 0 index finger (tip at y -0.5)
-    {11.0f, 52.0f, 20.5f, 18.5f, 0.0f, 11.0f},   // 1 back of the hand
-    {13.0f, 38.0f, 5.8f, 5.8f, 0.0f, 5.8f},      // 2 knuckle (middle)
-    {22.0f, 39.0f, 5.8f, 5.8f, 0.0f, 5.8f},      // 3 knuckle (ring)
-    {29.5f, 42.5f, 5.2f, 5.2f, 0.0f, 5.2f},      // 4 knuckle (little)
-    {-12.5f, 49.0f, 6.6f, 14.5f, -52.0f, 6.6f},  // 5 thumb, laid up and out to the left
-    {10.5f, 75.5f, 22.0f, 7.0f, 0.0f, 2.5f},     // 6 cuff
+    {0.0f, 21.0f, 7.0f, 21.5f, 0.0f, 7.0f},      // 0 index finger (tip at y -0.5)
+    {11.5f, 53.0f, 19.5f, 17.0f, 0.0f, 12.0f},   // 1 back of the hand
+    {19.5f, 40.0f, 12.0f, 7.5f, 4.0f, 7.0f},     // 2 knuckle ridge (the three curled fingers)
+    {-7.5f, 52.0f, 6.0f, 11.5f, -24.0f, 6.0f},   // 3 thumb, tucked along the left side
+    {11.0f, 70.0f, 15.0f, 4.0f, 0.0f, 3.0f},     // 4 wrist
+    {11.0f, 77.5f, 18.0f, 5.5f, 0.0f, 2.5f},     // 5 cuff
   };
   *n = (int)(sizeof k / sizeof k[0]);
   return k;
@@ -2529,8 +2528,8 @@ struct HandXf {
 };
 
 inline HandXf css_hand_xf(ImVec2 tip, float u, bool holding) {
-  const float ang = (holding ? -36.0f : -30.0f) * 0.017453293f;
-  return HandXf{tip, 0.80f * u * (holding ? 0.96f : 1.0f), std::cos(ang), std::sin(ang)};
+  const float ang = (holding ? -42.0f : -36.0f) * 0.017453293f;
+  return HandXf{tip, 0.78f * u * (holding ? 0.95f : 1.0f), std::cos(ang), std::sin(ang)};
 }
 
 // One box, grown by `grow` units, moved by `off` (screen px), corner radius times `round_k` (1 round,
@@ -2571,10 +2570,10 @@ inline void hand_line(ImDrawList* dl, const HandXf& xf, float x0, float y0, floa
 
 // Creases: the finger against the curled fingers, between the knuckles, the thumb's fold.
 inline void hand_creases(ImDrawList* dl, const HandXf& xf, ImU32 col, float w) {
-  hand_line(dl, xf, 7.4f, 33.5f, 7.4f, 40.0f, col, w);
-  hand_line(dl, xf, 17.7f, 34.5f, 17.6f, 39.5f, col, w);
-  hand_line(dl, xf, 26.2f, 37.0f, 26.0f, 41.5f, col, w);
-  hand_line(dl, xf, -7.0f, 44.5f, -3.0f, 52.0f, col, w);
+  hand_line(dl, xf, 7.0f, 34.0f, 7.0f, 44.5f, col, w);      // finger against the ridge
+  hand_line(dl, xf, 15.5f, 34.0f, 15.8f, 38.5f, col, w);    // middle | ring
+  hand_line(dl, xf, 23.5f, 34.6f, 23.6f, 38.8f, col, w);    // ring | little
+  hand_line(dl, xf, -3.0f, 45.0f, 0.5f, 58.0f, col, w);     // thumb against the palm
 }
 
 // Styles: 1 Glove (paper, void outline, port cuff), 2 Line (dark fill, paper rim), 3 Facet (chamfered,
@@ -2586,40 +2585,44 @@ inline void draw_css_hand(ImDrawList* dl, int style, ImVec2 tip, float u, bool h
   const float cw = std::max(1.0f, 1.6f * u);
   switch (style) {
     case 2: {   // Line: a dark glove with a paper rim; reads as line art and sits light over the art
-      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
-      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, none, tok::void_());
-      hand_fill(dl, xf, 0, 6, 3.0f * u * px1, 1.0f, none, tok::paper());
-      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, tok::ink900());
-      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, pcol);
+      hand_fill(dl, xf, 0, 5, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
+      hand_fill(dl, xf, 0, 5, 6.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 5, 3.0f * u * px1, 1.0f, none, tok::paper());
+      hand_fill(dl, xf, 0, 4, 0.0f, 1.0f, none, tok::ink900());
+      hand_fill(dl, xf, 5, 5, 0.0f, 1.0f, none, pcol);
       hand_creases(dl, xf, tok::paper(0.75f), cw);
       break;
     }
-    case 3: {   // Facet: chamfered boxes, mist base with a paper face moved up-left for a hard bevel
-      const ImVec2 lift(-1.4f * u, -1.6f * u);
-      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 0.28f, shadow, tok::void_(0.45f));
-      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 0.28f, none, tok::void_());
-      hand_fill(dl, xf, 0, 5, 0.0f, 0.28f, none, tok::mist());
-      hand_fill(dl, xf, 0, 5, -2.2f * u * px1, 0.28f, lift, tok::paper());
-      hand_fill(dl, xf, 6, 6, 0.0f, 0.28f, none, pdeep);
-      hand_fill(dl, xf, 6, 6, -2.2f * u * px1, 0.28f, lift, pcol);
+    case 3: {   // Facet: chamfered boxes, a hard bevel lit from the top left
+      const float k = 0.12f;
+      const ImVec2 lift(-1.8f * u, -2.0f * u);
+      hand_fill(dl, xf, 0, 5, 4.0f * u * px1, k, shadow, tok::void_(0.45f));
+      hand_fill(dl, xf, 0, 5, 4.0f * u * px1, k, none, tok::void_());
+      hand_fill(dl, xf, 0, 4, 0.0f, k, none, tok::mist());
+      hand_fill(dl, xf, 0, 4, -2.6f * u * px1, k, lift, tok::paper());
+      hand_fill(dl, xf, 5, 5, 0.0f, k, none, pdeep);
+      hand_fill(dl, xf, 5, 5, -2.6f * u * px1, k, lift, pcol);
       hand_creases(dl, xf, tok::void_(0.55f), cw);
       break;
     }
     case 4: {   // Port: the glove itself in the port colour, paper rim, void cuff
-      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
-      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, none, tok::void_());
-      hand_fill(dl, xf, 0, 6, 3.0f * u * px1, 1.0f, none, tok::paper());
-      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, pcol);
-      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 5, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
+      hand_fill(dl, xf, 0, 5, 6.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 5, 3.0f * u * px1, 1.0f, none, tok::paper());
+      hand_fill(dl, xf, 0, 4, 0.0f, 1.0f, none, pcol);
+      hand_fill(dl, xf, 5, 5, 0.0f, 1.0f, none, tok::void_());
       hand_creases(dl, xf, tok::void_(0.45f), cw);
       break;
     }
-    default: {  // 1 Glove: the vanilla white glove, flat and outlined, with the port in the cuff
-      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 1.0f, shadow, tok::void_(0.45f));
-      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 1.0f, none, tok::void_());
-      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, tok::paper());
-      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, pcol);
-      hand_creases(dl, xf, tok::void_(0.40f), cw);
+    default: {  // 1 Glove: the vanilla white glove, outlined, lit from the top left, port colour cuff
+      const ImVec2 lift(-1.1f * u, -1.3f * u);
+      hand_fill(dl, xf, 0, 5, 4.0f * u * px1, 1.0f, shadow, tok::void_(0.45f));
+      hand_fill(dl, xf, 0, 5, 4.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 4, 0.0f, 1.0f, none, tok::mist());
+      hand_fill(dl, xf, 0, 4, -1.8f * u * px1, 1.0f, lift, tok::paper());
+      hand_fill(dl, xf, 5, 5, 0.0f, 1.0f, none, pdeep);
+      hand_fill(dl, xf, 5, 5, -1.8f * u * px1, 1.0f, lift, pcol);
+      hand_creases(dl, xf, tok::void_(0.38f), cw);
       break;
     }
   }
@@ -2627,7 +2630,7 @@ inline void draw_css_hand(ImDrawList* dl, int style, ImVec2 tip, float u, bool h
 
 // Where the port chip parks for a hand: right of the cuff and low, so it stays off the tile name bars.
 inline ImVec2 css_hand_chip_lb(ImVec2 tip, float u, bool holding) {
-  const ImVec2 c = css_hand_xf(tip, u, holding).map(33.0f, 80.0f);
+  const ImVec2 c = css_hand_xf(tip, u, holding).map(30.0f, 82.0f);
   return ImVec2(std::round(c.x + 4.0f * u), std::round(c.y + 14.0f * u));
 }
 
