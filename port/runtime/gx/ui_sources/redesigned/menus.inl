@@ -1972,7 +1972,7 @@ inline void draw_polyline_reveal(ImDrawList* dl, const ImVec2* pts, int n, float
 inline void draw_stage_schematic(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetBank& bank,
                                  const theme::SwissGrid& g, ImVec2 s0, ImVec2 s1, int icon_idx,
                                  float draw_age, float random_cycle_age, bool hover_valid, float alpha) {
-  if (alpha <= 0.01f) return;
+  if (alpha <= 0.01f || !hover_valid) return;   // 6.7: no hover, no schematic
   const float u = g.u;
   const float sw = s1.x - s0.x, sh = s1.y - s0.y;
   const float world_scale = (g.is_narrow ? 1.2f : 1.6f) * u;
@@ -1988,17 +1988,10 @@ inline void draw_stage_schematic(ImDrawList* dl, const theme::Fonts& f, assets::
     dl->AddLine(ImVec2(gx, s0.y), ImVec2(gx, s1.y), grid_c, gw);
   }
 
-  // Captions
+  // Label type for the marks inside the drawing. No caption and no scale note (6.7).
   const Type mt = theme::role(f, Role::Mono, u, 12.0f);
   TextOpts mo_o; mo_o.tracking = mt.tracking; mo_o.upper = true;
   const float mcap = theme::cap_height(mt.font, mt.px);
-  theme::draw_text(dl, mt, ImVec2(std::round(s0.x + 14.0f * u), std::round(s0.y + 10.0f * u + mcap)),
-                   tok::blueprint(alpha), "SCHEMATIC / SECTION", mo_o);
-  const char* scale_str = g.is_narrow ? "1 UNIT = 1.2 U" : "1 UNIT = 1.6 U";
-  theme::draw_text(dl, mt, ImVec2(std::round(s1.x - 14.0f * u - measure_type(mt, scale_str, mo_o)),
-                   std::round(s0.y + 10.0f * u + mcap)), tok::haze(alpha), scale_str, mo_o);
-
-  if (!hover_valid) return;   // 6.7: no hover shows only the grid
 
   // Random cycles the 6 legal stage outlines every 400ms with no tween (DIRECTION 6.7), drawn dim and
   // without heights or dimension lines (they would read as one stage's facts), under a "?" and the pool name.
@@ -4076,65 +4069,69 @@ inline void draw_sss(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     theme::draw_text(dl, sf, ImVec2(hx + 8.0f * u, sbase + 8.0f * u), tok::void_(0.55f * ha), sfit, so);
     theme::draw_text(dl, sf, ImVec2(hx, sbase), tok::paper(ha), sfit, so);
 
-    // 3. Signal rule + origin line
-    const float orig_y = sbase + 22.0f * u;
-    const theme::Type ot = theme::role(fonts, theme::Role::LabelL, u);
-    theme::TextOpts oo; oo.tracking = ot.tracking; oo.upper = true;
-    const float ocap = theme::cap_height(ot.font, ot.px);
-    dl->AddRectFilled(ImVec2(hx, orig_y + ocap * 0.5f - g.stroke(1.0f)),
-                      ImVec2(hx + 44.0f * u, orig_y + ocap * 0.5f + g.stroke(1.0f)), tok::signal(ha));
-    // Yoshi's Island N64 and Kongo Jungle N64 are Past Stages from the first game, like Dream Land.
-    const bool past_stage = (hovered == 27 || hovered == 28);
-    const char* og = lf ? lf->origin_game : (past_stage ? "SUPER SMASH BROS." : "SUPER SMASH BROS. MELEE");
-    const char* os = lf ? lf->origin_sub : (hovered == 29 ? "RANDOM LEGAL" : (past_stage ? "PAST STAGES" : "EXTRA STAGES"));
-    float ox = hx + 60.0f * u;
-    ox += theme::draw_text(dl, ot, ImVec2(std::round(ox), std::round(orig_y + ocap)), tok::mist(ha), og, oo) + 16.0f * u;
-    theme::draw_text(dl, ot, ImVec2(std::round(ox), std::round(orig_y + ocap)), tok::haze(ha), os, oo);
+    // 3 to 5 only while a stage is hovered (6.7): at no hover the block is "SELECT A STAGE" alone,
+    // not an origin line, four "--" and an empty box.
+    if (hover_valid) {
+      // 3. Signal rule + origin line
+      const float orig_y = sbase + 22.0f * u;
+      const theme::Type ot = theme::role(fonts, theme::Role::LabelL, u);
+      theme::TextOpts oo; oo.tracking = ot.tracking; oo.upper = true;
+      const float ocap = theme::cap_height(ot.font, ot.px);
+      dl->AddRectFilled(ImVec2(hx, orig_y + ocap * 0.5f - g.stroke(1.0f)),
+                        ImVec2(hx + 44.0f * u, orig_y + ocap * 0.5f + g.stroke(1.0f)), tok::signal(ha));
+      // Yoshi's Island N64 and Kongo Jungle N64 are Past Stages from the first game, like Dream Land.
+      const bool past_stage = (hovered == 27 || hovered == 28);
+      const char* og = lf ? lf->origin_game : (past_stage ? "SUPER SMASH BROS." : "SUPER SMASH BROS. MELEE");
+      const char* os = lf ? lf->origin_sub : (hovered == 29 ? "RANDOM LEGAL" : (past_stage ? "PAST STAGES" : "EXTRA STAGES"));
+      float ox = hx + 60.0f * u;
+      ox += theme::draw_text(dl, ot, ImVec2(std::round(ox), std::round(orig_y + ocap)), tok::mist(ha), og, oo) + 16.0f * u;
+      theme::draw_text(dl, ot, ImVec2(std::round(ox), std::round(orig_y + ocap)), tok::haze(ha), os, oo);
 
-    // 4. 2x2 Facts at (M, 392) / (60, 356) on 4:3
-    const float fy0 = g.uy(g.is_narrow ? 356.0f : 392.0f);
-    char fvals[4][24] = {"--", "--", "--", "--"};
-    if (lf) {
-      std::snprintf(fvals[0], 24, "%.1f", lf->ledge_to_ledge);
-      std::snprintf(fvals[1], 24, "%d", lf->platforms);
-      std::snprintf(fvals[2], 24, "%.1f", lf->ceiling);
-      std::snprintf(fvals[3], 24, "\xC2\xB1%.1f", lf->side_blast);
-    } else if (auto_s && auto_s->valid) {
-      const float span = std::fabs(auto_s->main_right_x - auto_s->main_left_x);
-      if (span > 1.0f && !ms::scrolling_stage(hovered)) std::snprintf(fvals[0], 24, "%.1f", span);
-      // A scrolling stage's whole climb (Icicle Mountain) is not a platform count anyone can use.
-      if (auto_s->platform_count <= 12 && !ms::scrolling_stage(hovered)) std::snprintf(fvals[1], 24, "%d", auto_s->platform_count);
-      if (auto_s->has_blast_zones) {
-        std::snprintf(fvals[2], 24, "%.1f", auto_s->blast_top);
-        // Uneven sides (Yoshi's Island N64 -213 / +316) print both instead of a misleading +-.
-        if (std::fabs(std::fabs(auto_s->blast_left) - std::fabs(auto_s->blast_right)) < 1.0f) {
-          std::snprintf(fvals[3], 24, "\xC2\xB1%.1f", std::fabs(auto_s->blast_right));
-        } else {
-          std::snprintf(fvals[3], 24, "%.0f/+%.0f", auto_s->blast_left, auto_s->blast_right);
+      // 4. 2x2 Facts at (M, 392) / (60, 356) on 4:3
+      const float fy0 = g.uy(g.is_narrow ? 356.0f : 392.0f);
+      char fvals[4][24] = {"--", "--", "--", "--"};
+      if (lf) {
+        std::snprintf(fvals[0], 24, "%.1f", lf->ledge_to_ledge);
+        std::snprintf(fvals[1], 24, "%d", lf->platforms);
+        std::snprintf(fvals[2], 24, "%.1f", lf->ceiling);
+        std::snprintf(fvals[3], 24, "\xC2\xB1%.1f", lf->side_blast);
+      } else if (auto_s && auto_s->valid) {
+        const float span = std::fabs(auto_s->main_right_x - auto_s->main_left_x);
+        if (span > 1.0f && !ms::scrolling_stage(hovered)) std::snprintf(fvals[0], 24, "%.1f", span);
+        // A scrolling stage's whole climb (Icicle Mountain) is not a platform count anyone can use.
+        if (auto_s->platform_count <= 12 && !ms::scrolling_stage(hovered)) std::snprintf(fvals[1], 24, "%d", auto_s->platform_count);
+        if (auto_s->has_blast_zones) {
+          std::snprintf(fvals[2], 24, "%.1f", auto_s->blast_top);
+          // Uneven sides (Yoshi's Island N64 -213 / +316) print both instead of a misleading +-.
+          if (std::fabs(std::fabs(auto_s->blast_left) - std::fabs(auto_s->blast_right)) < 1.0f) {
+            std::snprintf(fvals[3], 24, "\xC2\xB1%.1f", std::fabs(auto_s->blast_right));
+          } else {
+            std::snprintf(fvals[3], 24, "%.0f/+%.0f", auto_s->blast_left, auto_s->blast_right);
+          }
         }
       }
-    }
-    const char* fkeys[4] = {"LEDGE TO LEDGE", "PLATFORMS", "CEILING", "SIDE BLAST"};
-    const float fcol_w = (g.is_narrow ? 142.0f : 150.0f) * u;
-    const float fcol_g = (g.is_narrow ? 20.0f : 28.0f) * u;
-    const float frow_h = (g.is_narrow ? 72.0f : 78.0f) * u;
-    const theme::Type fvt = theme::role(fonts, theme::Role::Heading, u, g.is_narrow ? 30.0f : 34.0f);
-    theme::TextOpts fvo; fvo.tabular = true;
-    for (int i = 0; i < 4; ++i) {
-      const int col = i % 2, row = i / 2;
-      const float fx = hx + (float)col * (fcol_w + fcol_g);
-      const float fy = fy0 + (float)row * frow_h;
-      dl->AddRectFilled(ImVec2(fx, fy), ImVec2(fx + fcol_w, fy + g.stroke(1.0f)), tok::paper(0.22f * ha));
-      theme::draw_text(dl, mt, ImVec2(std::round(fx), std::round(fy + 10.0f * u + mcap)), tok::haze(ha), fkeys[i], mo_o);
-      theme::draw_text(dl, fvt, ImVec2(std::round(fx), std::round(fy + 30.0f * u + theme::cap_height(fvt.font, fvt.px))),
-                       tok::paper(ha), fvals[i], fvo);
-    }
+      const char* fkeys[4] = {"LEDGE TO LEDGE", "PLATFORMS", "CEILING", "SIDE BLAST"};
+      const float fcol_w = (g.is_narrow ? 142.0f : 150.0f) * u;
+      const float fcol_g = (g.is_narrow ? 20.0f : 28.0f) * u;
+      const float frow_h = (g.is_narrow ? 72.0f : 78.0f) * u;
+      const theme::Type fvt = theme::role(fonts, theme::Role::Heading, u, g.is_narrow ? 30.0f : 34.0f);
+      theme::TextOpts fvo; fvo.tabular = true;
+      for (int i = 0; i < 4; ++i) {
+        const int col = i % 2, row = i / 2;
+        const float fx = hx + (float)col * (fcol_w + fcol_g);
+        const float fy = fy0 + (float)row * frow_h;
+        dl->AddRectFilled(ImVec2(fx, fy), ImVec2(fx + fcol_w, fy + g.stroke(1.0f)), tok::paper(0.22f * ha));
+        theme::draw_text(dl, mt, ImVec2(std::round(fx), std::round(fy + 10.0f * u + mcap)), tok::haze(ha), fkeys[i], mo_o);
+        theme::draw_text(dl, fvt, ImVec2(std::round(fx), std::round(fy + 30.0f * u + theme::cap_height(fvt.font, fvt.px))),
+                         tok::paper(ha), fvals[i], fvo);
+      }
 
-    // 5. Blueprint Section Schematic (532x156u at (478, 392) on 16:9; 420x140u at (400, 356) on 4:3)
-    const ImVec2 sc0(g.safe_x0 + (g.is_narrow ? 400.0f : 478.0f) * u + hdx * 0.5f, fy0);
-    const ImVec2 sc1(sc0.x + (g.is_narrow ? 420.0f : 532.0f) * u, sc0.y + (g.is_narrow ? 140.0f : 156.0f) * u);
-    ms::draw_stage_schematic(dl, fonts, bank, g, sc0, sc1, hovered, anim.sss_schem_age, anim.sss_random_cycle_age,
-                             hover_valid, ha);
+      // 5. Blueprint Section Schematic (532x156u at (478, 392) on 16:9; 420x140u at (400, 356) on 4:3)
+      const ImVec2 sc0(g.safe_x0 + (g.is_narrow ? 400.0f : 478.0f) * u + hdx * 0.5f, fy0);
+      const ImVec2 sc1(sc0.x + (g.is_narrow ? 420.0f : 532.0f) * u, sc0.y + (g.is_narrow ? 140.0f : 156.0f) * u);
+      ms::draw_stage_schematic(dl, fonts, bank, g, sc0, sc1, hovered, anim.sss_schem_age, anim.sss_random_cycle_age,
+                               hover_valid, ha);
+    }
   }
 
   // ---- LAYER 3: Legal Strip Group Headers & 7 Slanted Legal Cards (mu_rui_sss_primary_rect_norm) ----
