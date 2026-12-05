@@ -835,6 +835,33 @@ void door_voice_icons(const Frame& f) {
   }
 }
 
+// The owner's pick KP2 (kick1204.py KP2r): the menu on another person's door, in PC1's look: rows on dark plates
+// (10, 10, 14) with a grey edge, the selected row orange (255, 144, 0) with dark letters; Message, then for the host
+// Promote and Kick. Its place, in the 1280 x 960 capture of the mockup (KP2r): right under the door's HMN tag, rows
+// 38 px tall, 44 apart, the first at y 548 (six doors: door n's left edge 135 + 171.5 n, 158 wide).
+void door_menu(const Frame& f) {
+  const int door = f.menu_door, row = f.menu_row; const bool host = f.menu_host;
+  if (!f.css || !f.many_doors || door < 0) return;
+  const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;
+  if (gw < 100 || gh < 100) return;
+  practice_menu::font_ensure();
+  const float k = gh / 960.0f;   // the mockup's pixels
+  auto X = [&](float x) { return f.game_x0 + (x - 64.0f * 1280.0f / 1440.0f) * k; };   // its picture 1168 wide from x 56
+  auto Y = [&](float y) { return f.game_y0 + y * k; };
+  const float left = f.six_doors ? 135.0f + 171.5f * door : 117.0f + 289.0f * door, w = f.six_doors ? 158.0f : 260.0f;
+  const char* const names[3] = {"Message", "Promote", "Kick"};
+  const int rows = host ? 3 : 1;
+  for (int r = 0; r < rows; ++r) {
+    const float x0 = X(left + 6), x1 = X(left + w - 6), y0 = Y(548 + r * 44), y1 = Y(548 + r * 44 + 38);
+    const bool on = r == row;
+    dl()->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(255, 144, 0, 255) : IM_COL32(10, 10, 14, 235), 5 * k);
+    dl()->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), on ? IM_COL32(165, 108, 25, 255) : IM_COL32(150, 150, 160, 255), 5 * k, 0, 2 * k);
+    const float px = 17 * k, tw = practice_menu::text_width(px, names[r]);
+    practice_menu::text(dl(), (x0 + x1) / 2 - tw / 2, (y0 + y1) / 2 - px / 2, px, on ? IM_COL32(20, 12, 6, 255) : IM_COL32(255, 255, 255, 255),
+                        names[r], 0.0f, true);
+  }
+}
+
 void frame(const Frame& f) {
   const chat::View v = chat::view();
   const float gw = f.game_x1 - f.game_x0, gh = f.game_y1 - f.game_y0;

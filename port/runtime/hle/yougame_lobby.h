@@ -412,6 +412,14 @@ class Session {
     if (!doubles() || my_seat() < 0 || !state_.searching || left_) return false;
     return push(cancel_frame());
   }
+  // Friends (owner's pick KP2): the host removes another person's seat with the room's own kick (sdk.md room.kick,
+  // `{t: "kick", id: <connection id>}`, host only, friends rooms, ignored during a match).
+  bool kick(int seat) {
+    if (doubles() || !host_can() || !seat_ok(seat) || seat == my_seat() || state_.seats[seat].kind != Kind::Human) return false;
+    for (const auto& p : room_participants_)
+      if (p.id == state_.seats[seat].id && !p.connection.empty()) { queue_.push_back({{"t", "kick"}, {"id", p.connection}}); return true; }
+    return false;
+  }
   // Friends: the host is going to the stage select (or left it), so the guests follow it there and back.
   bool stage_select(bool open) {
     if (doubles() || !host_can()) return false;

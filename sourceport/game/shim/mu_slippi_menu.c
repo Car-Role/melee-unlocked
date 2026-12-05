@@ -1819,6 +1819,10 @@ static struct {
     int partner_want;     /* Doubles: the partner door's tab, MU_LOBBY_WANT_* (this machine's own; FIND each home) */
     int partner_pro;      /* Doubles, the tab on Pro AI: which pro (mu_lobby_pros) */
     u16 join_held[4];     /* Doubles: each other controller's A/START last read, for the first press that joins */
+    int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
+    int menu_row;         /* 0 Message, 1 Promote, 2 Kick */
+    u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
+    int menu_stick;       /* the stick's last direction (-1 down, 1 up, 0 middle) */
     int cancel_held;      /* Doubles: B was down on the last pad read while the home searched */
     int cancel_mask;      /* Doubles: the B that cancelled the search is kept from the select until let go */
     GameRules rules;      /* the player's own rules, back when the lobby closes */
@@ -1925,6 +1929,7 @@ int mu_lobby_watch_pads(PADStatus* status)
  * select is locked: this pad goes still too, and a B press cancels the search (Rooms refuses it with
  * match_active once the match is placed; the hint says so). That B stays off the select until it is let go,
  * so the press that cancelled the search never also takes back this player's pick. */
+static void mu_lobby_menu_think(PADStatus* mine);   /* below: the door menu (KP2) */
 void mu_lobby_pads(PADStatus* status)
 {
     PADStatus mine, partner;
@@ -2028,12 +2033,69 @@ void mu_lobby_pads(PADStatus* status)
         if (lobby.cancel_mask) mine.button &= (u16) ~PAD_BUTTON_B;   /* the cancel's B, still down */
     }
     if (lobby.curtain) memset(&mine, 0, sizeof mine);   /* nothing to act on while it is hidden */
+    if (lobby.menu_door) mu_lobby_menu_think(&mine);
     if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) status[1] = partner;
     {
         PADStatus* pad = seat < 4 ? &status[seat] : &lobby.extra[seat - 4];   /* a six-seat room's door 5 or 6 */
         *pad = mine;
         pad->err = 0;
     }
+}
+
+/* The owner's pick KP2: a menu on another person's door (X on it): Message, and for the host Promote and Kick. */
+static void mu_lobby_menu_send(void)
+{
+    unsigned char m[3] = { MU_LOBBY_OP_DOOR_MENU, lobby.menu_door ? (unsigned char) (lobby.menu_door - 1) : MU_LOBBY_NONE,
+                           (unsigned char) lobby.menu_row };
+    mu_lobby_send(m, sizeof m);
+}
+int mu_lobby_menu_door(void) { return lobby.menu_door - 1; }
+void mu_lobby_menu_open(int door, u16 held)
+{
+    if (door < 0 || door >= MU_LOBBY_SEATS) return;
+    lobby.menu_door = door + 1; lobby.menu_row = 0; lobby.menu_held = held; lobby.menu_stick = 0;
+    OSReport("friends lobby: door %d's menu\n", door + 1);
+    mu_lobby_menu_send();
+}
+static void mu_lobby_menu_close(void)
+{
+    if (!lobby.menu_door) return;
+    lobby.menu_door = 0;
+    mu_lobby_menu_send();
+}
+/* Each frame while it is open: this player's pad drives it and reaches the select still. */
+static void mu_lobby_menu_think(PADStatus* mine)
+{
+    const int door = lobby.menu_door - 1;
+    const int host = lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_HOST) != 0;
+    const int rows = host ? 3 : 1;
+    const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
+    const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
+    int move = 0;
+    lobby.menu_held = now;
+    if (!lobby.view_ok || door >= lobby.view.seat_count || lobby.view.seats[door].kind != MU_LOBBY_KIND_HUMAN ||
+        (lobby.view.flags & MU_LOBBY_F_STARTED)) { mu_lobby_menu_close(); return; }
+    if ((press & PAD_BUTTON_UP) || (stick == 1 && lobby.menu_stick != 1)) move = -1;
+    if ((press & PAD_BUTTON_DOWN) || (stick == -1 && lobby.menu_stick != -1)) move = 1;
+    lobby.menu_stick = stick;
+    if (move) {
+        const int row = lobby.menu_row + move;
+        if (row >= 0 && row < rows) { lobby.menu_row = row; sfxMove(); mu_lobby_menu_send(); }
+    }
+    if (press & (PAD_BUTTON_B | PAD_BUTTON_X)) { sfxBack(); mu_lobby_menu_close(); }
+    else if (press & PAD_BUTTON_A) {
+        if (lobby.menu_row == 2) {
+            const unsigned char kick[2] = { MU_LOBBY_OP_KICK, (unsigned char) door };
+            if (mu_lobby_send(kick, sizeof kick)) sfxForward(); else lbAudioAx_80024030(3);
+            mu_lobby_menu_close();
+        } else if (lobby.menu_row == 1) {
+            lbAudioAx_80024030(3);   /* giving host needs YouGame's room to support it (asked) */
+        } else {
+            sfxForward();   /* Message: the chat opens on Y or Enter, its line goes to the room */
+            mu_lobby_menu_close();
+        }
+    }
+    memset(mine, 0, sizeof *mine);   /* the hand stays where it is */
 }
 
 /* Pads 5 and 6 on the lobby's select (mu_triples_pads): a six-seat room's doors 5 and 6, as mu_lobby_pads

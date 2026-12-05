@@ -1500,6 +1500,24 @@ static void mu_f4_invite(int mine)
     }
 }
 
+/* The owner's pick KP2: X on another person's door opens its menu (shim/mu_slippi_menu.c mu_lobby_menu_think: Message,
+ * and for the host Promote and Kick; the host draws it, gx/chat_overlay.cpp door_menu). */
+void mu_lobby_menu_open(int door, u16 held);
+int mu_lobby_menu_door(void);
+static void mu_f4_door_menu(int mine)
+{
+    struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
+    int i;
+    if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0 || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
+    if (mu_f4.view.flags & MU_LOBBY_F_STARTED) return;
+    for (i = 0; i < mu_f4_doors_open(); ++i) {
+        if (i == mine || mu_f4.view.seats[i].kind != MU_LOBBY_KIND_HUMAN || mu_f4_over_door(i, hand->xC, hand->x10) != 1) continue;
+        mu_lobby_menu_open(i, (u16) HSD_PadCopyStatus[mine].button);
+        sfxForward();
+        return;
+    }
+}
+
 /* While the invite picker is open, the one door that says "Inviting...": the door whose card opened it,
  * while it is still open, else the first open door (the picker opened another way, or that door filled).
  * The other open doors keep "Invite". -1: none. */
@@ -1689,8 +1707,9 @@ static void mu_f4_line(int line, const char* s)
     }
     for (i = 0; i + 1 < sizeof out && s[i]; ++i) {
         const char c = s[i];
-        out[i] = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || (((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO) &&
-                 (c == '\'' || c == '(' || c == ')' || c == '/')) ? c : ' ';
+        /* the apostrophe always (the title's "<host>'s room", owner's pick C2; Melee's font has it, Shift-JIS 81 66) */
+        out[i] = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '\'' ||
+                 (((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO) && (c == '(' || c == ')' || c == '/')) ? c : ' ';
     }
     out[i] = 0;
 filtered:
@@ -2248,8 +2267,8 @@ static void mu_f4_texts(int mine)
                 sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : "Invite");
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 sprintf(buf, "CPU Lv %u", (unsigned) s->level);
-            else if (s->route != MU_LOBBY_ROUTE_NONE)   /* a person's link, only once it is up */
-                sprintf(buf, "%s %ums", mu_lobby_route_text(s->route), (unsigned) s->rtt_ms);
+            else if (s->kind == MU_LOBBY_KIND_HUMAN)   /* owner's pick KP2: a person's door says Message (X opens its menu) */
+                sprintf(buf, "%s", "Message");
         }
         mu_f4_line(2 + i, buf);
     }
@@ -2611,6 +2630,7 @@ static void mu_friends4_css_frame(void)
         squad_lobby_heading();
 #endif
         mu_f4_invite(mine);
+        mu_f4_door_menu(mine);
         mu_f4_lock_in(mine);
         mu_f4_art_frame(mine);
     } else {

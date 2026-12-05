@@ -3672,8 +3672,16 @@ void typed_join_tick() {
 }
 
 static std::atomic<bool> g_six_door_lobby{false};
+static std::atomic<int> g_door_menu{-1};   // the select's open door menu: door | row << 8, -1 none
 bool friends_lobby_armed() { return g_friends_lobby.armed; }
 bool friends_lobby_six() { return g_six_door_lobby.load(std::memory_order_relaxed); }
+bool friends_lobby_door_menu(int* door, int* row, bool* host) {
+  const int v = g_door_menu.load(std::memory_order_relaxed);
+  if (v < 0 || !g_friends_lobby.armed) return false;
+  *door = v & 0xFF; *row = (v >> 8) & 0xFF;
+  *host = g_friends_lobby.control && g_friends_lobby.control->view().host;
+  return true;
+}
 bool friends_lobby_between_matches() {
   const auto& lobby = g_friends_lobby;
   if (!lobby.armed || lobby.closed || !lobby.control || g_in_online_match || g_play_session_active) return false;
@@ -4372,6 +4380,16 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
         post([](lb::Session& s) { s.cancel(); });
         break;
       }
+      case MU_LOBBY_OP_KICK: {   // owner's pick KP2: the host's Kick on another person's door
+        const int seat = p[1];
+        host::log("friends lobby: the host removes seat %d", seat);
+        post([seat](lb::Session& s) { if (!s.kick(seat)) host::log("friends lobby: kick refused here (not the host, a match on, or no such person)"); });
+        break;
+      }
+      case MU_LOBBY_OP_DOOR_MENU:   // only for the overlay to draw
+        g_door_menu.store(p[1] == MU_LOBBY_NONE ? -1 : (p[1] | (p[2] << 8)), std::memory_order_relaxed);
+        ok = true;
+        break;
       case MU_LOBBY_OP_INVITE: {
         const std::string room = lobby.control->view().room;
         if (room.empty() || lobby.inviting->load() ||

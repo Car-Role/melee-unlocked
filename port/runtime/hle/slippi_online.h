@@ -223,6 +223,8 @@ bool take_doubles_lobby_request();
 bool friends_lobby_armed();
 // The Friends lobby's select is the six-door one (a six-seat room, not Doubles): its overlays place by six doors.
 bool friends_lobby_six();
+// The select's door menu (owner's pick KP2: Message, Promote, Kick on another person's door), while open.
+bool friends_lobby_door_menu(int* door, int* row, bool* host);
 // Under YouGame's launcher sign-in: a typed code, name or room code joins that person's Friends room (their own
 // room when they are in none). False when this is not that route (Slippi, or the YouGame app's own flow).
 bool join_friends_typed(const std::string& typed);

@@ -5285,6 +5285,7 @@ static void draw_chat(RenderOptions& options) {
   f.css_user_block = !yougame::session();
   f.many_doors = friends_lobby && !slippi::online::in_online_menus();
   f.six_doors = f.many_doors && slippi::online::friends_lobby_six();
+  if (f.many_doors) slippi::online::friends_lobby_door_menu(&f.menu_door, &f.menu_row, &f.menu_host);
   if (!f.css_user_block && !f.many_doors) {
     const yougame::Identity id = yougame::identity();
     if (id.ok) f.user_name = id.name.empty() ? id.code : id.name;
@@ -5302,6 +5303,7 @@ static void draw_chat(RenderOptions& options) {
   }
   chat_overlay::frame(f);
   chat_overlay::door_voice_icons(f);   // owner 12-04: VM1 (VM2 an option) on the Friends lobby's doors
+  chat_overlay::door_menu(f);          // owner 12-04: KP2, the menu on another person's door
 }
 #endif
 
