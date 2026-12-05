@@ -1757,6 +1757,107 @@ int32_t h_console_has_save() {
   return g_console_boot && yougame::console::console_active() &&
       !yougame::console::console_engine().config().card_digest.empty();
 }
+// Tests only (tools/console_pair.py): MELEE_TEST_CONSOLE_PAIR_LOG=<file> writes one CSV row per
+// session frame, at the boundary the engine digests (before the body): the frame, the scene, the
+// match frame, the engine's state digest and a hash of all game memory (main memory, the image's
+// data and bss) minus the snapshot exclusions, the sound driver's state and the host's own API
+// pointer, which is the set the Friends handoff moves between processes. Two seats of one session
+// must write identical rows. MELEE_TEST_CONSOLE_PAIR_MEM=<n> hashes memory every n-th frame only
+// (0: never). Unset: nothing is read, hashed or written.
+struct ConsolePairLog {
+  FILE* file = nullptr;
+  uint32_t mem_every = 1;
+  std::vector<native_savestate::Span> spans[3];   // main memory, data, bss
+};
+ConsolePairLog g_pair_log;
+void append_sound_driver_exclusions(std::vector<MuStateRegion>& exclusions);
+
+void console_pair_log_begin(const MuStateRegion* regions, uint32_t count, std::vector<MuStateRegion> exclusions,
+                            const MuHostApi* api) {
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  if (!path || !*path || count != 3) return;
+  if (const char* every = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_MEM"); every && *every)
+    g_pair_log.mem_every = (uint32_t)std::strtoul(every, nullptr, 10);
+  append_sound_driver_exclusions(exclusions);
+  const uintptr_t binding = reinterpret_cast<uintptr_t>(api);
+  for (uint32_t j = 0; j < count; ++j) {
+    auto* p = static_cast<uint8_t*>(regions[j].address);
+    for (size_t k = 0; k + sizeof binding <= regions[j].size; k += alignof(uintptr_t))
+      if (!std::memcmp(p + k, &binding, sizeof binding)) exclusions.push_back({p + k, sizeof binding});
+  }
+  // MELEE_TEST_CONSOLE_PAIR_SKIP=<hex lo>-<hex hi>[,...]: more process-local ranges to leave out (the
+  // tool passes the C runtime's own state and other host pointers it finds in the library's symbols).
+  for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_SKIP"); p && *p;) {
+    char* end = nullptr;
+    const unsigned long long lo = std::strtoull(p, &end, 16);
+    if (!end || *end != '-') break;
+    const unsigned long long hi = std::strtoull(end + 1, &end, 16);
+    if (hi > lo) exclusions.push_back(MuStateRegion{(void*)(uintptr_t)lo, (uint32_t)(hi - lo)});
+    p = end;
+    while (*p == ',') ++p;
+  }
+  for (uint32_t j = 0; j < count; ++j)
+    g_pair_log.spans[j] = native_savestate::subtract(std::vector<MuStateRegion>(regions + j, regions + j + 1), exclusions);
+  g_pair_log.file = std::fopen(path, "w");
+  if (!g_pair_log.file) { host::log("console: pair log: cannot open %s", path); return; }
+  std::fprintf(g_pair_log.file, "frame,scene_major,scene,match_frame,rng,stage,digest,mem1,data,bss\n");
+  std::fflush(g_pair_log.file);
+  host::log("console: pair log %s (memory every %u frames)", path, g_pair_log.mem_every);
+}
+
+void console_pair_log_row(uint32_t frame, const MuStatePod& state) {
+  char mem[3][17] = {"-", "-", "-"};
+  if (g_pair_log.mem_every && frame % g_pair_log.mem_every == 0)
+    for (int j = 0; j < 3; ++j)
+      std::snprintf(mem[j], sizeof mem[j], "%016llx", (unsigned long long)native_savestate::hash_spans(g_pair_log.spans[j]));
+  std::fprintf(g_pair_log.file, "%u,%u,%u,%u,%08x,%d,%016llx,%s,%s,%s\n", frame, state.scene_major, state.scene,
+               state.match_frame, state.rng, state.console_valid ? (int)state.console_stage : -1,
+               (unsigned long long)yougame::console::Engine::state_digest(state), mem[0], mem[1], mem[2]);
+  std::fflush(g_pair_log.file);   // the process ends with ExitProcess, which keeps no stdio buffer
+  // MELEE_TEST_CONSOLE_PAIR_DUMP=<frame>[,<frame>...]: at those frames, <log>.<frame>.blocks gets
+  // one hash per block of the same memory (4 KB of main memory, 256 bytes of data and bss), so two
+  // seats' files show where they differ.
+  static const std::vector<uint32_t> dumps = [] {
+    std::vector<uint32_t> out;
+    for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_DUMP"); p && *p;) {
+      char* end = nullptr;
+      out.push_back((uint32_t)std::strtoul(p, &end, 10));
+      if (end == p) break;
+      p = *end == ',' ? end + 1 : end;
+    }
+    return out;
+  }();
+  if (std::find(dumps.begin(), dumps.end(), frame) == dumps.end()) return;
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  FILE* out = std::fopen((std::string(path) + "." + std::to_string(frame) + ".blocks").c_str(), "w");
+  if (!out) return;
+  static const char* const names[3] = {"mem1", "data", "bss"};
+  for (int j = 0; j < 3; ++j)
+    for (const auto& span : g_pair_log.spans[j]) {
+      const uint32_t block = j == 0 ? 4096 : 256;
+      for (uint32_t at = 0; at < span.size; at += block) {
+        const native_savestate::Span part{span.address + at, std::min(block, span.size - at)};
+        std::fprintf(out, "%s %llx %u %016llx\n", names[j], (unsigned long long)(uintptr_t)part.address, part.size,
+                     (unsigned long long)native_savestate::hash_spans({part}));
+      }
+    }
+  std::fclose(out);
+  // MELEE_TEST_CONSOLE_PAIR_RAW=<hex address>:<bytes>: the bytes themselves, beside the blocks.
+  if (const char* raw = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_RAW"); raw && *raw) {
+    char* end = nullptr;
+    const uintptr_t at = (uintptr_t)std::strtoull(raw, &end, 16);
+    const size_t size = end && *end == ':' ? (size_t)std::strtoul(end + 1, nullptr, 10) : 0;
+    bool inside = false;
+    for (const auto& spans : g_pair_log.spans)
+      for (const auto& span : spans)
+        inside |= at >= (uintptr_t)span.address && at + size <= (uintptr_t)span.address + span.size;
+    if (FILE* bin = inside ? std::fopen((std::string(path) + "." + std::to_string(frame) + ".raw").c_str(), "wb") : nullptr) {
+      std::fwrite(reinterpret_cast<const void*>(at), 1, size, bin);
+      std::fclose(bin);
+    }
+  }
+}
+
 int32_t h_console_frame_begin() {
   try {
 #ifdef MELEE_DOUBLES
@@ -6164,11 +6265,22 @@ int32_t h_card_boot_confirm(uint32_t channel, uint32_t decision) {
   return yougame::memcard::confirm(yougame::active(), channel, decision);
 }
 
+// A console session's game reads no diagnostic switch (the same input on every machine), except in
+// the loopback test session (MELEE_TEST_CONSOLE_LOOPBACK, tools/console_pair.py): there it reads the
+// two log switches the pair's checks read back, and the negative check's switch.
+const char* console_test_getenv(const char* name) {
+  static const bool loopback = [] { const char* v = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); return v && *v; }();
+  if (!loopback) return nullptr;
+  for (const char* allowed : {"MELEE_TEST_RUI_BOUNDS_LOG", "MELEE_TEST_LIVE3D_LOG", "MELEE_TEST_RUI_IGNORE_SESSION"})
+    if (!std::strcmp(name, allowed)) return host::test_env::getenv(name);
+  return nullptr;
+}
+
 MuHostApi make_host() {
   MuHostApi h{};
   h.version = MU_HOST_API_VERSION;
   h.test_getenv = [](const char* name) -> const char* {
-    return yougame::console::console_active() ? nullptr : host::test_env::getenv(name);
+    return yougame::console::console_active() ? console_test_getenv(name) : host::test_env::getenv(name);
   };
   h.console_frame_begin = h_console_frame_begin;
   h.console_seed = h_console_seed;
@@ -6420,6 +6532,18 @@ bool begin_console(std::unique_ptr<yougame::console::SessionLink> link,
     host::window_pump(); // same message pump as host::retrace, without time, alarms, or game callbacks
     if (host::exit_requested()) yougame::console::console_engine().end("window closed");
   };
+  // Tests only: the loopback session (tools/console_pair.py) plays this seat's --script and can log
+  // every frame's state and memory hash (console_pair_log_begin).
+  if (const char* loop = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); loop && *loop) {
+    hooks.local_sample = [](MuPadStatus& pad) {
+      host::PadState p{};
+      if (!host::input_script_seat_pad(p)) return;
+      pad.button = p.button; pad.stick_x = p.stick_x; pad.stick_y = p.stick_y; pad.sub_x = p.sub_x; pad.sub_y = p.sub_y;
+      pad.trigger_l = p.trig_l; pad.trigger_r = p.trig_r; pad.analog_a = p.analog_a; pad.analog_b = p.analog_b; pad.err = p.err;
+    };
+    if (const char* log = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG"); log && *log)
+      hooks.admitted = [](uint32_t frame, const MuStatePod& state) { if (g_pair_log.file) console_pair_log_row(frame, state); };
+  }
   const bool rollback = yougame::console::rollback_setting(std::getenv("MELEE_CONSOLE_ROLLBACK"));
   if (!yougame::console::console_engine().begin(std::move(link), config, std::move(hooks), rollback)) return false;
   // Friends (2 seats) whose host couldn't share its save: same fresh card on every seat, say so.
@@ -7322,6 +7446,7 @@ int run(void (*shutdown)(int)) {
 #endif
   host::native_retrace = native_retrace;
   publish_handoff_join_info(game_regions,region_count,exclusions,&api);
+  if (g_console_boot) console_pair_log_begin(game_regions, region_count, exclusions, &api);   // tests only
 #ifdef YOUGAME_AGENT_TEST_HOOK
   handoff_start(game_regions, region_count, exclusions, &api);
 #endif

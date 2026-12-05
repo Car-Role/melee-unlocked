@@ -92,6 +92,16 @@ target_compile_features(port_yougame_console_link_test PRIVATE cxx_std_17)
 target_compile_definitions(port_yougame_console_link_test PRIVATE YOUGAME_AGENT_TEST_HOOK)
 target_link_libraries(port_yougame_console_link_test PRIVATE Threads::Threads)
 add_test(NAME port_yougame_console_link COMMAND port_yougame_console_link_test)
+# Tests only: the loopback link of tools/console_pair.py, two engines over 127.0.0.1.
+add_executable(port_yougame_console_loopback_test port/tests/yougame_console_loopback_test.cpp
+  port/runtime/hle/yougame_console_loopback.cpp port/runtime/hle/yougame_console_engine.cpp)
+target_include_directories(port_yougame_console_loopback_test PRIVATE port/runtime/hle port/runtime/abi port/third_party)
+target_compile_features(port_yougame_console_loopback_test PRIVATE cxx_std_17)
+target_link_libraries(port_yougame_console_loopback_test PRIVATE Threads::Threads)
+if(WIN32)
+  target_link_libraries(port_yougame_console_loopback_test PRIVATE ws2_32)
+endif()
+add_test(NAME port_yougame_console_loopback COMMAND port_yougame_console_loopback_test)
 if(MELEE_DOUBLES)
   add_executable(port_yougame_doubles_test port/tests/yougame_doubles_test.cpp
     port/runtime/hle/yougame_console_link.cpp port/runtime/hle/yougame_console_engine.cpp)

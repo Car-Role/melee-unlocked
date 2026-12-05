@@ -1209,6 +1209,14 @@ static size_t parse_command_inner(const uint8_t* d, size_t len) {
     g_pending_live_copy.kind = d[3];
     g_pending_live_copy.costume = d[4];
     g_pending_live_copy.seq = d[5];
+    // Tests only (tools/console_pair.py: a console session must never draw a live fighter): the
+    // first token of the run is logged. Unset, only one cached environment read happens, here.
+    static const bool log_token = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG") != nullptr;
+    static bool logged = false;
+    if (log_token && !logged) {
+      logged = true;
+      host::log("gx: live 3D token 0xF9 seen (slot %u, kind %u)", (unsigned)d[1], (unsigned)d[3]);
+    }
     return 6;
   }
   // Private token from native HSD_PObjDisp while owners are tracked: the PObj is an envelope draw.

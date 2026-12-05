@@ -151,6 +151,7 @@ typedef struct MuRuiState {
     int bounds_log;   /* MELEE_TEST_RUI_BOUNDS_LOG=1 (tests; -1 not read yet) */
     int test_session;   /* MELEE_TEST_RUI_SESSION=1: a session from the process's first frame (-1 not read yet) */
     unsigned int test_session_at;   /* MELEE_TEST_LIVE3D_SESSION_AT=N: a session from select frame N (0 off) */
+    int ignore_session;   /* MELEE_TEST_RUI_IGNORE_SESSION=1 (tests; -1 not read yet) */
     MuRuiSavedBounds css_vanilla_bounds[MU_RUI_CSS_SLOTS];
     /* SSS & Loading continuity */
     uint32_t sss_frame;
@@ -210,7 +211,7 @@ typedef struct MuRuiState {
     uint8_t results_r_presses;
 } MuRuiState;
 
-static MuRuiState g_rui = { .bounds_log = -1, .test_session = -1, .sss_picker_port = -1, .sss_pick_seconds_left = -1 };
+static MuRuiState g_rui = { .bounds_log = -1, .test_session = -1, .ignore_session = -1, .sss_picker_port = -1, .sss_pick_seconds_left = -1 };
 
 MU_EXCLUSIONS(redesigned_ui, { &g_rui, sizeof(g_rui) })
 
@@ -341,6 +342,15 @@ static int rui_test_session(void)
 
 int mu_rui_session_vanilla(void)
 {
+    /* MELEE_TEST_RUI_IGNORE_SESSION=1 (tests only): this seat keeps its own select in a session, the
+     * fault this rule fixes, so tools/console_pair.py can show that it catches it. */
+    if (g_rui.ignore_session < 0) {
+        const char* v = mu_test_getenv("MELEE_TEST_RUI_IGNORE_SESSION");
+        g_rui.ignore_session = v != NULL && v[0] == '1';
+    }
+    if (g_rui.ignore_session) {
+        return 0;
+    }
     return mu_console_active() || mu_css_join_locked() || mu_css_origin_host(32) || mu_online_resim_active() ||
            rui_test_session();
 }
