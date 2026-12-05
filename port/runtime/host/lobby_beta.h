@@ -6,7 +6,12 @@
 #include <cstdlib>
 
 namespace host {
+// Owner 12-04 night: the beta waits for the next patch; 1.0.60's game never turns it on (MU_LOBBY_BETA_SHIPS 1 to offer it).
+#ifndef MU_LOBBY_BETA_SHIPS
+#define MU_LOBBY_BETA_SHIPS 0
+#endif
 inline bool lobby_beta() {
+  if (!MU_LOBBY_BETA_SHIPS) return false;
   static const bool on = [] { const char* v = std::getenv("MELEE_LOBBY_BETA"); return v && v[0] == '1' && v[1] == 0; }();
   return on;
 }

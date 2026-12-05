@@ -262,6 +262,7 @@ std::atomic<bool> g_building{false}, g_playing{false};
 // Install new releases without asking (launcher.ini autoupdate=1). Off by default (owner 11-28: an option, never forced):
 // the versions menu and the update prompt's checkbox turn it on. Never while a game runs.
 bool g_auto_update = false;
+bool g_lobby_beta_saved = false;   // the ini's line, kept while this build does not offer the beta
 bool g_lobby_beta = false;   // launcher.ini lobbybeta=1: "Beta: new lobby system" (launcher_beta.h, owner 12-04)
 int g_look_saved = -1;       // the beta shows the Brawl Online look; the player's own look stays saved (-1: not in the beta)
 bool g_slippi_missing = false;
@@ -445,7 +446,7 @@ void load_ini() {
       }
       else if (line == "warmcache=1") g_warm_cache_on_play = true;
       else if (line == "autoupdate=1") g_auto_update = true;
-      else if (line == launcher::beta::kIniLine) g_lobby_beta = true;
+      else if (line == launcher::beta::kIniLine) { g_lobby_beta_saved = true; g_lobby_beta = launcher::beta::kShips; }
       else if (line.rfind("selectionlauncher=", 0) == 0) saved_launcher_version = line.substr(18);
       else if (line.rfind("notesseen=", 0) == 0) g_notes_seen = line.substr(10);
       else if (line == "dlss5asked=1") g_dlss5_asked = true;
@@ -502,7 +503,7 @@ void save_ini() {
     if (!g_active_version.empty()) f << "activeversion=" << g_active_version << "\n";
     if (g_warm_cache_on_play) f << "warmcache=1\n";
     if (g_auto_update) f << "autoupdate=1\n";
-    if (g_lobby_beta) f << launcher::beta::kIniLine << "\n";
+    if (launcher::beta::kShips ? g_lobby_beta : g_lobby_beta_saved) f << launcher::beta::kIniLine << "\n";
     if (!g_notes_seen.empty()) f << "notesseen=" << g_notes_seen << "\n";
     if (g_dlss5_asked) f << "dlss5asked=1\n";
     if (g_replay_as_played) f << "replayasplayed=1\n";
@@ -3023,7 +3024,7 @@ void choose_version() {
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   }
   AppendMenuW(menu, MF_STRING | (g_auto_update ? MF_CHECKED : 0), 1901, launcher::lang::txw(L"Install updates automatically").c_str());
-  AppendMenuW(menu, MF_STRING | (g_lobby_beta ? MF_CHECKED : 0), 1903, launcher::lang::txw(L"Beta: new lobby system (restarts the launcher)").c_str());
+  if (launcher::beta::kShips) AppendMenuW(menu, MF_STRING | (g_lobby_beta ? MF_CHECKED : 0), 1903, launcher::lang::txw(L"Beta: new lobby system (restarts the launcher)").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING | (g_active_version.empty() ? MF_CHECKED : 0), 1900, launcher::lang::txw(L"Current install").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -3059,7 +3060,7 @@ void choose_version() {
   SetTimer(g_main, ID_TIMER_STANDBY, 800, nullptr);
   if (picked == 1901) { g_auto_update = !g_auto_update; save_ini(); g_update_prompted = false; return; }
   // Beta: new lobby system (owner 12-04): saved, then the launcher starts again in that mode, as a language change does.
-  if (picked == 1903) {
+  if (picked == 1903 && launcher::beta::kShips) {
     g_lobby_beta = !g_lobby_beta;
     save_ini();
     log_line("beta: new lobby system %s; the launcher starts again", g_lobby_beta ? "on" : "off");

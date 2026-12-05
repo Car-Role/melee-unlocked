@@ -273,7 +273,8 @@ bool join_typed_pending() { std::lock_guard<std::mutex> lock(g_mx); return !g_jo
 namespace {
 enum HitKind { kHitNone, kHitTop, kHitListRow, kHitList, kHitFace, kHitCarLeft, kHitCarRight, kHitCarFront, kHitTabs, kHitRoom, kHitPanel, kHitJoin };
 struct Hit { HitKind kind = kHitNone; int index = -1; };
-constexpr float kPanelX = 912, kPanelY = 236, kPanelW = 413, kPanelH = 585;   // the shim's yg_img[0]
+constexpr float kPanelX = 965, kPanelY = 290, kPanelW = 360, kPanelH = 510;   // the shim's yg_img[0]
+constexpr float kPanelHOJ = 436;   // its height in the YouGame style
 constexpr float kTopX = 108, kTopY = 32, kTopW = 409, kTopH = 36.5f;         // yg_img[1]
 constexpr float kListX = 104, kListY = 234, kListW = 423, kListH = 463;      // yg_img[4]
 
@@ -291,8 +292,8 @@ Hit hit_at(const yg_panel::Model& m, bool panel_shown, bool top_shown, float cx,
   const float top_y = m.layout == 1 ? 198.0f : kTopY;   // the shim's place for the line in the YouGame style
   if (top_shown && cx >= kTopX && cx < kTopX + kTopW && cy >= top_y && cy < top_y + kTopH) { h.kind = kHitTop; return h; }
   if (m.layout == 1) {   // OJ1F: 492 x 596 texels over 413 x 500 (mu_yg_panel.inc), its places 1.23 times the mockup's
-    if (!panel_shown || cx < kPanelX || cx >= kPanelX + kPanelW || cy < kPanelY || cy >= kPanelY + 500.0f) return h;
-    const float k = 492.0f / 400.0f, ty = (cy - kPanelY) * 596.0f / 500.0f;
+    if (!panel_shown || cx < kPanelX || cx >= kPanelX + kPanelW || cy < kPanelY || cy >= kPanelY + kPanelHOJ) return h;
+    const float k = 492.0f / 400.0f, ty = (cy - kPanelY) * 596.0f / kPanelHOJ;
     h.kind = kHitPanel;
     if (ty >= 6 * k && ty < 46 * k) { h.kind = kHitJoin; return h; }
     const std::vector<int> rooms = yg_panel::tab_rooms(m);
