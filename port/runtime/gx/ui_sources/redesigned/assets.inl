@@ -1494,6 +1494,7 @@ class DiscAssetBank {
     release_map(csp_textures_);
     release_map(anim_portrait_textures_);
     release_map(stage_textures_);
+    release_map(title_stage_textures_);
     if (immediate_context_teardown || !now) {
       if (now) {
         for (auto& r : retired_) {
@@ -1648,6 +1649,20 @@ class DiscAssetBank {
 
   // Returns an ImTextureData* for a fighter's hero portrait: instant 136x188 MnSlChr.usd CSP
   // upgraded off-thread via 4-tier HD pipeline to a crisp 512x640 posed 3D portrait (incl. Sheik).
+  // True while (ckind, costume)'s HD portrait is still on its way (decode, render or enlargement in
+  // flight): its slot shows the disc's small picture until then. Queues it like csp_portrait and moves
+  // it along, but does not mark it drawn, so the art swaps in without a fade from that picture. The
+  // door holds the costume it showed before while this is true (X/Y never flash the small picture).
+  bool csp_portrait_pending(int ckind, int costume) {
+    if (!hd_assets_enabled()) return false;
+    CachedTex* e = csp_entry(ckind, costume, kQueueHigh);
+    if (!e) return false;
+    if (e->promotable && e->hd_job) HdAssetWorker::get().promote(e->hd_job);
+    e->promotable = false;
+    poll_pending(*e);
+    return e->hd_job != nullptr || e->upscale != nullptr;
+  }
+
   ImTextureData* csp_portrait(int ckind, int costume) {
     CachedTex* e = csp_entry(ckind, costume, kQueueHigh);
     if (!e) return nullptr;
@@ -2048,7 +2063,42 @@ class DiscAssetBank {
     return ins->second.valid ? &ins->second : nullptr;
   }
 
- private:
+  // ---- The start screens' art (menus title_kit.inl). Each returns the slot's texture only once its
+  // HD art is in (never the disc's small picture: a start screen does not show art popping in); the
+  // first ask queues the request below the screens' own (prewarm queue; the stage on the lowest).
+  // `draw`: the screen draws it this frame (kept registered, a late swap may land); otherwise only
+  // finished work is taken in (budgeted, no fade).
+  bool title_art_available() const { return has_source() && hd_assets_enabled(); }
+
+  // The fighter's 512 x 640 posed still (costume 0), the select's own slot.
+  ImTextureData* title_still(int ckind, bool draw) {
+    CachedTex* e = csp_entry(ckind, 0, kQueuePrewarm);
+    return title_take(e, draw, 256);
+  }
+
+  // The fighter's 384 x 384 bust (costume 0), the select's own slot.
+  ImTextureData* title_bust(int ckind, bool draw) {
+    CachedTex* e = css_icon_entry(ckind, 0, kQueuePrewarm);
+    return title_take(e, draw, 192);
+  }
+
+  // A tournament stage at 1920 x 1080 (start screen E): the engine's render of the stage file, made once
+  // and kept in the disk cache (its key holds the size). No disc picture stands in.
+  ImTextureData* title_stage(int stage_icon_idx, bool draw) {
+    if (!has_source() || !hd_assets_enabled() || stage_icon_idx < 0 || stage_icon_idx >= 29) return nullptr;
+    auto& entry = title_stage_textures_[stage_icon_idx];
+    if (!entry.attempted) {
+      entry.attempted = true;
+      upload_hd_art(entry, DecodedImage{}, HdAssetKind::StagePreview, stage_icon_idx, 0, 1920, 1080, 1,
+                    kQueueLowest, std::string(), std::string());
+    }
+    return title_take(&entry, draw, 1280);
+  }
+
+  // The disc asset bank's start-screen slots in flight or in (tests).
+  int title_stage_slots() const { return (int)title_stage_textures_.size(); }
+
+
   static constexpr int kQueueHigh = 0;      // HdAssetWorker queues
   static constexpr int kQueueNormal = 1;
   static constexpr int kQueuePrewarm = 2;
@@ -2065,6 +2115,16 @@ class DiscAssetBank {
   }
 
   static int frame_now() { return ImGui::GetCurrentContext() ? ImGui::GetFrameCount() : 0; }
+
+  // A start screen's slot: its texture once the HD work is done and at least `min_w` wide.
+  ImTextureData* title_take(CachedTex* e, bool draw, int min_w) {
+    if (!e) return nullptr;
+    if (draw) touch(*e);
+    else if (e->hd_job && e->hd_job->done.load(std::memory_order_acquire)) poll_pending(*e);
+    if (e->hd_job || !e->tex || e->w < min_w) return nullptr;
+    if (!draw) gx::keep_user_texture(e->tex.get(), e->registered_in);
+    return e->tex.get();
+  }
 
   // The Sheik HUD/CSS portrait slot for `costume`, its request queued on `queue` the first time.
   CachedTex* sheik_entry(int costume, int queue) {
@@ -2484,6 +2544,7 @@ class DiscAssetBank {
   };
   std::unordered_map<int, CachedTex> stock_textures_, css_icon_textures_, sheik_portrait_textures_;
   std::unordered_map<int, CachedTex> csp_textures_, anim_portrait_textures_, stage_textures_;
+  std::unordered_map<int, CachedTex> title_stage_textures_;   // start screen E: 1920 x 1080 stage renders
   std::unordered_map<int, host::hsd_render::StageSchematic> stage_schematics_;
   std::unordered_map<int, CachedSwatch> costume_swatches_;
   std::unordered_map<int, uint64_t> anim_last_use_;

@@ -51,10 +51,42 @@ inline bool live_view_current(bool locked, const MuRuiCssLive& lv, int char_kind
          view.seq == (uint8_t)lv.live_seq && (lv.live_anim == 0 || view.age <= 2);
 }
 
+// The main menu's selected row as it was last drawn: where the selection plate rests and the row's
+// words, so the title's START exit (DIRECTION 6.2) can land its plate there and ink the words it covers.
+struct MenuRowDraw {
+  bool valid = false;
+  ImVec2 plate_min{}, plate_max{};   // the plate's resting blade (layout space, sheared about its middle)
+  theme::Type idx_type{}, name_type{};
+  ImVec2 idx_pos{}, name_pos{};      // baselines
+  char idx[8] = {};
+  char name[44] = {};
+};
+
+// One visit of the start screen (title_pick.inl): the screen and its picks, chosen before the visit
+// and kept for its START exit, which runs on the screen that was shown even if the next pick is made.
+struct TitleVisit {
+  uint8_t screen = 1;                 // title::Screen (1: B)
+  int8_t fighter[3] = {-1, -1, -1};   // C4a, C5a: the fighters in the order they show (CharacterKind)
+  int8_t tile[8] = {};                // D: the cursor's tiles (character select order)
+  int8_t stage[3] = {-1, -1, -1};     // E: the stages in the order they show (stage icon)
+  int shown = 0;                      // C4a, C5a, E: the fighter or stage on screen
+  int prev = 0;                       // the one before the last change
+  int considered = 0;                 // the last change slot looked at (a late picture skips its slot)
+  float change_at = -10.0f;           // the visit's age at the last change
+  int start_port = -1;                // the port that pressed START (the exit lights its chip)
+};
+
 struct MenuAnimState {
   // Main Stage Title Screen (DIRECTION 6.2)
   float title_age = 10.0f;
   bool title_active = false;
+  TitleVisit title_visit{};
+  // START exit: the title's last state rides over the main menu's first frames (6.2 / title audit 6.3).
+  float title_exit_age = 10.0f;     // seconds since the main menu replaced the title (10: no exit)
+  ImVec2 title_plate_min{}, title_plate_max{};   // the plate's resting rect on the title's last frame
+  ImVec2 title_exit_plate_min{}, title_exit_plate_max{};   // the exit's plate as last drawn
+  bool title_exit_drawn = false;    // the exit drew on the last frame (tests)
+  MenuRowDraw ms_row{};             // the main menu's selected row, written by draw_main_menu
 
   // Main Stage Main Menu, Submenus & Online Menu (DIRECTION 6.3, 6.4)
   bool menu_active = false;
@@ -242,11 +274,10 @@ inline float draw_wrapped_text(ImDrawList* dl, const Type& t, ImVec2 top_left, f
 }
 
 // Smooth 2-ring radial backdrop spotlight (DIRECTION Principle 7: gradients allowed in backdrops).
-inline void draw_radial_backdrop(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max,
-                                 ImVec2 center, float rx, float ry,
-                                 ImU32 col_in, ImU32 col_mid, ImU32 col_base) {
-  dl->AddRectFilled(pic_min, pic_max, col_base);
-  const ImU32 col_edge = theme::with_alpha(col_base, 0.0f);
+// The two rings alone (no base fill), for a wash laid over something else (the title's tunnel): centre
+// `col_in`, the 54% ring `col_mid`, the ellipse's edge `col_edge`. 73 vertices.
+inline void draw_radial_wash(ImDrawList* dl, ImVec2 center, float rx, float ry,
+                             ImU32 col_in, ImU32 col_mid, ImU32 col_edge) {
   constexpr int kSegs = 36;
   const int vtx_count = 1 + 2 * kSegs;
   const int idx_count = kSegs * 9;
@@ -274,6 +305,13 @@ inline void draw_radial_backdrop(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max,
   }
 }
 
+inline void draw_radial_backdrop(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max,
+                                 ImVec2 center, float rx, float ry,
+                                 ImU32 col_in, ImU32 col_mid, ImU32 col_base) {
+  dl->AddRectFilled(pic_min, pic_max, col_base);
+  draw_radial_wash(dl, center, rx, ry, col_in, col_mid, theme::with_alpha(col_base, 0.0f));
+}
+
 // Subtle 4-edge framing vignette (matches .vignette in _system.css).
 inline void draw_vignette(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
   const float w = p1.x - p0.x, h = p1.y - p0.y;
@@ -288,20 +326,24 @@ inline void draw_vignette(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
 
 // The iconic Main Stage signal plate (6.2 Title, 6.3 Main Menu, 6.4 Online Menu):
 // signal yellow blade, (10, 10) signal-deep hard shadow, two signal-ink vertical bars at right,
-// optional clipped sheen sweep along the slant.
+// optional clipped sheen sweep along the slant. The sheen passes under the bars (and under any text
+// drawn afterwards), so it never washes them out. `fill` / `shadow` recolour the blade (0: signal and
+// signal-deep), and `bars` = false leaves the bars off.
+struct PlateLook {
+  ImU32 fill = 0, shadow = 0;
+  float shadow_u = 10.0f;
+  float sheen_w_u = 40.0f, sheen_alpha = 0.35f;
+  bool bars = true;
+};
 inline void draw_signal_plate(ImDrawList* dl, float x0, float y0, float x1, float y1,
-                              float u, float alpha, float sheen_t = -1.0f) {
+                              float u, float alpha, float sheen_t = -1.0f, const PlateLook& look = {}) {
   if (alpha <= 0.0f || x1 <= x0 || y1 <= y0) return;
   const float mid = (y0 + y1) * 0.5f;
-  const ImVec2 sh(10.0f * u, 10.0f * u);
+  const ImVec2 sh(look.shadow_u * u, look.shadow_u * u);
   theme::blade_shadowed(dl, ImVec2(x0, y0), ImVec2(x1, y1),
-                        tok::signal(alpha), sh, tok::signal_deep(alpha), mid);
-  // Two vertical signal-ink bars near the right end (4u at right-46u, 10u at right-32u).
-  if (x1 - x0 > 64.0f * u) {
-    theme::blade(dl, ImVec2(x1 - 46.0f * u, y0), ImVec2(x1 - 42.0f * u, y1), tok::signal_ink(alpha), mid);
-    theme::blade(dl, ImVec2(x1 - 32.0f * u, y0), ImVec2(x1 - 22.0f * u, y1), tok::signal_ink(alpha), mid);
-  }
-  // Optional 40u paper 35% idle sheen bar clipped strictly to the plate's slanted edges (6.2).
+                        look.fill ? theme::mul_alpha(look.fill, alpha) : tok::signal(alpha), sh,
+                        look.shadow ? theme::mul_alpha(look.shadow, alpha) : tok::signal_deep(alpha), mid);
+  // Optional idle sheen bar clipped strictly to the plate's slanted edges (6.2).
   if (sheen_t >= 0.0f && sheen_t <= 1.0f) {
     const theme::Plane clip[4] = {
       theme::keep_below(y0),
@@ -310,9 +352,14 @@ inline void draw_signal_plate(ImDrawList* dl, float x0, float y0, float x1, floa
       theme::keep_left_of_slant(x1, mid),
     };
     theme::ClipScope sc(clip, 4);
-    const float bar_w = 40.0f * u;
+    const float bar_w = look.sheen_w_u * u;
     const float sx = (x0 - bar_w - 20.0f * u) + ((x1 - x0) + bar_w * 2.0f + 40.0f * u) * sheen_t;
-    theme::blade(dl, ImVec2(sx, y0), ImVec2(sx + bar_w, y1), tok::paper(0.35f * alpha), mid);
+    theme::blade(dl, ImVec2(sx, y0), ImVec2(sx + bar_w, y1), tok::paper(look.sheen_alpha * alpha), mid);
+  }
+  // Two vertical signal-ink bars near the right end (4u at right-46u, 10u at right-32u).
+  if (look.bars && x1 - x0 > 64.0f * u) {
+    theme::blade(dl, ImVec2(x1 - 46.0f * u, y0), ImVec2(x1 - 42.0f * u, y1), tok::signal_ink(alpha), mid);
+    theme::blade(dl, ImVec2(x1 - 32.0f * u, y0), ImVec2(x1 - 22.0f * u, y1), tok::signal_ink(alpha), mid);
   }
 }
 
@@ -1730,7 +1777,22 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
         // loop their idle (Motion Full); a hovering cursor keeps the still, so sweeping the roster never
         // queues a bake per fighter passed over.
         const bool live_on = (snap.active_flags & MU_RUI_FLAG_LIVE3D) != 0;
-        draw_fighter_animated_shadowed(dl, bank, ckind, cp.costume, wa, wb, u, fig_alpha, 8.0f, p_bright,
+        // X / Y: the new costume's HD portrait takes a few frames to load. Until it is in, the door
+        // keeps the costume it showed (the slot would show the disc's small picture in between).
+        constexpr int kDoors = 6;   // up to six ports (Triples)
+        static int held_ck[kDoors] = {-1, -1, -1, -1, -1, -1}, held_cost[kDoors] = {};
+        int show_cost = cp.costume;
+        if (port_idx >= 0 && port_idx < kDoors) {
+          if (held_ck[port_idx] == ckind && held_cost[port_idx] != (int)cp.costume &&
+              bank.csp_portrait_pending(ckind, cp.costume)) {
+            show_cost = held_cost[port_idx];
+            bank.prefetch_fighter_costumes(ckind);   // the next X / Y finds its costume ready
+          } else {
+            held_ck[port_idx] = ckind;
+            held_cost[port_idx] = cp.costume;
+          }
+        }
+        draw_fighter_animated_shadowed(dl, bank, ckind, show_cost, wa, wb, u, fig_alpha, 8.0f, p_bright,
                                        cp.locked != 0 && live_on, false, port_idx);
         // Locked in: bake the other costumes' portraits and swatches now, so X/Y cycling is instant
         if (cp.locked) bank.prefetch_fighter_costumes(ckind);
@@ -2381,7 +2443,10 @@ inline void draw_loading_band_screen(ImDrawList* dl, const theme::Fonts& f, asse
 // ============================================================================================
 // Screen Transition Void Blade Sweep (DIRECTION 4.4)
 // ============================================================================================
-inline void draw_screen_sweep(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max, float age_sec) {
+// `hold` keeps the blade full-frame for that long before it clears over `dur` (the title's START exit
+// holds it 80 ms, then clears in 180 ms: the same 260 ms in all).
+inline void draw_screen_sweep(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max, float age_sec,
+                              float hold = 0.0f, float dur = mo::kSlow) {
   if (mo::off()) return;
   if (mo::reduced()) {
     if (age_sec >= mo::kReducedFade) return;
@@ -2389,9 +2454,8 @@ inline void draw_screen_sweep(ImDrawList* dl, ImVec2 pic_min, ImVec2 pic_max, fl
     dl->AddRectFilled(pic_min, pic_max, tok::void_(0.55f * a));
     return;
   }
-  const float dur = mo::kSlow;
-  if (age_sec < 0.0f || age_sec >= dur) return;
-  const float p = mo::clamp01(age_sec / dur);
+  if (age_sec < 0.0f || age_sec >= hold + dur) return;
+  const float p = mo::clamp01((age_sec - hold) / std::max(0.001f, dur));
   const float h = pic_max.y - pic_min.y;
   const float lean = h * 0.5f * theme::kTanSlant + 40.0f;
   const float w = (pic_max.x - pic_min.x) + 2.0f * lean;
@@ -2989,149 +3053,38 @@ inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, b
 }  // namespace ms
 
 // ============================================================================================
-// 1. TITLE SCREEN (DIRECTION 6.2 & mockups/title.html — One Lower Third + Signal Plate)
+// 1. TITLE SCREEN (DIRECTION 6.2 & mockups/title.html: the name on the main stage)
 // ============================================================================================
-inline void draw_title(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimState& anim,
-                       const MuRedesignedUiSnapshot& snap, ImVec2 pic_min, ImVec2 pic_max,
-                       float u_legacy, float t, float dt) {
-  (void)u_legacy;
-  // 6.2: intro movie playing (title_intro_active): overlay hidden completely.
-  if (snap.title_intro_active != 0) {
-    anim.title_active = false;
-    return;
-  }
-
-  if (!anim.title_active) {
-    anim.title_active = true;
-    anim.title_age = 0.0f;
-  }
-  anim.title_age += std::max(0.0f, dt);
-
-  const theme::SwissGrid g = theme::compute_menu_grid(pic_min, pic_max);
-  const float u = g.u;
-  namespace mo = gx::redesigned::motion;
-  namespace tok = theme::tok;
-
-  // Band entrance: wipes in left-to-right over base (180ms), snap. Reduced: 80ms opacity; Off: instant.
-  const mo::Entrance band_e = mo::enter(anim.title_age, mo::kBase, mo::kSnap);
-  const float band_alpha = mo::off() ? 1.0f : (mo::reduced() ? band_e.alpha : 1.0f);
-  const float band_reveal = mo::full() ? band_e.t : 1.0f;
-
-  // Full-width lower-third band: y 830..874 (44u), ink-900 92%, 1u paper 10% top line, (0, 6) void 55% shadow.
-  // Bottom 150u (y 930..1080) is NEVER covered so the game's copyright line stays readable.
-  const float by0 = g.uy(830.0f);
-  const float by1 = g.uy(874.0f);
-  const float bmid = (by0 + by1) * 0.5f;
-  if (band_reveal > 0.001f && band_alpha > 0.001f) {
-    const float bx1 = g.pic_min.x + (g.pic_max.x - g.pic_min.x) * band_reveal;
-    dl->PushClipRect(ImVec2(g.pic_min.x, by0 - 2.0f * u), ImVec2(bx1, by1 + 10.0f * u), true);
-    // Hard shadow (0, 6u)
-    theme::plate(dl, ImVec2(g.pic_min.x, by0 + 6.0f * u), ImVec2(g.pic_max.x, by1 + 6.0f * u),
-                 tok::void_(tok::kHardShadow * band_alpha));
-    // Band fill + inner 1u top line
-    theme::plate(dl, ImVec2(g.pic_min.x, by0), ImVec2(g.pic_max.x, by1), tok::ink900(0.92f * band_alpha));
-    dl->AddRectFilled(ImVec2(g.pic_min.x, by0), ImVec2(g.pic_max.x, by0 + g.stroke(1.0f)),
-                      tok::paper(0.10f * band_alpha));
-
-    const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
-    theme::TextOpts mo_opts;
-    mo_opts.tracking = mt.tracking;
-    mo_opts.upper = true;
-    const float mcap = theme::cap_height(mt.font, mt.px);
-    const float mbase = std::round(bmid + mcap * 0.5f);
-
-    // Left at x 64 (60 on 4:3): "MELEE UNLOCKED" — version
-    float lx = std::round(g.safe_x0 + g.menu_margin);
-    lx += theme::draw_text(dl, mt, ImVec2(lx, mbase), tok::paper(band_alpha), "MELEE UNLOCKED", mo_opts);
-    lx += 14.0f * u;
-    const float rh = g.stroke(1.0f);
-    dl->AddRectFilled(ImVec2(std::round(lx), std::round(bmid - rh * 0.5f)),
-                      ImVec2(std::round(lx + 18.0f * u), std::round(bmid + rh * 0.5f)),
-                      tok::ink500(band_alpha));
-    lx += 18.0f * u + 14.0f * u;
-    theme::draw_text(dl, mt, ImVec2(std::round(lx), mbase), tok::haze(band_alpha), ms::version_str(), mo_opts);
-
-    // Right ending at x 1856 (1380 on 4:3): diamond + ONLINE/OFFLINE + tag (dropped on 4:3 per 6.2)
-    float rx = std::round(g.safe_x1 - g.menu_margin);
-    if (!g.is_narrow && snap.menu_online_tag[0] != '\0') {
-      char tag_up[48];
-      ms::upper_ascii(tag_up, sizeof tag_up, snap.menu_online_tag);
-      const float tw = ms::measure_type(mt, tag_up, mo_opts);
-      rx -= tw;
-      theme::draw_text(dl, mt, ImVec2(std::round(rx), mbase), tok::haze(band_alpha), tag_up, mo_opts);
-      rx -= 22.0f * u;
-    }
-    const bool online = (snap.menu_online_connected != 0);
-    const char* state_str = online ? "ONLINE" : "OFFLINE";
-    const float sw = ms::measure_type(mt, state_str, mo_opts);
-    rx -= sw;
-    theme::draw_text(dl, mt, ImVec2(std::round(rx), mbase),
-                     online ? tok::paper(band_alpha) : tok::haze(band_alpha), state_str, mo_opts);
-    const float dsz = 8.0f * u;
-    const ImVec2 dc(std::round(rx - 8.0f * u - dsz * 0.5f), bmid);
-    if (online) theme::diamond(dl, dc, dsz, tok::ok(band_alpha));
-    else theme::diamond_outline(dl, dc, dsz, tok::haze(0.75f * band_alpha), g.stroke(1.5f));
-
-    dl->PopClipRect();
-  }
-
-  // Signal Plate: 600 x 104u (520u on 4:3), centred at y 800..904 (breaks out of band by 30u above/below).
-  // Principle 1 & 4.7: value/CTA is at full opacity from frame 0; plate wipes X in Full mode.
-  const mo::Entrance plate_e = mo::enter_value(anim.title_age, mo::kBase, mo::kSnap, 0.04f);
-  const float plate_scale_x = mo::full() ? std::max(0.20f, plate_e.t) : 1.0f;
-  const float plate_w = (g.is_narrow ? 520.0f : 600.0f) * u;
-  const float px0 = g.cx - plate_w * 0.5f;
-  const float px1 = px0 + plate_w * plate_scale_x;
-  const float py0 = g.uy(800.0f);
-  const float py1 = g.uy(904.0f);
-  const float pmid = (py0 + py1) * 0.5f;
-
-  // Idle sheen: every 3s a 40u paper 35% bar crosses the plate along the slant, swift 600ms (Full only).
-  float sheen_t = -1.0f;
-  if (mo::full() && anim.title_age >= 0.4f) {
-    const float cyc = std::fmod(std::max(0.0f, t), 3.0f);
-    if (cyc < 0.6f) sheen_t = mo::swift(cyc / 0.6f);
-  }
-  ms::draw_signal_plate(dl, px0, py0, px1, py1, u, 1.0f, sheen_t);
-
-  // "PRESS START" in BC 800 68u, tracking 0.06em, signal-ink, slanted, margin-right 30u to clear bars.
-  const theme::Plane pclip[4] = {
-    theme::keep_below(py0), theme::keep_above(py1),
-    theme::keep_right_of_slant(px0, pmid), theme::keep_left_of_slant(px1, pmid),
-  };
-  {
-    theme::ClipScope sc(pclip, 4);
-    theme::Type pt = theme::role(fonts, theme::Role::DisplayL, u, g.is_narrow ? 60.0f : 68.0f);
-    pt.tracking = 0.06f * pt.em;
-    theme::TextOpts po;
-    po.tracking = pt.tracking;
-    const char* cta = "PRESS START";
-    const float tw = ms::measure_type(pt, cta, po);
-    const float cap = theme::cap_height(pt.font, pt.px);
-    const float text_cx = px0 + (plate_w - 30.0f * u) * 0.5f;
-    const float tx = std::round(text_cx - tw * 0.5f - cap * 0.5f * theme::kTanSlant);
-    const float ty = std::round(pmid + cap * 0.5f);
-    theme::draw_text(dl, pt, ImVec2(tx, ty), tok::signal_ink(), cta, po);
-  }
-}
+// A set of start screens, one picked at random per visit (title_pick.inl). They share one kit
+// (title_kit.inl: grade, lockup, band, port chips, runway ticks, plate, F1 hint, the idle clock and
+// the START exit); each screen adds only its own picture and motion, in its own file.
+#include "title_kit.inl"
+#include "title_a.inl"
+#include "title_b.inl"
+#include "title_c4a.inl"
+#include "title_c5a.inl"
+#include "title_d.inl"
+#include "title_e.inl"
+#include "title_pick.inl"
 
 // ============================================================================================
 // 2. MAIN MENU, SUBMENUS & ONLINE MENU (DIRECTION 6.3 & 6.4, mockups/main-menu.html & online.html)
 // ============================================================================================
-inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimState& anim,
+inline bool draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimState& anim,
                            const MuRedesignedUiSnapshot& snap, ImVec2 pic_min, ImVec2 pic_max,
                            float u_legacy, float t, float dt,
                            const gx::redesigned_ui::NetTelemetry& net = {}) {
   (void)u_legacy;
+  anim.ms_row.valid = false;
   // 6.3: Unsupported menu kinds (menu_supported == 0): vanilla, whole screen.
   if (!snap.menu_supported) {
     anim.menu_active = false;
-    return;
+    return false;
   }
   const auto* def = theme::menu_def(snap.menu_kind, (int)snap.menu_online_page);
   if (!def) {
     anim.menu_active = false;
-    return;
+    return false;
   }
 
   namespace mo = gx::redesigned::motion;
@@ -3331,7 +3284,14 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
   const float plate_y1 = plate_y0 + row_h;
   const float plate_mid = (plate_y0 + plate_y1) * 0.5f;
 
-  ms::draw_signal_plate(dl, plate_x0, plate_y0, plate_x1, plate_y1, u, 1.0f);
+  // Where the plate rests on the selected row: the title's START plate lands here (title::draw_layers).
+  anim.ms_row.valid = true;
+  anim.ms_row.plate_min = ImVec2(plate_x0, list_top + (float)sel_row * row_h);
+  anim.ms_row.plate_max = ImVec2(plate_rest_x1, list_top + (float)(sel_row + 1) * row_h);
+  // While the title's plate is on its way here the menu draws none of its own (it lands at 260 ms).
+  const bool title_plate_flying = title::plate_in_flight(anim);
+
+  if (!title_plate_flying) ms::draw_signal_plate(dl, plate_x0, plate_y0, plate_x1, plate_y1, u, 1.0f);
 
   // Plate convex clip planes for the split-colour cursor rule (DIRECTION 4.7, round 2)
   const theme::Plane plate_planes[3] = {
@@ -3411,6 +3371,20 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     nf.px = theme::fit_text(nt, lbl_show, no, name_max_w, name_fit, sizeof name_fit);
     const float ncap = theme::cap_height(nf.font, nf.px);
     const float nbase = std::round(rmid + ncap * 0.5f);
+
+    if (selected) {
+      // The selected row's words as the plate shows them (the title's flying plate inks these).
+      MenuRowDraw& rd = anim.ms_row;
+      rd.idx_type = theme::role(fonts, theme::Role::Mono, u);
+      rd.idx_type.font = theme::pick_font(fonts.jb700);
+      const float icap = theme::cap_height(rd.idx_type.font, rd.idx_type.px);
+      rd.idx_pos = ImVec2(std::round(idx_x + row_dx), std::round(rmid + icap * 0.5f));
+      std::snprintf(rd.idx, sizeof rd.idx, "%s", idx_str);
+      rd.name_type = nf;
+      rd.name_type.tracking = no.tracking;
+      rd.name_pos = ImVec2(std::round(name_x + row_dx), nbase);
+      std::snprintf(rd.name, sizeof rd.name, "%s", name_fit);
+    }
 
     auto draw_row_pass = [&](bool on_plate) {
       // Index ("01"..)
@@ -3497,7 +3471,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     };
 
     // Fast path when plate is wholly outside or wholly covering this row; split-colour draw during travel!
-    const bool plate_outside = (ry1 <= plate_y0 + 0.5f || ry0 >= plate_y1 - 0.5f);
+    const bool plate_outside = title_plate_flying || (ry1 <= plate_y0 + 0.5f || ry0 >= plate_y1 - 0.5f);
     const bool plate_full_cover = (!plate_outside && plate_y0 <= ry0 + 0.5f && plate_y1 >= ry1 - 0.5f &&
                                    plate_x1 >= plate_rest_x1 - 1.0f);
     if (plate_outside) {
@@ -3618,6 +3592,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     }
     ms::draw_footer_bar(dl, fonts, g, prompts, pcount, rules_buf);
   }
+  return true;
 }
 
 // ============================================================================================
@@ -3846,24 +3821,11 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
       const float rgap = (g.is_narrow ? 16.0f : 24.0f) * u;
       float cx = rx0 + rpad;
 
-      // Reserve right side for [L][R] ADJUST (4:3 drops "ADJUST" per 6.5)
+      // No L/R prompt: L and R do not change the rules on this screen (owner, 2026-12-05). The values
+      // run to the blade's right padding.
       const theme::Type adj_t = theme::role(fonts, theme::Role::Label, u, 14.0f);
       theme::TextOpts adj_o; adj_o.tracking = adj_t.tracking; adj_o.upper = true;
-      const float lw = theme::glyph_width(fonts, theme::Glyph::L, u);
-      const float rw = theme::glyph_width(fonts, theme::Glyph::R, u);
-      const float adj_txt_w = g.is_narrow ? 0.0f : (10.0f * u + ms::measure_type(adj_t, "ADJUST", adj_o));
-      const float adj_total = lw + 6.0f * u + rw + adj_txt_w;
-      const float adj_x0 = rx1 - rpad - adj_total;
-      if (adj_x0 > rx0 + 180.0f * u) {
-        float ax = adj_x0;
-        ax += theme::draw_glyph(dl, fonts, theme::Glyph::L, ImVec2(ax, hmid), u) + 6.0f * u;
-        ax += theme::draw_glyph(dl, fonts, theme::Glyph::R, ImVec2(ax, hmid), u);
-        if (!g.is_narrow) {
-          const float acap = theme::cap_height(adj_t.font, adj_t.px);
-          theme::draw_text(dl, adj_t, ImVec2(std::round(ax + 10.0f * u), std::round(hmid + acap * 0.5f)),
-                           tok::haze(), "ADJUST", adj_o);
-        }
-      }
+      const float adj_x0 = rx1 - rpad + 16.0f * u;
 
       // "RULES" eyebrow
       const float lcap = theme::cap_height(adj_t.font, adj_t.px);
@@ -4515,7 +4477,6 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     hint(theme::Glyph::A, false, theme::Glyph::A, "PICK UP / PLACE");
     hint(theme::Glyph::B, false, theme::Glyph::A, "TAKE BACK");
     hint(theme::Glyph::X, true, theme::Glyph::Y, "COSTUME");
-    hint(theme::Glyph::Z, false, theme::Glyph::A, "NAME");
     // Nothing on the right: the seam and the READY TO FIGHT band carry the status (6.5).
   }
 

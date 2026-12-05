@@ -2410,6 +2410,8 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 2);
     else if (key == "redesigned_ui_hud_size") options.redesigned_ui_hud_size = std::clamp(std::atoi(value.c_str()), 0, 1);
     else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
+    else if (key == "redesigned_ui_title_screen") options.redesigned_ui_title_screen = std::clamp(std::atoi(value.c_str()), 0, 6);
+    else if (key == "redesigned_ui_title_last") options.redesigned_ui_title_last = std::clamp(std::atoi(value.c_str()), -1, 5);
     else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
     else if (key == "redesigned_ui_colorblind") options.redesigned_ui_colorblind = value == "1";
     else if (key == "redesigned_ui_defaults") options.redesigned_ui_defaults = value == "1";
@@ -5614,6 +5616,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
        << "\nredesigned_ui_hud_size " << options.redesigned_ui_hud_size
        << "\nredesigned_ui_motion " << options.redesigned_ui_motion
+       << "\nredesigned_ui_title_screen " << options.redesigned_ui_title_screen
+       << "\nredesigned_ui_title_last " << options.redesigned_ui_title_last
        << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
        << "\nredesigned_ui_colorblind " << (options.redesigned_ui_colorblind ? 1 : 0)
        << "\nredesigned_ui_defaults " << (options.redesigned_ui_defaults ? 1 : 0)
@@ -5819,6 +5823,8 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
          << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
          << "\nredesigned_ui_hud_size " << options.redesigned_ui_hud_size
          << "\nredesigned_ui_motion " << options.redesigned_ui_motion
+         << "\nredesigned_ui_title_screen " << options.redesigned_ui_title_screen
+         << "\nredesigned_ui_title_last " << options.redesigned_ui_title_last
          << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
          << "\nredesigned_ui_colorblind " << (options.redesigned_ui_colorblind ? 1 : 0)
          << "\nredesigned_ui_defaults " << (options.redesigned_ui_defaults ? 1 : 0)
@@ -6873,6 +6879,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
   // session, where scripted runs reproduce nothing: press it while the problem is happening and
   // the frames themselves can be read afterwards.
   // 20XX TE: the game chose a menu song in Sound Test. Saved now, like TE saves it.
+  // The Redesigned UI showed another start screen: saved now, so the next launch picks another.
+  if (const int title_last = gx::redesigned_ui::title_last_shown();
+      title_last >= 0 && title_last != options.redesigned_ui_title_last) {
+    options.redesigned_ui_title_last = title_last;
+    state.saved = write_settings_file(state, options);
+  }
   if (const int song = RenderOptions::live_te_menu_music().load(); song != options.te_menu_music) {
     options.te_menu_music = song;
     state.saved = write_settings_file(state, options);
@@ -7061,6 +7073,14 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
                                         options.redesigned_ui_delta_chip, options.redesigned_ui_colorblind,
                                         state.running_vulkan, options.redesigned_ui_hud_size);
     gx::redesigned_ui::set_iso_path(host::options.iso);
+    {   // A keyboard on port 1: the title's prompt names the key bound to START ("PRESS ENTER").
+      char start_key[16] = {};
+      if (!host::input_keyboard_button_label(0, 0x1000 /* PAD_BUTTON_START */, start_key, sizeof start_key)) start_key[0] = '\0';
+      gx::redesigned_ui::set_start_key_label(start_key);
+    }
+    // The start screen setting, and the saved last screen (taken in once) so a restart does not show
+    // the same screen again (random-pick-spec).
+    gx::redesigned_ui::set_title_options(options.redesigned_ui_title_screen, options.redesigned_ui_title_last);
     // The overlay's rare events (the fighter art prewarm completing) go to the host log
     gx::redesigned_ui::set_log_sink([](const char* line) { host::log("%s", line); });
     // P2-6: report active replay bar intrusion into the game picture so Match HUD lifts cleanly above it.
@@ -9975,6 +9995,12 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
           if (ImGui::IsItemHovered())
             ImGui::SetTooltip("Reduced: no shake, overshoot or travel; transitions become short fades.\n"
                               "Off: everything changes instantly.");
+          const char* title_screens[] = {"Random", "Round 2", "Classic", "Blade cut", "Challenger", "Roster wall",
+                                         "Now on stage"};
+          if (settings_combo("Title screen", &options.redesigned_ui_title_screen, title_screens, 7)) changed = true;
+          if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Random shows a different title screen each time.\n"
+                              "Screens that need fighter or stage art join once that art is ready.");
           changed |= settings_toggle("Damage delta chip", &options.redesigned_ui_delta_chip);
           if (ImGui::IsItemHovered()) ImGui::SetTooltip("Shows \"+14\" above a player's percent when they take a hit.");
           changed |= settings_toggle("Colour-blind port palette", &options.redesigned_ui_colorblind);

@@ -225,6 +225,18 @@ def route_boot(mode, variant):
         main_menu_pick(s, 4, 560)
     elif variant == "title":
         boot_to_main(s).press("abs", 460, "B")
+    elif variant == "title_start":   # START on the title at frame 700: the plate flies into the main menu
+        boot_to_main(s).press("abs", 460, "B").press("abs", 700, "START")
+    elif variant.startswith(("title_screen_", "title_go_")):
+        # One start screen (MELEE_TEST_RUI_TITLE): back to the title at 760, so the screen's art (HD
+        # stills, busts, the 1920 x 1080 stage renders) is in by its visit; title_go_ also presses START
+        # at 1000 (four seconds of the screen: its entrance, the beats and a fighter or stage change).
+        code = variant.split("_", 2)[2]
+        env["MELEE_TEST_RUI_TITLE"] = code
+        boot_to_main(s).press("abs", 760, "B")
+        if variant.startswith("title_go_"):
+            s.press("abs", 1000, "START")
+        return s, env, args, 1100
     elif variant in ("f1", "f1_video"):
         args = ["--pc-settings-open"]
         if variant == "f1_video":
@@ -239,6 +251,12 @@ def route_css(mode, variant):
         env.update(p1_pin(mode, "fox"))
         if variant == "lock":
             s.press("css", 120, "A")
+    elif variant in ("hover_z", "hover_x", "lock_x"):
+        # P1 on Fox presses Z (the footer's NAME) or X (COSTUME) at 120; lock_x locks in first.
+        env.update(p1_pin(mode, "fox"))
+        if variant == "lock_x":
+            s.press("css", 100, "A")
+        s.press("css", 120, "Z" if variant == "hover_z" else "X")
     elif variant == "teams":
         env.update(p1_pin(mode, "teams"))
         s.press("css", 100, "A")
@@ -556,6 +574,19 @@ SHOTS = [
     ("menu_options", "", "boot", "options", "abs", 620, "still", "Options submenu"),
     ("menu_data", "", "boot", "data", "abs", 640, "still", "Data submenu"),
     ("title", "", "boot", "title", "abs", 620, "still", "Title screen (B from the main menu)"),
+    ("title_enter", "", "boot", "title", "abs", 461, "burst", "Title entrance from its first frame (B from the main menu)"),
+    ("title_start", "", "boot", "title_start", "abs", 698, "burst", "Title: START (frame 700), the plate flies into the main menu"),
+] + [
+    # The start screens (title round 4), each forced with MELEE_TEST_RUI_TITLE: idle 3 s after the title
+    # comes back (B at 760), its entrance, and START at 1000 into the main menu.
+    shot for code, name in (("A", "Round 2"), ("B", "Classic"), ("C4a", "Blade cut"), ("C5a", "Challenger"),
+                            ("D", "Roster wall"), ("E", "Now on stage"))
+    for shot in (
+        ("title_screen", code, "boot", "title_screen_" + code, "abs", 940, "still", "Start screen %s (%s), idle 3 s" % (code, name)),
+        ("title_screen_enter", code, "boot", "title_screen_" + code, "abs", 761, "burst", "Start screen %s (%s): entrance" % (code, name)),
+        ("title_screen_start", code, "boot", "title_go_" + code, "abs", 998, "burst", "Start screen %s (%s): START into the main menu" % (code, name)),
+    )
+] + [
     ("burst_menu", "main_to_vs", "boot", "vs", "abs", 496, "burst", "Main menu -> VS Mode transition"),
     ("settings_f1", "", "boot", "f1", "abs", 240, "still", "F1 PC Settings overlay (home) over the online menu"),
     ("settings_f1", "video", "boot", "f1_video", "abs", 240, "still", "F1 PC Settings overlay, Video page"),
@@ -564,6 +595,12 @@ SHOTS = [
     ("burst_css", "enter", "css", "empty", "02:00", 0, "burst", "VS Mode -> character select entry"),
     ("css", "p1_hover", "css", "hover", "02:00", 110, "still", "P1 hovering Fox"),
     ("css", "p1_locked", "css", "lock", "02:00", 180, "still", "P1 locked on Fox"),
+    ("css", "p1_z", "css", "hover_z", "02:00", 180, "still", "P1 hovering Fox presses Z (NAME)"),
+    ("burst_css", "p1_x", "css", "hover_x", "02:00", 116, "burst", "P1 hovering Fox presses X (COSTUME)"),
+    ("css", "p1_x_1s", "css", "hover_x", "02:00", 180, "still", "P1 hovering Fox, 1 s after X (COSTUME)"),
+    ("css", "p1_x_2s", "css", "hover_x", "02:00", 240, "still", "P1 hovering Fox, 2 s after X (COSTUME)"),
+    ("css", "p1_x_10s", "css", "hover_x", "02:00", 720, "still", "P1 hovering Fox, 10 s after X (COSTUME)"),
+    ("burst_css", "p1_lock_x", "css", "lock_x", "02:00", 116, "burst", "P1 locked on Fox presses X (COSTUME)"),
     ("burst_css", "lockin", "css", "lock", "02:00", 116, "burst", "P1 lock-in on Fox"),
     ("css", "cpu_p2", "css", "cpu", "env:RUI_CAPTURE_CPU_PLACED_AT", 0, "still", "P1 Fox locked, P2 switched to CPU on Falco"),
     ("css", "cpu_slider", "css", "cpu", "env:RUI_CAPTURE_SLIDER_AT", 12, "still", "P2 CPU level slider grabbed"),

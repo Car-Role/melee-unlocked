@@ -78,6 +78,9 @@ _Static_assert(RUI_OFS(rules) == 4880 && RUI_OFS(name_entry) == 4900 && RUI_OFS(
                "v8 offsets match the host's");
 _Static_assert(RUI_OFS(css_type_menu_door) == 5032 && RUI_OFS(css_type_menu_rows) == 5036 &&
                RUI_OFS(css_type_name) == 5164, "player-type list offsets match the host's");
+_Static_assert(RUI_OFS(title_intro_active) == 25 && RUI_OFS(title_pad_mask) == 26 && RUI_OFS(title_start_port) == 27 &&
+                   RUI_OFS(menu_kind) == 28 && MU_RUI_SNAPSHOT_VERSION == 9u,
+               "v9 title fields take the two reserved bytes and match the host's");
 #undef RUI_OFS
 
 extern struct GameSceneInfo* gm_804D6720;
@@ -99,6 +102,7 @@ typedef struct MuRuiState {
     uint32_t title_frame;
     uint8_t title_ready;
     uint8_t title_intro_active;
+    int8_t title_start_port;   /* the port that pressed START on this title visit (-1: none) */
     /* Main menu */
     uint32_t menu_frame;
     uint8_t menu_kind;
@@ -341,6 +345,19 @@ int mu_rui_session_vanilla(void)
            rui_test_session();
 }
 
+/* The title ignores input for its first 20 frames (gmtitle.c). With the Redesigned UI title that is
+ * 2 (title audit 6.4: motion never blocks input). The game reads pads edge-triggered (trigger bits),
+ * so a START held from the movie skip cannot leak through. The flags are each seat's own display
+ * setting while the lock is simulation, so a console session, a pending or locked join and a rollback
+ * resimulation keep the vanilla 20 on every seat. */
+int mu_rui_title_input_lock(int vanilla)
+{
+    if (!mu_rui_title_active() || mu_rui_session_vanilla()) {
+        return vanilla;
+    }
+    return vanilla < 2 ? vanilla : 2;
+}
+
 int mu_rui_css_active(void)
 {
     uint32_t f = rui_flags_raw();
@@ -419,6 +436,9 @@ int mu_rui_vs_splash_active(void)
 
 void mu_rui_note_title(int ready, int intro_active)
 {
+    if (g_rui.title_frame == 0) {
+        g_rui.title_start_port = -1;   /* a new title visit */
+    }
     g_rui.title_frame = g_rui.frame_counter + 1;
     g_rui.title_ready = (uint8_t) (ready ? 1 : 0);
     g_rui.title_intro_active = (uint8_t) (intro_active ? 1 : 0);
@@ -1601,6 +1621,16 @@ void mu_rui_publish_frame(void)
     snap.is_training = (uint8_t) ((major == GM_TRAINING || scene_kind == GS_TRAINING) ? 1 : 0);
     snap.is_replay = (uint8_t) (mu_replay_on() ? 1 : 0);
     snap.match_pauser = -1;
+    {
+        /* The start screens' port chips (v9): a port with a device bound and present. Display only. */
+        int p;
+        uint8_t mask = (uint8_t) MU_RUI_TITLE_PADS_VALID;
+        for (p = 0; p < 4; ++p) {
+            if (HSD_PadMasterStatus[p].err == 0) mask |= (uint8_t) (1u << p);
+        }
+        snap.title_pad_mask = mask;
+        snap.title_start_port = (g_rui.title_frame != 0 || major == GM_MENU) ? g_rui.title_start_port : (int8_t) -1;
+    }
     snap.match_winner_port = -1;
     snap.match_winner_team = -1;
     snap.sss_picker_port = -1;
@@ -2108,9 +2138,25 @@ void mu_rui_publish_frame(void)
         }
     } else if (major == GM_TITLE || g_rui.title_frame != 0) {
         snap.screen = MU_RUI_SCREEN_TITLE;
+        {
+            /* The port whose START leaves the title (its chip lights on the press frame). */
+            int p;
+            for (p = 0; p < 4 && g_rui.title_start_port < 0; ++p) {
+                if (HSD_PadMasterStatus[p].trigger & HSD_PAD_START) g_rui.title_start_port = (int8_t) p;
+            }
+            snap.title_start_port = g_rui.title_start_port;
+        }
         snap.title_ready = g_rui.title_frame != 0 ? g_rui.title_ready : 1;
         snap.title_intro_active = g_rui.title_frame != 0 ? g_rui.title_intro_active : 0;
         snap.vanilla_suppressed = (uint8_t) (mu_rui_title_active() ? 1 : 0);
+        {
+            /* The title band shows the online state (DIRECTION 6.2), from the same source as the menus. */
+            MuRuiOnlineMenuInfo omi;
+            if (mu_slippi_rui_menu_info(&omi)) {
+                rui_decode_sjis_name(snap.menu_online_tag, sizeof(snap.menu_online_tag), omi.online_tag);
+                snap.menu_online_connected = (uint8_t) (omi.connected ? 1 : 0);
+            }
+        }
     } else if (major == GM_MENU || g_rui.menu_frame != 0) {
         MuRuiOnlineMenuInfo omi;
         int has_online;

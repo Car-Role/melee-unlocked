@@ -114,6 +114,10 @@ struct RenderOptions {
   int redesigned_ui_hud_layout = 1;   // 0: centre (1v1 plates together at the bottom centre), 1: columns (default), 2: 4:3 pillarboxed gutter
   int redesigned_ui_hud_size = 0;     // 0: standard (default), 1: compact (two-row plates, smaller timer, one-line notifications top right)
   int redesigned_ui_motion = 0;       // 0: full, 1: reduced, 2: off
+  // The start screen: 0 Random (a different one on each visit of the title, never twice in a row),
+  // else the screen + 1 (1 Round 2, 2 Classic, 3 Blade cut, 4 Challenger, 5 Roster wall, 6 Now on stage).
+  int redesigned_ui_title_screen = 0;
+  int redesigned_ui_title_last = -1;  // the last start screen shown (0..5; -1 none): the next pick skips it
   bool redesigned_ui_delta_chip = true;
   bool redesigned_ui_colorblind = false;  // Okabe-Ito high-contrast colour-blind safe port palette (DIRECTION 6.13)
   // Turning the Redesigned UI on also picks its matching F1 theme (style 8) and True widescreen

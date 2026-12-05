@@ -76,7 +76,11 @@ reads. Routes can add settings lines with `RUI_SETTING_<key>` entries in their e
 4. **Determinism.** `MELEE_TEST_RUI_FIXED_DT=1` (in `port/runtime/gx/redesigned_ui.cpp`) moves the
    Redesigned UI animations forward exactly 1/60 s per drawn frame, so `--fast` runs land on the
    same animation frame every time. Runs also pass `--rng-seed` and `--time-base 1`. Two runs of the
-   same build produced pixel-identical images.
+   same build produced pixel-identical images. With it the title's random pick is off: the title
+   shows start screen A unless `MELEE_TEST_RUI_TITLE=A|B|C4a|C5a|D|E` names another (fixed seed;
+   the `title_screen_*` shots set it; `MELEE_TEST_RUI_TITLE_FIGHTER=<ckind>` picks the first fighter
+   on C4a and C5a). A screen whose art is not in the HD cache by its visit shows
+   B instead, so the art screens' shots want a warm cache.
 
 `MELEE_TEST_RUI_SNAP` (in `port/runtime/gx/redesigned_ui.cpp`) forces display-only fields on the
 overlay's copy of the snapshot, for states a scripted match cannot reach on demand: damage

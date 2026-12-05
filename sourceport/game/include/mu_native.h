@@ -204,6 +204,8 @@ int mu_rui_hud_active(void);
 void mu_rui_clamp_lens(float* tx, float* ty);
 int mu_rui_pause_active(void);
 int mu_rui_title_active(void);
+/* The title's input lock in frames: `vanilla`, or 2 with the Redesigned UI title on outside a lockstep session. */
+int mu_rui_title_input_lock(int vanilla);
 int mu_rui_menus_active(void);
 int mu_rui_css_active(void);
 int mu_rui_sss_active(void);

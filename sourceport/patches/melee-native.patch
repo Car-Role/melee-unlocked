@@ -118122,7 +118122,7 @@ index 4435d6102..594df06dd 100644
  
  void gm_Mode_TinyVs_OnLoad(void)
 diff --git a/src/melee/gm/gmtitle.c b/src/melee/gm/gmtitle.c
-index 6874bd24a..68ce39357 100644
+index 6874bd24a..85ea28d2e 100644
 --- a/src/melee/gm/gmtitle.c
 +++ b/src/melee/gm/gmtitle.c
 @@ -28,26 +28,54 @@
@@ -118222,7 +118222,7 @@ index 6874bd24a..68ce39357 100644
  {
      HSD_CObj* cobj = GET_COBJ(gobj);
      if (HSD_CObjSetCurrent(GET_COBJ(gobj))) {
-@@ -190,7 +224,7 @@ void gmTitle_801A185C(void)
+@@ -190,9 +224,16 @@ void gmTitle_801A185C(void)
      gobj->gxlink_prios = 0x209;
  }
  
@@ -118230,8 +118230,17 @@ index 6874bd24a..68ce39357 100644
 +static void gmTitle_801A18D4(HSD_GObj* gobj, intptr_t unused)
  {
      GXColor erase_color = fog_desc->color;
++#ifdef MU_NATIVE
++    /* The Redesigned UI title grades the whole picture itself. The fog-coloured erase covers only
++     * the camera's 4:3 frame, a grey veil with hard edges inside a widescreen picture: clear to black. */
++    if (mu_rui_title_active()) {
++        erase_color.r = erase_color.g = erase_color.b = 0;
++    }
++#endif
      if (HSD_CObjSetCurrent(GET_COBJ(gobj))) {
-@@ -252,13 +286,17 @@ HSD_Archive* gmTitle_801A1AC0(void)
+         HSD_SetEraseColor(erase_color.r, erase_color.g, erase_color.b,
+                           erase_color.a);
+@@ -252,13 +293,17 @@ HSD_Archive* gmTitle_801A1AC0(void)
          "TtlBg_Top_matanim_joint", &model_desc_1.shapeanim_joint,
          "TtlBg_Top_shapeanim_joint",
  
@@ -118250,6 +118259,19 @@ index 6874bd24a..68ce39357 100644
      if (countdown_timer != 0) {
          countdown_timer--;
          return;
+@@ -335,7 +380,12 @@ void gm_Scene_Title_OnEnter(void* unused)
+     HSD_Archive* archive;
+ 
+     lbAudioAx_800236DC();
++#ifdef MU_NATIVE
++    /* 20 frames of ignored input, or 2 under the Redesigned UI title outside lockstep sessions. */
++    countdown_timer = mu_rui_title_input_lock(20);
++#else
+     countdown_timer = 20;
++#endif
+     frame_count = 0;
+ 
+     archive = gmTitle_801A1AC0();
 diff --git a/src/melee/gm/gmtou_0.c b/src/melee/gm/gmtou_0.c
 index d5c811a3f..92ce368b0 100644
 --- a/src/melee/gm/gmtou_0.c

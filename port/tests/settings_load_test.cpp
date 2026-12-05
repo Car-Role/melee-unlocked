@@ -284,6 +284,7 @@ int main() {
       CHECK(rui.redesigned_ui && rui.redesigned_ui_defaults);
       CHECK(rui.overlay_style == 8 && rui.redesigned_ui_prev_style == 0);
       CHECK(rui.true_widescreen && rui.true_aspect == gx::TrueAspect::Wide16_9 && rui.aspect == gx::AspectMode::Auto);
+      rui.redesigned_ui_title_screen = 3;   // a start screen picked in F1 survives the rewrite below too
       CHECK(gx::save_pc_settings(rui, v));
       CHECK(fs::exists(side_path));
       // A 1.0.22 build rewrites the file: no redesigned_ui keys, style 8 read and saved as 0.
@@ -293,6 +294,7 @@ int main() {
       gx::load_pc_settings(back, v);
       CHECK(back.redesigned_ui && back.overlay_style == 8 && back.redesigned_ui_defaults);
       CHECK(back.redesigned_ui_prev_style == 0);
+      CHECK(back.redesigned_ui_title_screen == 3);
       // The player then picks 4:3 and another theme on purpose: both stay after a restart.
       back.aspect = gx::AspectMode::Force4_3;
       back.overlay_style = 4;

@@ -80,6 +80,14 @@ std::atomic<bool> g_colorblind_ports{false};
 std::atomic<bool> g_lens_fallback{false};
 std::atomic<bool> g_pause_on_screen{false};   // the match pause is drawn (pause_on_screen)
 gx::redesigned::menus::MenuAnimState g_menu_anim;
+// The start screens' pick (title_pick.inl): draw thread only. The setting and the saved last screen
+// come in through atomics (set_title_options); the screen shown goes out through one.
+gx::redesigned::menus::title::Picker g_title_picker;
+std::atomic<int> g_title_setting{0};
+std::atomic<int> g_title_last_in{-2};    // -2: nothing to take in
+std::atomic<int> g_title_last_out{-1};
+int g_title_test_art = 0;                // tests: 0 the bank, 1 synthetic art all in, 2 none in
+bool g_title_picker_init = false;
 gx::redesigned::results::ResultsState g_results;
 gx::redesigned::ranked::RankedAnimState g_ranked;
 gx::redesigned::rules_names::State g_rules_names;   // Rules / Name Entry (ABI v8)
@@ -88,6 +96,10 @@ uint8_t g_cur_screen = MU_RUI_SCREEN_NONE;
 uint8_t g_prev_screen = MU_RUI_SCREEN_NONE;
 float g_screen_trans_t = 1.0f;
 float g_screen_sweep_age = 10.0f;
+float g_screen_sweep_hold = 0.0f;   // the title's START exit holds the blade 80 ms, then clears in 180 ms
+float g_screen_sweep_dur = gx::redesigned::motion::kSlow;
+std::string g_start_key;             // under g_mutex: the key bound to START on a keyboard port 1
+char g_draw_start_key[24] = {};      // the draw thread's copy
 std::atomic<LogSink> g_log_sink{nullptr};
 // The game published a snapshot of another schema (a stale game library): latched until a valid one
 // arrives. Meanwhile the game is told only ENABLED, so it keeps publishing (and can clear the latch)
@@ -96,6 +108,86 @@ std::atomic<bool> g_snap_mismatch{false};
 
 uint32_t game_mask(uint32_t mask) {
   return g_snap_mismatch.load(std::memory_order_relaxed) ? (mask & MU_RUI_FLAG_ENABLED) : mask;
+}
+
+// ---- The start screens' art and pick ----
+// Synthetic art for tests (g_title_test_art 1): a figure-shaped alpha in a still, a bust and a stage of
+// the bank's sizes, so every screen draws its full geometry without a disc.
+ImTextureData* title_test_tex(int kind) {
+  static std::unique_ptr<ImTextureData> t[3];
+  if (!t[kind]) {
+    static const int kW[3] = {512, 384, 1920}, kH[3] = {640, 384, 1080};
+    auto tex = std::make_unique<ImTextureData>();
+    tex->Create(ImTextureFormat_RGBA32, kW[kind], kH[kind]);
+    unsigned char* px = (unsigned char*)tex->GetPixels();
+    const int W = kW[kind], H = kH[kind];
+    for (int y = 0; y < H; ++y) {
+      for (int x = 0; x < W; ++x) {
+        unsigned char* q = px + ((size_t)y * W + x) * 4;
+        const float nx = (x - W * 0.5f) / (W * 0.36f), ny = (y - H * 0.55f) / (H * 0.44f);
+        const bool in = kind == 2 || nx * nx + ny * ny < 1.0f;
+        q[0] = (unsigned char)(80 + (x * 120) / W);
+        q[1] = (unsigned char)(90 + (y * 100) / H);
+        q[2] = 200;
+        q[3] = in ? 255 : 0;
+      }
+    }
+    t[kind] = std::move(tex);
+  }
+  return t[kind].get();
+}
+
+ImTextureData* title_still_src(int ck, bool draw) {
+  if (g_title_test_art) return g_title_test_art == 1 ? title_test_tex(0) : nullptr;
+  return g_assets.title_still(ck, draw);
+}
+ImTextureData* title_bust_src(int ck, bool draw) {
+  if (g_title_test_art) return g_title_test_art == 1 ? title_test_tex(1) : nullptr;
+  return g_assets.title_bust(ck, draw);
+}
+ImTextureData* title_stage_src(int icon, bool draw) {
+  if (g_title_test_art) return g_title_test_art == 1 ? title_test_tex(2) : nullptr;
+  return g_assets.title_stage(icon, draw);
+}
+bool title_available_src() { return g_title_test_art ? true : g_assets.title_art_available(); }
+
+// The pick's first use: the art source, the test switch (MELEE_TEST_RUI_TITLE: that screen, a fixed
+// seed; captures with MELEE_TEST_RUI_FIXED_DT and no switch show A), and a seed from the clock.
+void title_picker_init() {
+  if (g_title_picker_init) return;
+  g_title_picker_init = true;
+  namespace tl = gx::redesigned::menus::title;
+  tl::ArtSource& a = tl::art();
+  a.still = &title_still_src;
+  a.bust = &title_bust_src;
+  a.stage = &title_stage_src;
+  a.available = &title_available_src;
+  const int forced = tl::parse_screen(host::test_env::getenv("MELEE_TEST_RUI_TITLE"));
+  const char* fixed = host::test_env::getenv("MELEE_TEST_RUI_FIXED_DT");
+  const bool fixed_dt = fixed && *fixed == '1';
+  if (forced >= 0) g_title_picker.forced = forced;
+  else if (fixed_dt) g_title_picker.forced = (int)tl::Screen::A;
+  if (const char* ff = host::test_env::getenv("MELEE_TEST_RUI_TITLE_FIGHTER"); ff && *ff)
+    g_title_picker.forced_fighter = std::atoi(ff);
+  g_title_picker.rng = (forced >= 0 || fixed_dt)
+                           ? 0x5DEECE66Dull
+                           : (uint64_t)std::chrono::steady_clock::now().time_since_epoch().count() * 0x9E3779B97F4A7C15ull + 1u;
+}
+
+// Each drawn frame, before the screens draw: the setting and the saved last screen in.
+void title_options_in() {
+  title_picker_init();
+  g_title_picker.setting = std::clamp(g_title_setting.load(std::memory_order_relaxed), 0,
+                                      (int)gx::redesigned::menus::title::kScreenCount);
+  const int last_in = g_title_last_in.exchange(-2, std::memory_order_relaxed);
+  if (last_in >= -1 && g_title_picker.last < 0) g_title_picker.last = last_in;
+}
+
+// After the screens drew: the pick ahead of the next visit (off the title), the screen shown out.
+void title_frame(const MuRedesignedUiSnapshot& snap) {
+  if (snap.screen != MU_RUI_SCREEN_MATCH && (snap.active_flags & MU_RUI_FLAG_TITLE))
+    gx::redesigned::menus::title::tick(g_title_picker, snap.screen == MU_RUI_SCREEN_TITLE && g_menu_anim.title_active);
+  g_title_last_out.store(g_title_picker.last, std::memory_order_relaxed);
 }
 
 // The fighter art prewarm, once per drawn frame after the screens drew (they poll their own art
@@ -410,6 +502,18 @@ void update_screen_transition(uint8_t screen, float dt) {
              s == MU_RUI_SCREEN_LOADING || s == MU_RUI_SCREEN_RULES || s == MU_RUI_SCREEN_NAME_ENTRY;
     };
     g_screen_sweep_age = (is_menu_class(prev) && is_menu_class(screen)) ? 0.0f : 10.0f;
+    g_screen_sweep_hold = 0.0f;
+    g_screen_sweep_dur = gx::redesigned::motion::kSlow;
+    // START on the title (title audit 6.3): the title's last state rides over the main menu's first
+    // 260 ms while its plate flies to the selected row; the blade holds for the press, then clears.
+    g_menu_anim.title_exit_age = 10.0f;
+    if (prev == MU_RUI_SCREEN_TITLE && screen == MU_RUI_SCREEN_MAIN_MENU && g_menu_anim.title_active) {
+      g_menu_anim.title_exit_age = 0.0f;
+      if (gx::redesigned::motion::full()) {
+        g_screen_sweep_hold = gx::redesigned::menus::title::kExitPress;
+        g_screen_sweep_dur = gx::redesigned::menus::title::kExitFly;
+      }
+    }
   } else {
     if (g_screen_trans_t < 1.0f) {
       g_screen_trans_t = std::min(1.0f, g_screen_trans_t + std::clamp(dt, 0.0f, 0.1f) * 5.5f);
@@ -466,17 +570,22 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
                                 (win_max.y - win_min.y) >= h - 1.0f);
   const ImVec2 clip_min = use_gutter_clip ? win_min : pic_min;
   const ImVec2 clip_max = use_gutter_clip ? win_max : pic_max;
+  if (snap.screen != MU_RUI_SCREEN_MAIN_MENU) g_menu_anim.title_exit_age = 10.0f;
+  g_menu_anim.title_exit_drawn = false;
+  bool gutters = false;   // the title and the menus fill the window around the picture (title audit 6.1)
 
   dl->PushClipRect(clip_min, clip_max, true);
   switch (snap.screen) {
     case MU_RUI_SCREEN_TITLE:
       if (snap.active_flags & MU_RUI_FLAG_TITLE) {
-        gx::redesigned::menus::draw_title(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt);
+        title_picker_init();
+        gutters = gx::redesigned::menus::draw_title(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt,
+                                                    g_draw_start_key, g_title_picker);
       }
       break;
     case MU_RUI_SCREEN_MAIN_MENU:
       if (snap.active_flags & MU_RUI_FLAG_MENUS) {
-        gx::redesigned::menus::draw_main_menu(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt, net);
+        gutters = gx::redesigned::menus::draw_main_menu(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, u, clock_t, dt, net);
       }
       break;
     case MU_RUI_SCREEN_CSS:
@@ -544,8 +653,14 @@ void render_snapshot_impl(const MuRedesignedUiSnapshot& snap, ImDrawList* dl,
   }
   if (snap.screen == MU_RUI_SCREEN_TITLE || snap.screen == MU_RUI_SCREEN_MAIN_MENU ||
       snap.screen == MU_RUI_SCREEN_CSS || snap.screen == MU_RUI_SCREEN_SSS) {
-    gx::redesigned::menus::ms::draw_screen_sweep(dl, pic_min, pic_max, g_screen_sweep_age);
+    gx::redesigned::menus::ms::draw_screen_sweep(dl, pic_min, pic_max, g_screen_sweep_age, g_screen_sweep_hold,
+                                                 g_screen_sweep_dur);
   }
+  // The title's START exit sits above the blade (it is the title's last state, not the menu's).
+  if (snap.screen == MU_RUI_SCREEN_MAIN_MENU && (snap.active_flags & MU_RUI_FLAG_MENUS)) {
+    gx::redesigned::menus::draw_title_exit(dl, g_fonts, g_menu_anim, snap, pic_min, pic_max, dt, g_draw_start_key);
+  }
+  if (gutters) gx::redesigned::menus::title::draw_gutters(dl, win_min, win_max, pic_min, pic_max);
   // Shared Main Stage toast stack (DIRECTION 6.14): top-right in menus/select, compact under timer in
   // match. HUD size Compact (spec 5): one-line blades in the top-right corner in a match, at most two,
   // and new ones wait while a match banner (READY, GO, GAME, ...) is on screen.
@@ -762,6 +877,13 @@ float widescreen_factor() {
   return g_widescreen_factor.load(std::memory_order_relaxed);
 }
 
+void set_start_key_label(const char* label) {
+  std::lock_guard<std::mutex> lock(g_mutex);
+  std::string next;
+  for (const char* p = label; p && *p && next.size() < 16; ++p) next.push_back((char)std::toupper((unsigned char)*p));
+  g_start_key = next;
+}
+
 void set_net_telemetry(const NetTelemetry& telemetry) {
   std::lock_guard<std::mutex> lock(g_mutex);
   g_net_telemetry = telemetry;
@@ -899,6 +1021,7 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
       g_draw_net = g_net_telemetry;
       g_draw_net_gen = g_net_gen;
     }
+    std::snprintf(g_draw_start_key, sizeof g_draw_start_key, "%s", g_start_key.c_str());
   }
   // The disc sources go to the bank before any early return: their generations were taken above, so
   // a frame that drew nothing (the game posts its first snapshot a few frames after the reader is
@@ -934,10 +1057,15 @@ void draw(ImVec2 picture_min, ImVec2 picture_max, float dt) {
   const ImVec2 disp = ImGui::GetIO().DisplaySize;
   const ImVec2 win_min(0.0f, 0.0f);
   const ImVec2 win_max = (disp.x > 64.0f && disp.y > 64.0f) ? disp : picture_max;
+  title_options_in();
   render_snapshot_impl(snap, dl, picture_min, picture_max, g_clock, dt, g_draw_names, g_draw_net, win_min, win_max);
   // Match glyphs are rasterised while the overlay is on another screen (DIRECTION.md 3.2, round 3);
   // inside the measured time, so its cost shows on the frames that pay it.
   prewarm_frame(snap, picture_min, picture_max);
+  // The title's wordmark glyphs, ahead of its first frame (and held while the menus are up).
+  if (snap.screen != MU_RUI_SCREEN_MATCH && (snap.active_flags & MU_RUI_FLAG_TITLE))
+    gx::redesigned::menus::title::prewarm(g_fonts, picture_min, picture_max, g_title_picker);
+  title_frame(snap);
   art_prewarm_frame(snap);
   if (budget) {
     const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
@@ -1009,7 +1137,15 @@ void shutdown() {
   g_prev_screen = MU_RUI_SCREEN_NONE;
   g_screen_trans_t = 1.0f;
   g_screen_sweep_age = 10.0f;
+  g_screen_sweep_hold = 0.0f;
+  g_screen_sweep_dur = gx::redesigned::motion::kSlow;
+  g_start_key.clear();
+  g_draw_start_key[0] = '\0';
   g_menu_anim = {};
+  g_title_picker = {};
+  g_title_picker_init = false;
+  g_title_test_art = 0;
+  g_title_last_out.store(-1, std::memory_order_relaxed);
   gx::redesigned::results::reset(g_results);
   gx::redesigned::ranked::reset(g_ranked);
   gx::redesigned::rules_names::reset(g_rules_names);
@@ -1101,7 +1237,75 @@ bool plate_anim_for_test(int port, int* damage, int* chip_total, float* hit_age,
   return true;
 }
 
+bool title_exit_plate_for_test(ImVec2* min, ImVec2* max) {
+  if (!g_menu_anim.title_exit_drawn) return false;
+  if (min) *min = g_menu_anim.title_exit_plate_min;
+  if (max) *max = g_menu_anim.title_exit_plate_max;
+  return true;
+}
+
+bool menu_row_plate_for_test(ImVec2* min, ImVec2* max) {
+  if (!g_menu_anim.ms_row.valid) return false;
+  if (min) *min = g_menu_anim.ms_row.plate_min;
+  if (max) *max = g_menu_anim.ms_row.plate_max;
+  return true;
+}
+
 void reset_match_for_test() { gx::redesigned::match::reset(g_match); }
+
+void set_title_options(int screen_setting, int last_shown) {
+  g_title_setting.store(std::clamp(screen_setting, 0, (int)gx::redesigned::menus::title::kScreenCount),
+                        std::memory_order_relaxed);
+  static std::atomic<bool> last_taken{false};
+  if (!last_taken.exchange(true, std::memory_order_relaxed)) {
+    const int last = (last_shown >= 0 && last_shown < (int)gx::redesigned::menus::title::kScreenCount) ? last_shown : -1;
+    g_title_last_in.store(last, std::memory_order_relaxed);
+    g_title_last_out.store(last, std::memory_order_relaxed);
+  }
+}
+
+int title_last_shown() { return g_title_last_out.load(std::memory_order_relaxed); }
+
+const char* title_screen_name(int screen) { return gx::redesigned::menus::title::screen_name(screen); }
+
+void set_title_test_art_for_test(int mode) {
+  title_picker_init();
+  g_title_test_art = std::clamp(mode, 0, 2);
+  g_title_picker.have_next = false;
+  g_title_picker.pool_age = 1000;
+}
+
+void force_title_screen_for_test(int screen) {
+  title_picker_init();
+  g_title_picker.forced = (screen >= 0 && screen < (int)gx::redesigned::menus::title::kScreenCount) ? screen : -1;
+  g_title_picker.have_next = false;
+  g_menu_anim.title_active = false;   // the next title frame starts a new visit
+}
+
+void set_title_setting_for_test(int setting) {
+  title_picker_init();
+  g_title_setting.store(setting, std::memory_order_relaxed);
+  g_title_picker.setting = std::clamp(setting, 0, (int)gx::redesigned::menus::title::kScreenCount);
+  g_title_picker.have_next = false;
+}
+
+int title_screen_shown_for_test() { return g_menu_anim.title_active ? (int)g_menu_anim.title_visit.screen : -1; }
+
+int title_picks_for_test(int n, uint64_t seed, int last, int* out) {
+  title_picker_init();
+  namespace tl = gx::redesigned::menus::title;
+  tl::Picker p;
+  p.rng = seed ? seed : 1u;
+  p.last = last;
+  p.setting = g_title_picker.setting;
+  int i = 0;
+  for (; i < n; ++i) {
+    p.pool_age = 1000;
+    tl::tick(p, false);   // off the title: plan the next visit
+    out[i] = tl::begin_visit(p).screen;
+  }
+  return i;
+}
 int results_tab_for_test() { return g_results.tab; }
 
 void set_log_sink(LogSink sink) { g_log_sink.store(sink, std::memory_order_relaxed); }

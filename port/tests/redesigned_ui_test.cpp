@@ -373,7 +373,11 @@ void run_abi_and_options_tests() {
   run_clip_tests();
   run_art_fade_tests();
   expect(MU_HOST_API_VERSION == 42u, "MU_HOST_API_VERSION is 42 (upstream 35-41 Triples to MeleeVS Tag Battle, 42 Redesigned UI)");
-  expect(MU_RUI_SNAPSHOT_VERSION == 8u, "MU_RUI_SNAPSHOT_VERSION is 8 (Wave 2C: Rules, Name Entry, results tab input)");
+  expect(MU_RUI_SNAPSHOT_VERSION == 9u, "MU_RUI_SNAPSHOT_VERSION is 9 (the start screens: title_pad_mask, title_start_port)");
+  static_assert(offsetof(MuRedesignedUiSnapshot, title_pad_mask) == offsetof(MuRedesignedUiSnapshot, title_intro_active) + 1 &&
+                    offsetof(MuRedesignedUiSnapshot, title_start_port) == offsetof(MuRedesignedUiSnapshot, title_intro_active) + 2 &&
+                    offsetof(MuRedesignedUiSnapshot, menu_kind) == offsetof(MuRedesignedUiSnapshot, title_intro_active) + 3,
+                "v9 title fields take the two reserved bytes; the layout after them is unchanged");
   {
     // Review round 3, H26: the lens keep-out lines (ring outer edge = centre +- (27 x 2.25 + 9)u).
     auto ring_bottom_u = [](float y480) { return y480 * 2.25f + 27.0f * 2.25f + 9.0f; };
@@ -1602,7 +1606,8 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
       return total_vtx;
     };
 
-    // Title: hidden completely while intro movie plays; lower-third never covers logo or bottom 150u.
+    // Title (title audit 6): hidden completely while the intro movie plays; otherwise the grade fills
+    // the whole picture and the lockup, band, plate and hint sit on it, within budget.
     reset_match_anim();
     MuRedesignedUiSnapshot t_intro = make_v2_snap(MU_RUI_SCREEN_TITLE);
     t_intro.title_ready = 0;
@@ -1618,14 +1623,209 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     std::snprintf(t_live.menu_online_tag, sizeof t_live.menu_online_tag, "PLYR#123");
     ImVec2 tlo, thi;
     const int title_vtx_f0 = measure_menu_bounds(t_live, 1920, 1080, 1.0f, 1.0f / 60.0f, &tlo, &thi);
-    expect(title_vtx_f0 > 0 && title_vtx_f0 < 2500, "Main Stage Title: frame 0 renders within tight vertex budget");
+    expect(title_vtx_f0 > 0 && title_vtx_f0 < 15000, "Main Stage Title: frame 0 renders under the 15k vertex budget");
+    expect(tlo.x <= 0.5f && tlo.y <= 0.5f && thi.x >= 1919.5f && thi.y >= 1079.5f,
+           "Main Stage Title: the background grade is at full size on frame 0");
     const int title_vtx_rest = measure_menu_bounds(t_live, 1920, 1080, 2.0f, 1.0f, &tlo, &thi);
-    expect(title_vtx_rest > 0 && title_vtx_rest < 2500, "Main Stage Title: resting state within budget");
-    expect(tlo.y >= 795.0f && thi.y <= 920.0f,
-           "Main Stage Title: lower third stays in y 800..914, leaving logo and bottom 150u copyright uncovered");
+    std::printf("redesigned_ui_test: Title vertices frame0=%d rest=%d\n", title_vtx_f0, title_vtx_rest);
+    expect(title_vtx_rest > 0 && title_vtx_rest < 4000, "Main Stage Title: resting state well under budget (< 4k vertices)");
+    expect(tlo.x <= 0.5f && tlo.y <= 0.5f && thi.x >= 1919.5f && thi.y >= 1079.5f,
+           "Main Stage Title: the grade covers the whole picture");
     const int title_43_vtx = measure_menu_bounds(t_live, 1440, 1080, 2.0f, 1.0f, &tlo, &thi);
-    expect(title_43_vtx > 0 && tlo.y >= 795.0f && thi.y <= 920.0f,
-           "Main Stage Title 4:3: lower third stays in y 800..914");
+    expect(title_43_vtx > 0 && title_43_vtx < 4000 && thi.x >= 1439.5f && thi.y >= 1079.5f,
+           "Main Stage Title 4:3: whole picture, under budget");
+
+    // START: the main menu replaces the title on the press frame. Its frame 0 shows the title's plate,
+    // punching; by frame 15 (250 ms) the plate is on the menu's selected row; from frame 16 the menu's
+    // own plate has taken over.
+    {
+      MuRedesignedUiSnapshot t_menu = make_v2_snap(MU_RUI_SCREEN_MAIN_MENU);
+      t_menu.menu_kind = 0;
+      t_menu.menu_selection = 0;
+      t_menu.menu_item_count = 5;
+      t_menu.menu_supported = 1;
+      t_menu.menu_item_mask = 0x1Fu;
+      auto title_then_menu = [&](int menu_frames, ImVec2* pmin, ImVec2* pmax) -> bool {
+        reset_match_anim();
+        for (int i = 0; i < 40; ++i) measure_menu_bounds(t_live, 1920, 1080, 1.0f + i / 60.0f, 1.0f / 60.0f, nullptr, nullptr);
+        bool drawn = false;
+        for (int i = 0; i <= menu_frames; ++i) {
+          measure_menu_bounds(t_menu, 1920, 1080, 2.0f + i / 60.0f, 1.0f / 60.0f, nullptr, nullptr);
+          drawn = gx::redesigned_ui::title_exit_plate_for_test(pmin, pmax);
+        }
+        return drawn;
+      };
+      ImVec2 p0, p1, r0, r1;
+      expect(title_then_menu(0, &p0, &p1), "Title START: the exit draws on the main menu's first frame");
+      expect(std::fabs(p0.x - 660.0f) < 0.5f && std::fabs(p1.x - 1260.0f) < 0.5f && std::fabs(p0.y - 800.0f) < 0.5f &&
+                 std::fabs(p1.y - 904.0f) < 0.5f,
+             "Title START: frame 0 shows the plate where it was (600 x 104u at y 800)");
+      expect(title_then_menu(3, &p0, &p1) && p1.x - p0.x > 610.0f && p1.x - p0.x < 640.0f && p0.y < 800.0f,
+             "Title START: frame 3 punches the paper plate (up to 1.04, about its centre)");
+      expect(gx::redesigned_ui::menu_row_plate_for_test(&r0, &r1), "Title START: the menu reports its row plate");
+      expect(title_then_menu(15, &p0, &p1), "Title START: the plate is still the title's at frame 15");
+      expect(std::fabs(p0.x - r0.x) < 8.0f && std::fabs(p0.y - r0.y) < 4.0f && std::fabs(p1.x - r1.x) < 8.0f &&
+                 std::fabs(p1.y - r1.y) < 4.0f,
+             "Title START: by frame 15 the plate is on the menu's row 01");
+      expect(!title_then_menu(16, &p0, &p1), "Title START: from frame 16 the menu's own plate has taken over");
+      mo::set_mode(mo::Mode::Reduced);
+      expect(title_then_menu(0, &p0, &p1) && std::fabs(p0.y - 800.0f) < 1.0f,
+             "Title START, Motion Reduced: the title fades where it is (no flight)");
+      expect(!title_then_menu(5, &p0, &p1), "Title START, Motion Reduced: gone after 80 ms");
+      mo::set_mode(mo::Mode::Off);
+      expect(!title_then_menu(0, &p0, &p1), "Title START, Motion Off: no exit, the menu at once");
+      mo::set_mode(mo::Mode::Full);
+
+      // The start screens (title round 4): every screen, forced, with synthetic art in. Each draws
+      // under 15k vertices on every frame of its first 6 s (the entrance, the beats and a fighter or
+      // stage change at 2.2 s) at 16:9 and 4:3, in Full, Reduced and Off; its START exit lands on the
+      // menu's row 01 on the shared timing.
+      static const char* const kCodes[6] = {"A", "B", "C4a", "C5a", "D", "E"};
+      gx::redesigned_ui::set_title_test_art_for_test(1);
+      for (int s = 0; s < 6; ++s) {
+        int max_vtx[3] = {0, 0, 0};
+        double cpu_sum = 0.0, cpu_max = 0.0;
+        int cpu_n = 0;
+        bool shown_ok = true;
+        for (int m = 0; m < 3; ++m) {
+          mo::set_mode((mo::Mode)m);
+          for (int pass = 0; pass < 2; ++pass) {
+            const int w = pass == 0 ? 1920 : 1440;
+            reset_match_anim();
+            gx::redesigned_ui::force_title_screen_for_test(s);
+            for (int i = 0; i < 360; i += (pass == 0 ? 1 : 3)) {
+              const auto c0 = std::chrono::steady_clock::now();
+              const int v = measure_menu_bounds(t_live, w, 1080, 1.0f + i / 60.0f, pass == 0 ? 1.0f / 60.0f : 3.0f / 60.0f,
+                                                nullptr, nullptr);
+              const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - c0).count();
+              if (i > 0 && pass == 0 && m == 0) { cpu_sum += us; cpu_max = std::max(cpu_max, us); ++cpu_n; }
+              max_vtx[m] = std::max(max_vtx[m], v);
+              if (gx::redesigned_ui::title_screen_shown_for_test() != s) shown_ok = false;
+            }
+          }
+        }
+        mo::set_mode(mo::Mode::Full);
+        std::printf("redesigned_ui_test: start screen %s max vertices full=%d reduced=%d off=%d; frame (draw + render) mean=%.0f us max=%.0f us\n",
+                    kCodes[s], max_vtx[0], max_vtx[1], max_vtx[2], cpu_n ? cpu_sum / cpu_n : 0.0, cpu_max);
+        char what[160];
+        std::snprintf(what, sizeof what, "Start screen %s: forced by the test switch, it is the screen shown", kCodes[s]);
+        expect(shown_ok, what);
+        std::snprintf(what, sizeof what, "Start screen %s: under 15k vertices on every frame (Full, Reduced, Off; 16:9 and 4:3)", kCodes[s]);
+        expect(max_vtx[0] > 0 && max_vtx[0] < 15000 && max_vtx[1] > 0 && max_vtx[1] < 15000 && max_vtx[2] > 0 &&
+                   max_vtx[2] < 15000,
+               what);
+        // START: the shared exit (frame 0 where it was, punched at 3, on row 01 at 15, gone at 16).
+        auto screen_then_menu = [&](int menu_frames, ImVec2* pmin, ImVec2* pmax) -> bool {
+          reset_match_anim();
+          gx::redesigned_ui::force_title_screen_for_test(s);
+          for (int i = 0; i < 150; ++i) measure_menu_bounds(t_live, 1920, 1080, 1.0f + i / 60.0f, 1.0f / 60.0f, nullptr, nullptr);
+          bool drawn = false;
+          for (int i = 0; i <= menu_frames; ++i) {
+            measure_menu_bounds(t_menu, 1920, 1080, 4.0f + i / 60.0f, 1.0f / 60.0f, nullptr, nullptr);
+            drawn = gx::redesigned_ui::title_exit_plate_for_test(pmin, pmax);
+          }
+          return drawn;
+        };
+        ImVec2 q0, q1, w0, w1;
+        const bool f0 = screen_then_menu(0, &q0, &q1);
+        const bool at0 = f0 && std::fabs(q0.y - 800.0f) < 0.5f && std::fabs(q1.x - q0.x - 600.0f) < 0.5f;
+        const bool f3 = screen_then_menu(3, &q0, &q1) && q1.x - q0.x > 610.0f && q1.x - q0.x < 640.0f;
+        const bool at15 = screen_then_menu(15, &q0, &q1);
+        const bool row = at15 && gx::redesigned_ui::menu_row_plate_for_test(&w0, &w1) && std::fabs(q0.x - w0.x) < 8.0f &&
+                         std::fabs(q0.y - w0.y) < 4.0f && std::fabs(q1.x - w1.x) < 8.0f;
+        const bool gone = !screen_then_menu(16, &q0, &q1);
+        std::snprintf(what, sizeof what, "Start screen %s START: plate at rest on frame 0, punched at 3, on row 01 at 15, the menu's own at 16", kCodes[s]);
+        expect(at0 && f3 && row && gone, what);
+        mo::set_mode(mo::Mode::Reduced);
+        const bool red = screen_then_menu(0, &q0, &q1) && !screen_then_menu(5, &q0, &q1);
+        mo::set_mode(mo::Mode::Off);
+        const bool off = !screen_then_menu(0, &q0, &q1);
+        mo::set_mode(mo::Mode::Full);
+        std::snprintf(what, sizeof what, "Start screen %s START: Reduced fades in 80 ms, Off goes at once", kCodes[s]);
+        expect(red && off, what);
+      }
+
+      // Art missing: a forced art screen falls back to B for that visit (never a blank field), and the
+      // random pool holds only A and B.
+      gx::redesigned_ui::set_title_test_art_for_test(2);
+      for (int s = 2; s < 6; ++s) {
+        reset_match_anim();
+        gx::redesigned_ui::force_title_screen_for_test(s);
+        const int v = measure_menu_bounds(t_live, 1920, 1080, 1.0f, 1.0f / 60.0f, nullptr, nullptr);
+        char what[128];
+        std::snprintf(what, sizeof what, "Start screen %s, art missing: the visit falls back to B and draws", kCodes[s]);
+        expect(gx::redesigned_ui::title_screen_shown_for_test() == 1 && v > 0, what);
+      }
+      gx::redesigned_ui::force_title_screen_for_test(-1);
+      {
+        int picks[1000];
+        gx::redesigned_ui::title_picks_for_test(1000, 0x1234567ull, -1, picks);
+        bool ab_only = true, repeat = false;
+        int count[6] = {};
+        for (int i = 0; i < 1000; ++i) {
+          if (picks[i] > 1) ab_only = false;
+          if (i > 0 && picks[i] == picks[i - 1]) repeat = true;
+          if (picks[i] >= 0 && picks[i] < 6) ++count[picks[i]];
+        }
+        expect(ab_only && !repeat && count[0] == 500 && count[1] == 500,
+               "Start screen pick, art missing: only A and B, alternating (never twice in a row)");
+      }
+      // All art in: 1000 visits never repeat a screen, every screen comes up (each near 1/6), and the
+      // saved last screen is not the first pick.
+      gx::redesigned_ui::set_title_test_art_for_test(1);
+      {
+        int picks[1000];
+        gx::redesigned_ui::title_picks_for_test(1000, 0xC0FFEEull, 3, picks);
+        bool repeat = picks[0] == 3;
+        int count[6] = {};
+        for (int i = 0; i < 1000; ++i) {
+          if (i > 0 && picks[i] == picks[i - 1]) repeat = true;
+          if (picks[i] >= 0 && picks[i] < 6) ++count[picks[i]];
+        }
+        bool spread = true;
+        for (int s = 0; s < 6; ++s) spread = spread && count[s] > 120 && count[s] < 215;
+        std::printf("redesigned_ui_test: start screen pick over 1000 visits: A=%d B=%d C4a=%d C5a=%d D=%d E=%d\n", count[0],
+                    count[1], count[2], count[3], count[4], count[5]);
+        expect(!repeat, "Start screen pick: never the same screen twice in a row (nor the saved last one first)");
+        expect(spread, "Start screen pick: every screen comes up, each near one visit in six");
+      }
+      // The setting names one screen: every visit is that screen.
+      gx::redesigned_ui::set_title_setting_for_test(5);   // Roster wall
+      {
+        int picks[20];
+        gx::redesigned_ui::title_picks_for_test(20, 0xBEEFull, 4, picks);
+        bool all_d = true;
+        for (int i = 0; i < 20; ++i) all_d = all_d && picks[i] == 4;
+        expect(all_d, "Start screen setting Roster wall: every visit shows D");
+      }
+      gx::redesigned_ui::set_title_setting_for_test(0);
+      gx::redesigned_ui::set_title_test_art_for_test(0);
+      reset_match_anim();
+    }
+
+    // Auto aspect on a 16:9 window: the window around the picture is the menus' ink and grid, not black.
+    {
+      reset_match_anim();
+      io.DisplaySize = ImVec2(1920.0f, 1080.0f);
+      io.DeltaTime = 1.0f / 60.0f;
+      ImGui::NewFrame();
+      gx::redesigned_ui::draw_snapshot_for_test(t_live, ImGui::GetBackgroundDrawList(), ImVec2(303, 0), ImVec2(1617, 1080),
+                                                2.0f, 1.0f / 60.0f);
+      ImGui::Render();
+      ImDrawData* dd = ImGui::GetDrawData();
+      ack_textures(dd);
+      bool left = false, right = false;
+      for (int li = 0; dd && li < dd->CmdListsCount; ++li) {
+        const ImDrawList* l = dd->CmdLists[li];
+        for (int vi = 0; vi < l->VtxBuffer.Size; ++vi) {
+          const ImDrawVert& v = l->VtxBuffer[vi];
+          if ((v.col >> 24) != 255) continue;
+          if (v.pos.x <= 0.5f) left = true;
+          if (v.pos.x >= 1919.5f) right = true;
+        }
+      }
+      expect(left && right, "Main Stage Title, Auto aspect: opaque gutters fill the window on both sides");
+    }
 
     // Main Menu: unsupported menu_kind falls back to vanilla (0 vertices).
     reset_match_anim();
@@ -1733,20 +1933,18 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     }
   };
 
-  // Stand-in for Melee's own title scene (matches docs/redesigned-ui/mockups/title.html).
+  // Stand-in for Melee's own title scene, the tunnel: saturated rays from the vanishing point, so the
+  // preview shows what the grade does to them (docs/redesigned-ui/mockups/title.html).
   auto draw_stand_in_title = [](ImDrawList* dl, float w, float h) {
-    const float u = h / 1080.0f;
-    const float cx = w * 0.5f;
-    dl->AddRectFilledMultiColor(ImVec2(0, 0), ImVec2(w, h),
-                                IM_COL32(16, 19, 43, 255), IM_COL32(24, 28, 61, 255),
-                                IM_COL32(10, 12, 28, 255), IM_COL32(10, 12, 28, 255));
-    // Logo & copyright guide slots (shows that our lower third clears both cleanly)
-    const ImVec2 lg0(cx - 480.0f * u, 150.0f * u), lg1(cx + 480.0f * u, 620.0f * u);
-    dl->AddRect(lg0, lg1, IM_COL32(142, 151, 201, 115), 0.0f, 0, std::max(1.0f, u));
-    dl->AddLine(lg0, lg1, IM_COL32(142, 151, 201, 56), std::max(1.0f, u));
-    dl->AddLine(ImVec2(lg1.x, lg0.y), ImVec2(lg0.x, lg1.y), IM_COL32(142, 151, 201, 56), std::max(1.0f, u));
-    const ImVec2 cp0(cx - 300.0f * u, 984.0f * u), cp1(cx + 300.0f * u, 1024.0f * u);
-    dl->AddRect(cp0, cp1, IM_COL32(142, 151, 201, 115), 0.0f, 0, std::max(1.0f, u));
+    const ImVec2 vp(w * 0.5f, h * 0.44f);
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(w, h), IM_COL32(8, 6, 14, 255));
+    const ImU32 rays[3] = {IM_COL32(200, 30, 60, 255), IM_COL32(40, 50, 220, 255), IM_COL32(40, 170, 80, 255)};
+    const float r = std::max(w, h);
+    for (int i = 0; i < 36; ++i) {
+      const float a0 = (float)i * (6.2831853f / 36.0f), a1 = a0 + 0.07f;
+      dl->AddTriangleFilled(vp, ImVec2(vp.x + std::cos(a0) * r, vp.y + std::sin(a0) * r),
+                            ImVec2(vp.x + std::cos(a1) * r, vp.y + std::sin(a1) * r), rays[i % 3]);
+    }
   };
 
   // 1. Title Screen (1920x1080 & 1440x1080)

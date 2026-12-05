@@ -17,7 +17,10 @@ extern "C" {
 #endif
 
 /* Snapshot schema version. The host functions arrived in MuHostApi version 42 (after upstream's 35-41). */
-#define MU_RUI_SNAPSHOT_VERSION 8u
+#define MU_RUI_SNAPSHOT_VERSION 9u
+
+/* MuRedesignedUiSnapshot.title_pad_mask: the port bits below are real (v9). */
+#define MU_RUI_TITLE_PADS_VALID 0x80u
 
 /* Live feature flags returned by MuHostApi.redesigned_ui_flags(). Zero when off or in Clean Replays. */
 #define MU_RUI_FLAG_ENABLED      0x00000001u /* master switch */
@@ -732,7 +735,7 @@ static inline char mu_rui_name_key_char(int row, int col)
 
 typedef struct MuRedesignedUiSnapshot {
     uint32_t valid;
-    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (8) */
+    uint32_t snapshot_version; /* MU_RUI_SNAPSHOT_VERSION (9) */
     uint32_t frame_counter;
     uint32_t active_flags;     /* MU_RUI_FLAG_* currently active on this frame */
     uint8_t screen;            /* enum MuRuiScreen */
@@ -747,7 +750,11 @@ typedef struct MuRedesignedUiSnapshot {
     /* Title screen */
     uint8_t title_ready;
     uint8_t title_intro_active;
-    uint8_t title_pad[2];
+    /* v9 (the start screens' port chips, title-round3 audit section 5): bits 0-3 = port n has a device
+     * bound and present; MU_RUI_TITLE_PADS_VALID = the game published them (0: draw no chips). */
+    uint8_t title_pad_mask;
+    /* v9: the port that pressed START on the title (-1: none yet). Kept while the main menu is up. */
+    int8_t title_start_port;
 
     /* Main menu & submenus */
     uint8_t menu_kind;         /* Melee MenuKind */

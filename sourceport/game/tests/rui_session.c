@@ -78,7 +78,7 @@ static void test_v8_blocks(void)
     uint32_t prev[4] = { 0, 0, 0, 0 }, now[4] = { 0, 0, 0, 0 };
     uint8_t lp = 0, rp = 0;
 
-    assert(MU_RUI_SNAPSHOT_VERSION == 8u);
+    assert(MU_RUI_SNAPSHOT_VERSION == 9u);
     assert((MU_RUI_FLAG_ALL & (MU_RUI_FLAG_RULES | MU_RUI_FLAG_NAME_ENTRY)) ==
            (MU_RUI_FLAG_RULES | MU_RUI_FLAG_NAME_ENTRY));
 

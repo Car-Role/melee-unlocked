@@ -166,6 +166,20 @@ void set_presentation(int hud_layout, int motion_mode, bool delta_chip,
 // [picture_min, picture_max]. Safe to call every frame (no-op when disabled or inactive).
 void draw(ImVec2 picture_min, ImVec2 picture_max, float dt);
 
+// The key bound to START when a keyboard feeds port 1 ("Enter"), so the title's prompt names it
+// ("PRESS ENTER"); empty or nullptr: the prompt says PRESS START (title audit 6.2).
+void set_start_key_label(const char* label);
+
+// The start screen (F1 Settings > Customize > Redesigned UI > Title screen): 0 Random (a different screen
+// on each visit of the title, never the same twice in a row), else the screen + 1 (1 Round 2, 2 Classic,
+// 3 Blade cut, 4 Challenger, 5 Roster wall, 6 Now on stage). `last_shown` (the saved
+// redesigned_ui_title_last, -1 none) is taken in once, on the first call. Safe to call every frame.
+void set_title_options(int screen_setting, int last_shown);
+// The last start screen shown (0..5, -1 none), for the settings file.
+int title_last_shown();
+// A start screen's name for the settings ("Round 2", "Classic", ...).
+const char* title_screen_name(int screen);
+
 // Releases cached GPU textures and resets state (called when ImGui context shuts down).
 void shutdown();
 
@@ -193,12 +207,29 @@ bool plate_anim_for_test(int port, int* damage, int* chip_total, float* hit_age,
 // Starts the next match frame from a fresh match state (plates, banners, pause).
 void reset_match_for_test();
 int results_tab_for_test();   // the tab the last results frame drew (0 SUMMARY, 1 ADVANCED)
+// The title's START exit as last drawn: true while it runs (Full: 260 ms, Reduced: 80 ms) with the
+// flying plate's rect; false once the main menu's own plate has taken over.
+bool title_exit_plate_for_test(ImVec2* min, ImVec2* max);
+// The main menu's selection plate where it rests on the selected row (the exit's landing rect).
+bool menu_row_plate_for_test(ImVec2* min, ImVec2* max);
 // The character select's four doors on this picture: how many fighters' door names would not show
 // whole (cut with an ellipsis, or wider than the door); the first such name to `first_cut`.
 int css_door_names_cut_for_test(ImVec2 picture_min, ImVec2 picture_max, char* first_cut, size_t first_cut_size);
 // The character select's roster on this picture: how far (pixels) its widest row reaches past the
 // select's right margin (zero or less: every tile shows whole).
 float css_roster_overflow_for_test(ImVec2 picture_min, ImVec2 picture_max);
+// The start screens' art for tests: 0 the disc asset bank, 1 synthetic art all in, 2 art available but
+// none in (the art screens are out of the pool; a forced art screen falls back).
+void set_title_test_art_for_test(int mode);
+// The next title visit shows `screen` (0 A .. 5 E; -1: the pick); the next title frame starts a visit.
+void force_title_screen_for_test(int screen);
+// The F1 setting as set_title_options gives it (0 Random, else the screen + 1), taken now.
+void set_title_setting_for_test(int setting);
+// The screen the title visit on screen shows (0..5), -1 when the title is not up.
+int title_screen_shown_for_test();
+// `n` title visits in a row as the pick makes them (seeded, starting after `last`), with the current
+// test art and setting; the screens to `out`. Returns n.
+int title_picks_for_test(int n, uint64_t seed, int last, int* out);
 
 }  // namespace redesigned_ui
 }  // namespace gx
