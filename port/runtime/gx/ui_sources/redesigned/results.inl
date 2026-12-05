@@ -84,57 +84,6 @@ inline void draw_stock_row(ImDrawList* dl, assets::DiscAssetBank& bank,
   }
 }
 
-inline void draw_h2h_bar(ImDrawList* dl, const theme::Fonts& fonts, float u,
-                         float x0, float x1, float y, const char* metric,
-                         int left_val, int right_val, ImU32 left_col, ImU32 right_col,
-                         const char* suffix, float bar_t, float alpha) {
-  const float cx = (x0 + x1) * 0.5f;
-  const float bar_h = 16.0f * u;
-  const float half_w = (x1 - x0) * 0.5f - 4.0f * u;
-
-  // Metric label + side values row
-  const Type mt = theme::role(fonts, Role::Mono, u, 16.0f);
-  const Type vt = theme::role(fonts, Role::Title, u, 28.0f);
-  TextOpts to;
-  to.tabular = true;
-
-  char lbuf[24], rbuf[24];
-  std::snprintf(lbuf, sizeof lbuf, "%d%s", left_val, suffix ? suffix : "");
-  std::snprintf(rbuf, sizeof rbuf, "%d%s", right_val, suffix ? suffix : "");
-
-  const float val_base = std::round(y + 24.0f * u);
-  theme::draw_text(dl, vt, ImVec2(std::round(x0), val_base), tok::paper(alpha), lbuf, to);
-  const float rw = theme::text_width(vt.font, vt.px, rbuf, to);
-  theme::draw_text(dl, vt, ImVec2(std::round(x1 - rw), val_base), tok::paper(alpha), rbuf, to);
-
-  const float mw = theme::text_width(mt.font, mt.px, metric);
-  theme::draw_text(dl, mt, ImVec2(std::round(cx - mw * 0.5f), std::round(y + 21.0f * u)),
-                   tok::haze(alpha), metric);
-
-  // Split bar track
-  const float by0 = std::round(y + 32.0f * u);
-  const float by1 = by0 + bar_h;
-  theme::plate(dl, ImVec2(x0, by0), ImVec2(x1, by1), tok::ink700(0.95f * alpha));
-
-  const float total = (float)(std::max(0, left_val) + std::max(0, right_val));
-  const float lf = (total > 0.0f) ? ((float)std::max(0, left_val) / total) : 0.5f;
-  const float rf = (total > 0.0f) ? ((float)std::max(0, right_val) / total) : 0.5f;
-  const float lw = half_w * lf * bar_t;
-  const float rw_bar = half_w * rf * bar_t;
-
-  if (lw > 1.0f) {
-    theme::plate(dl, ImVec2(cx - 2.0f * u - lw, by0), ImVec2(cx - 2.0f * u, by1),
-                 theme::mul_alpha(left_col, alpha));
-  }
-  if (rw_bar > 1.0f) {
-    theme::plate(dl, ImVec2(cx + 2.0f * u, by0), ImVec2(cx + 2.0f * u + rw_bar, by1),
-                 theme::mul_alpha(right_col, alpha));
-  }
-  // Centre divider hairline
-  theme::plate(dl, ImVec2(cx - 1.5f * u, by0 - 2.0f * u), ImVec2(cx + 1.5f * u, by1 + 2.0f * u),
-               tok::paper(0.85f * alpha));
-}
-
 inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAssetBank& bank,
                          ResultsState& st, const MuRedesignedUiSnapshot& snap,
                          ImVec2 pic_min, ImVec2 pic_max, float /*t*/, float dt) {
@@ -163,13 +112,11 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
   const float u = g.u;
   const MuRuiResults& res = snap.results;
 
-  // Enter animation timings (DIRECTION 6.12: winner blade wipes from left slow/snap; bars 420ms)
+  // Enter animation timings (DIRECTION 6.12: winner blade wipes from left slow/snap)
   const float blade_t = mo::off() ? 1.0f
       : (mo::reduced() ? mo::clamp01(st.age / mo::kReducedFade) : mo::snap(mo::clamp01(st.age / mo::kSlow)));
   const float content_a = mo::off() ? 1.0f
       : (mo::reduced() ? mo::clamp01(st.age / mo::kReducedFade) : mo::clamp01((st.age - 0.06f) / 0.16f));
-  const float bars_t = mo::off() ? 1.0f
-      : (mo::reduced() ? 1.0f : mo::snap(mo::clamp01((st.age - 0.14f) / 0.42f)));
 
   // ---- 1. Architectural ink-900 ground + 55% blueprint grid ----
   theme::plate(dl, pic_min, pic_max, tok::ink900());
@@ -386,7 +333,7 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
     }
   }
 
-  // ---- 3. Right Column: Set Pips, Rating Delta, RESULTS + Tabs, Standings & H2H ----
+  // ---- 3. Right Column: Set Pips, Rating Delta, RESULTS + Tabs, Standings ----
   const float rx0 = g.is_narrow ? g.ux(785.0f) : g.ux(1110.0f);
   const float rx1 = g.is_narrow ? g.ux(1395.0f) : g.ux(1864.0f);
   const float rw = rx1 - rx0;
@@ -584,36 +531,6 @@ inline void draw_results(ImDrawList* dl, const theme::Fonts& fonts, assets::Disc
       draw_stat(b.x - 24.0f * u, b_dmg, is_winner ? tok::signal(ra) : tok::paper(ra));
 
       ry += row_h + row_gap;
-    }
-
-    // ---- 1v1 Head-to-Head Split Bars (KOs, Damage Dealt, Self-Destructs) ----
-    if (pcount == 2) {
-      ry += 18.0f * u;
-      const MuRuiResultsPlayer& pL = res.players[order[0]];
-      const MuRuiResultsPlayer& pR = res.players[order[1]];
-      const ImU32 colL = theme::port_bright(pL.port, is_teams ? (int)pL.team : -1, pL.is_cpu != 0);
-      const ImU32 colR = theme::port_bright(pR.port, is_teams ? (int)pR.team : -1, pR.is_cpu != 0);
-
-      // Section label + player side key
-      const Type kt = theme::role(fonts, Role::Mono, u, 15.0f);
-      theme::draw_text(dl, kt, ImVec2(rx0, ry + 14.0f * u), tok::haze(content_a), "HEAD-TO-HEAD BREAKDOWN");
-      ry += 28.0f * u;
-
-      const float bar_box_h = 256.0f * u;
-      const ImVec2 box_a(rx0, ry), box_b(rx1, ry + bar_box_h);
-      theme::plate(dl, ImVec2(box_a.x + 6.0f * u, box_a.y + 6.0f * u),
-                   ImVec2(box_b.x + 6.0f * u, box_b.y + 6.0f * u), tok::void_(0.45f * content_a));
-      theme::plate(dl, box_a, box_b, tok::ink800(0.95f * content_a));
-      dl->AddRect(box_a, box_b, tok::ink600(0.8f * content_a), 0.0f, 0, 1.5f * u);
-
-      const float bx0 = box_a.x + 24.0f * u;
-      const float bx1 = box_b.x - 24.0f * u;
-      draw_h2h_bar(dl, fonts, u, bx0, bx1, box_a.y + 20.0f * u, "KOs",
-                   pL.kos, pR.kos, colL, colR, "", bars_t, content_a);
-      draw_h2h_bar(dl, fonts, u, bx0, bx1, box_a.y + 98.0f * u, "DAMAGE DEALT",
-                   (int)pL.damage_dealt, (int)pR.damage_dealt, colL, colR, "%", bars_t, content_a);
-      draw_h2h_bar(dl, fonts, u, bx0, bx1, box_a.y + 176.0f * u, "SELF-DESTRUCTS",
-                   pL.self_destructs, pR.self_destructs, colL, colR, "", bars_t, content_a);
     }
   } else {
     // ---- ADVANCED TAB: Replay Coach Analytics Structure ----
