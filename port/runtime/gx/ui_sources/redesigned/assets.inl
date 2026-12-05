@@ -865,6 +865,7 @@ struct HdAssetJob {
   uint8_t swatch_rgb[3] = {0, 0, 0};
   bool swatch_ok = false;
   int fallback_k = 4;     // Lanczos factor if Tier 1 + Tier 2 both miss
+  bool art_only = false;  // FighterPortrait: no Tier 2 3D render; the disc's art, enlarged (the doors)
   bool high_priority = true;
   int queue = -1;         // HdAssetWorker queue (0 high .. 3 lowest); -1 = from high_priority
   bool warm_only = false; // anim strips (art prewarm): fill the disk cache only, never decode a hit
@@ -961,7 +962,8 @@ inline void run_hd_asset_job(HdAssetJob& job) {
     }
 
     // Tier 2: Persistent disk-cached host-side 3D HSD model render from PlXx*.dat + GmRstM*.dat
-    if (!got && !costume_file.empty()) {
+    // (not for art_only: the select doors show the high-res costume art, owner 2026-12-05).
+    if (!got && !costume_file.empty() && !job.art_only) {
       const std::string ft_file = host::hsd_render::fighter_data_filename(job.id);
       const std::string rst_file = host::hsd_render::fighter_result_anim_filename(job.id);
       const std::string wait_file = host::hsd_render::fighter_wait_anim_filename(job.id);
@@ -2072,7 +2074,7 @@ class DiscAssetBank {
 
   // The fighter's 512 x 640 posed still (costume 0), the select's own slot.
   ImTextureData* title_still(int ckind, bool draw) {
-    CachedTex* e = csp_entry(ckind, 0, kQueuePrewarm);
+    CachedTex* e = csp_entry(ckind, 0, kQueuePrewarm, true);
     return title_take(e, draw, 256);
   }
 
@@ -2187,10 +2189,13 @@ class DiscAssetBank {
   }
 
   // The door still (hero portrait) slot for (ckind, costume), its request queued on `queue` the first time.
-  CachedTex* csp_entry(int ckind, int costume, int queue) {
+  // `rendered` false (the doors, VS splash, results): the disc's costume art in high resolution (a drop-in,
+  // a texture pack, else the Lanczos enlargement). True (the start screens): the 3D posed still, in a
+  // slot of its own (key + 1000).
+  CachedTex* csp_entry(int ckind, int costume, int queue, bool rendered = false) {
     if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
     const int c = std::clamp(costume, 0, 5);
-    auto& entry = csp_textures_[ckind * 8 + c];
+    auto& entry = csp_textures_[ckind * 8 + c + (rendered ? 1000 : 0)];
     if (entry.attempted) return &entry;
     entry.attempted = true;
     ensure_mnslchr();
@@ -2207,7 +2212,7 @@ class DiscAssetBank {
     }
     if (hd_assets_enabled()) {
       upload_hd_art(entry, std::move(img), HdAssetKind::FighterPortrait, ckind, c, 512, 640, 3, queue,
-                    tp_base, tp_mip);
+                    tp_base, tp_mip, !rendered);
     } else if (img.w > 0 && img.h > 0) {
       upload_menu_art(entry, std::move(img), 3);
     }
@@ -2294,7 +2299,7 @@ class DiscAssetBank {
   // off-thread via HdAssetWorker (Tier 1 overrides -> Tier 2 cached 3D render -> Tier 3 upscale).
   void upload_hd_art(CachedTex& entry, DecodedImage native_img, HdAssetKind kind, int id, int costume,
                      int target_w, int target_h, int fallback_k, int queue,
-                     const std::string& tp_base, const std::string& tp_mip) {
+                     const std::string& tp_base, const std::string& tp_mip, bool art_only = false) {
     auto job = std::make_shared<HdAssetJob>();
     job->kind = kind;
     job->id = id;
@@ -2302,6 +2307,7 @@ class DiscAssetBank {
     job->target_w = target_w;
     job->target_h = target_h;
     job->fallback_k = fallback_k;
+    job->art_only = art_only;
     job->high_priority = (queue == kQueueHigh);
     job->queue = queue;
     job->disc_reader = disc_reader_;
