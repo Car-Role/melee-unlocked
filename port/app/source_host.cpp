@@ -11,6 +11,7 @@
 #include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
 #include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
+#include "flow_trace.h"   // MELEE_TEST_FLOW_TRACE: tools/flow_audit.py
 #include "layer_fingerprint.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_paths.h"
@@ -6212,7 +6213,10 @@ MuHostApi make_host() {
   h.hud_pro_tag = h_hud_pro_tag;
   // version 41: optional Redesigned UI refresh (mu_redesigned_ui.h)
   h.redesigned_ui_flags = []() -> uint32_t { return gx::redesigned_ui::game_flags(); };
-  h.redesigned_ui_snapshot = [](const MuRedesignedUiSnapshot* snap) { gx::redesigned_ui::publish_snapshot(snap); };
+  h.redesigned_ui_snapshot = [](const MuRedesignedUiSnapshot* snap) {
+    host::flow_trace::snapshot(snap);
+    gx::redesigned_ui::publish_snapshot(snap);
+  };
   return h;
 }
 

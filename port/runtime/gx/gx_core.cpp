@@ -1,6 +1,7 @@
 #include <chrono>
 #include <string>
 #include "test_env.h"
+#include "flow_trace.h"   // MELEE_TEST_FLOW_TRACE: tools/flow_audit.py
 #include "render_observer.h"
 // GX command processor: FIFO -> register state -> captured frames.
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -996,6 +997,7 @@ void bp_write(uint32_t value) {
           static uint16_t last_scene = 0xFFFF;
           const uint16_t scene = (uint16_t)(g_frame.scene_major << 8 | g_frame.scene_minor);
           if (scene != last_scene) { host::log("scene: major %02X minor %02X (frame %llu)", g_frame.scene_major, g_frame.scene_minor, (unsigned long long)g_frame.sequence); host::note_scene_memory(); last_scene = scene; }
+          host::flow_trace::frame(g_frame.sequence, g_frame.scene_major, g_frame.scene_minor);
           static int last_match = -1;
           const int in_match = frame_in_app_match(g_frame) ? 1 : 0;
           if (in_match != last_match) {
