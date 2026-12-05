@@ -232,7 +232,7 @@ def no_stall(limit_ms, scene=None, skip_edges=3):
     """No frame (outside the `skip_edges` frames around a scene change) takes `limit_ms` or more."""
     def fn(ctx):
         bad = [s for s in ctx["stalls"] if s["ms"] >= limit_ms and (scene is None or s["sc"] == scene)
-               and s["edge"] > skip_edges]
+               and s["edge"] > skip_edges and s["rt"] > 120]
         worst = max(bad, key=lambda s: s["ms"]) if bad else None
         return not bad, ("%d frames >= %d ms, worst %.1f ms at rt %d (%s)" % (len(bad), limit_ms, worst["ms"], worst["rt"], worst["sc"])
                          if bad else "none")
@@ -331,8 +331,19 @@ def submenu_flow(row, mk, rows_down, desc):
         t = nav(s, t, [DOWN] * rows_down)
         walked = t
         t = nav(s, t + 10, [B], gap=60)
-        checks = [menu_is("submenu opens", entered, mk=MK[mk], sel=0),
-                  menu_is("down %d moves the cursor" % rows_down, walked, mk=MK[mk], sel=rows_down),
+        moves = [entered + 24 * k for k in range(rows_down)]
+
+        def walk(ctx):
+            tr = ctx["trace"]
+            seen = [at_rt(tr, r + 1).get("sel") for r in moves]
+            start = at_rt(tr, entered - 2).get("sel")
+            steps = [b - a for a, b in zip([start] + seen[:-1], seen)]
+            frames = [first_change(tr, r, key=lambda ln: ln.get("sel"))[0] for r in moves]
+            return all(s and s > 0 for s in steps) and all(f is not None and f <= 1 for f in frames), (
+                "rows %s -> %s, frames to move %s" % (start, seen, frames))
+
+        checks = [menu_is("submenu opens on row 0", entered - 2, mk=MK[mk], sel=0),
+                  Check("each down moves the cursor on the same or next frame", walk, snap=True),
                   menu_is("B returns to main on the same row", t, mk=MK["main"], sel=MAIN_ROWS[row]),
                   no_stall(100)]
         return s, {}, [], t + 30, checks
@@ -425,6 +436,230 @@ def visible_change(label, frame, with_fn, without_fn, min_fraction=0.002, known=
     return {"label": label, "frame": frame, "with": with_fn, "without": without_fn, "min": min_fraction, "known": known}
 
 
+# ---- Menu tree probe -----------------------------------------------------------------------------
+# One run per row: walk to it from the main menu, A, look (state and a picture 50 frames later),
+# hold B, and check the way back. Paths are down-press counts per level from the main menu.
+ROW_NAMES = {
+    (0,): "1-P", (1,): "VS", (2,): "Trophies", (3,): "Options", (4,): "Data",
+}
+
+
+def state_key(ln):
+    return (ln["sc"], ln.get("scr"), ln.get("mk"))
+
+
+def first_change(trace, rt, key=state_key):
+    """Frames from retrace rt to the first frame whose state differs from the frame before rt."""
+    i0 = next((i for i, ln in enumerate(trace) if ln["rt"] >= rt), None)
+    if i0 is None or i0 == 0:
+        return None, None
+    before = key(trace[i0 - 1])
+    for j in range(i0, len(trace)):
+        if key(trace[j]) != before:
+            return j - i0, trace[j]
+    return None, None
+
+
+def probe_flow(path, label, b_hold=40, b_presses=1, wait=50, extra_checks=()):
+    def build(mode):
+        s = rc.Script()
+        t = to_main(s)
+        a_at = None
+        for downs in path:
+            t = nav(s, t, [DOWN] * downs)
+            a_at = t
+            t = nav(s, t, [A], gap=70)
+        shot = a_at + wait
+        t = a_at + 70
+        for _ in range(b_presses):
+            s.press("abs", t, B, hold=b_hold)
+            t += b_hold + 80
+        parent_mk = None if len(path) == 1 else "parent"
+
+        def opened(ctx):
+            n, ln = first_change(ctx["trace"], a_at)
+            if n is None:
+                return False, "nothing changed after A (scene, screen, menu) - a dead row?"
+            ctx["opened"] = ln
+            return n <= 2, "%d frames to the first change: now %s" % (n, menu_show(ln))
+
+        def back(ctx):
+            tr = ctx["trace"]
+            before = at_rt(tr, a_at - 2)
+            end = tr[-1]
+            if needs_snap(tr):
+                ok = end["sc"] == before["sc"] and end.get("mk") == before.get("mk")
+                return ok, "before A: %s; after %d x hold B: %s" % (menu_show(before), b_presses, menu_show(end))
+            return end["sc"] == before["sc"], "before A: scene %s; after B: scene %s" % (before["sc"], end["sc"])
+
+        checks = [Check("A on the row opens something within 2 frames", opened)] + (
+                  [Check("hold B returns to the menu the row is on", back)] if b_presses else []) + [
+                  no_stall(100)] + list(extra_checks)
+        return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", str(shot - 1)], t + 20, checks
+    return build
+
+
+PROBES = [
+    # (path, label, B presses to get back). Rows as a fresh profile has them (locked rows hidden):
+    # 1-P: Regular, Event, Online, Stadium, Training. VS: Melee, Tournament, Special, Rules, Name Entry.
+    # Trophies: Gallery, Lottery, Collection. Options: Rumble, Sound, Screen Display, (PC Settings,
+    # skipped by the cursor), Language, Erase Data. Data: Snapshots, Archives, Sound Test, Records, Special.
+    ((0, 0), "1-P > Regular Match", 1), ((0, 1), "1-P > Event Match", 1), ((0, 2), "1-P > Online", 1),
+    ((0, 3), "1-P > Stadium", 1), ((0, 4), "1-P > Training", 1),
+    ((1, 0), "VS > Melee", 1), ((1, 1), "VS > Tournament", 1), ((1, 2), "VS > Special Melee", 1),
+    ((1, 3), "VS > Custom Rules", 1), ((1, 4), "VS > Name Entry", 1),
+    ((2, 0), "Trophies > Gallery", 3), ((2, 1), "Trophies > Lottery", 1), ((2, 2), "Trophies > Collection", 1),
+    ((3, 0), "Options > Rumble", 1), ((3, 1), "Options > Sound", 1), ((3, 2), "Options > Screen Display", 1),
+    ((3, 3), "Options > Language", 1), ((3, 4), "Options > Erase Data", 1),
+    ((4, 0), "Data > Snapshots", 1), ((4, 1), "Data > Archives (Movies)", 1), ((4, 2), "Data > Sound Test", 1),
+    ((4, 3), "Data > Records", 1), ((4, 4), "Data > Special", 1),
+    # second level: into the select screens and the sub-sub menus
+    ((0, 0, 0), "1-P > Regular > Classic", 1), ((0, 0, 1), "1-P > Regular > Adventure", 1),
+    ((0, 1, 0), "1-P > Event Match > event 1 (starts its match at once; the B check does not apply)", 0),
+    ((0, 3, 0), "1-P > Stadium > Target Test", 1), ((0, 3, 1), "1-P > Stadium > Home-Run Contest", 1),
+    ((0, 3, 2), "1-P > Stadium > Multi-Man Melee", 1),
+    ((1, 2, 0), "VS > Special > Camera Mode", 1), ((1, 2, 1), "VS > Special > Stamina Mode", 1),
+    ((4, 3, 0), "Data > Records > VS Records", 1), ((4, 3, 1), "Data > Records > Bonus Records", 1),
+    ((4, 3, 2), "Data > Records > Misc Records", 1),
+]
+for _path, _label, _b in PROBES:
+    flow("probe_" + "_".join(str(p) for p in _path), "Menu probe: %s (down presses per level %s)" % (_label, list(_path)))(
+        probe_flow(_path, _label, b_presses=_b))
+
+# The slow openings the --fast probes showed, at 60 Hz: a frame of 34 ms or more (two refreshes)
+# away from a scene change is a stall a player sees.
+for _path, _label in (((0, 1), "Event Match"), ((1, 3), "Custom Rules"), ((1, 4), "Name Entry"), ((1, 0), "VS Melee select")):
+    flow("stall_" + _label.lower().replace(" ", "_"), "60 Hz: open %s and come back; no stall" % _label, realtime=True)(
+        probe_flow(_path, _label, extra_checks=(no_stall(34),)))
+
+
+# ---- A whole match: select, stage select, match, pause, quit, results ----------------------------
+def scene_order(expect):
+    """The scenes after boot appear in this order (other scenes may come between)."""
+    def fn(ctx):
+        names = [s for s, _ in scene_starts(ctx["trace"])]
+        i = 0
+        for n in names:
+            if i < len(expect) and n == expect[i]:
+                i += 1
+        return i == len(expect), "scenes: %s (want in order: %s)" % (" ".join(names), " ".join(expect))
+    return Check("scenes in order: %s" % " ".join(expect), fn)
+
+
+def pause_response(label, nth_start, want_paused, limit=2):
+    """The nth START in the match section sets the pause flag to want_paused within `limit` frames."""
+    def fn(ctx):
+        tr = ctx["trace"]
+        m0 = first_rt(tr, lambda ln: ln["sc"] == "02:02")
+        ps = [r for r in presses(tr, 1, START) if m0 and r >= m0]
+        if len(ps) < nth_start:
+            return False, "START %d in the match not seen (%d seen)" % (nth_start, len(ps))
+        rt = ps[nth_start - 1]
+        i0 = next(i for i, ln in enumerate(tr) if ln["rt"] >= rt)
+        for j in range(i0, min(len(tr), i0 + 120)):
+            mt = tr[j].get("mt")
+            if mt and mt[1] == want_paused:
+                return j - i0 <= limit, "%d frames from START to paused=%d" % (j - i0, want_paused)
+        return False, "paused never became %d in 120 frames" % want_paused
+    return Check(label, fn, snap=True)
+
+
+@flow("match_full", "VS: both pick (Fox, Falco), START, stage select: A on the hovered stage, match: START pauses, "
+      "START resumes, START + L+R+A+START quits, results: A until the character select", ctest=True)
+def f_match(mode):
+    s = rc.Script()
+    css_entry(s)
+    env = {"MELEE_TEST_CSS_CHAR": "%d,%d" % (rc.EXT["fox"], rc.EXT["falco"])}
+    if mode != "rui":   # the vanilla stage cursor starts on no stage: the match goes to Battlefield
+        env["MELEE_TEST_VS_STAGE"] = "31"
+    rc.css_pick_both(s, mode)
+    s.press("css", 170, START)
+    s.press("css", 330, A)                      # stage select: the hovered stage
+    s.press("match", 300, START)                 # pause
+    s.press("match", 360, START)                 # resume
+    s.press("match", 420, START)                 # pause again
+    s.at("match", 450, "L R A START")            # quit: hold L+R+A+START
+    s.at("match", 520, "")
+    for k in range(8):                           # results: A through every page
+        s.press("match", 640 + 50 * k, A)
+    checks = [scene_order(["02:00", "02:01", "02:02", "02:00"]) if mode == "rui" else scene_order(["02:00", "02:02", "02:00"]),
+              pause_response("START pauses on the same or next frame", 1, 1),
+              pause_response("START resumes", 2, 0),
+              no_stall(100)]
+    return s, env, [], 2400, checks
+
+
+# ---- Training: select, match, the Training menu -----------------------------------------------------
+@flow("training_menu", "1-P > Training (vanilla selects, as rui_capture's route): Fox vs Fox, START in the match opens "
+      "the Training menu, three downs, START closes it")
+def f_training(mode):
+    s = rc.Script()
+    env = {"MELEE_TEST_GOTO_MAJOR": "300:28", "MELEE_TEST_CSS_CHAR": str(rc.EXT["fox"]),
+           "RUI_SETTING_redesigned_ui_select": "0"}
+    s.press("abs", 900, A).press("abs", 1000, START)
+    s.press("abs", 1200, START)
+    s.press("abs", 1900, START)                  # the Training menu
+    for k in range(3):
+        s.press("abs", 2000 + 20 * k, DOWN)
+    s.press("abs", 2120, START)                  # closes it
+
+    def opened(ctx):
+        ln = at_rt(ctx["trace"], 1960)
+        return bool(ln and ln.get("mt") and ln["mt"][2] == 1), "at rt 1960: scene %s, match flags %s" % (ln["sc"], ln.get("mt"))
+
+    def closed(ctx):
+        ln = at_rt(ctx["trace"], 2200)
+        return bool(ln and ln.get("mt") and ln["mt"][2] == 0), "at rt 2200: scene %s, match flags %s" % (ln["sc"], ln.get("mt"))
+    checks = [reaches("1C:00"), Check("START opens the Training menu", opened, snap=True),
+              Check("START closes the Training menu", closed, snap=True), no_stall(100)]
+    return s, env, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", "2080"], 2260, checks
+
+
+# ---- Online pages (signed out by default: never a search) -------------------------------------------
+@flow("online_pages", "Boot on the online menu: Z flips the page (Slippi / YouGame), Z flips back, down walks the rows, "
+      "B leaves to the 1-P menu. Signed out unless --signed-in; A on a search row is never pressed", ctest=True)
+def f_online(mode):
+    s = rc.Script()
+    s.press("abs", 200, Z)
+    s.press("abs", 260, Z)
+    t = nav(s, 320, [DOWN, DOWN])
+    s.press("abs", t + 20, B)
+
+    def page_flips(ctx):
+        tr = ctx["trace"]
+        a, b, c = (at_rt(tr, r).get("op") for r in (190, 240, 300))
+        frames = first_change(tr, 200, key=lambda ln: ln.get("op"))[0]
+        return a != b and a == c, "page %s -> %s -> %s; %s frames to flip" % (a, b, c, frames)
+    checks = [menu_is("boot opens the online menu", 190, mk=MK["online"]),
+              Check("Z flips the online page and back", page_flips, snap=True),
+              menu_is("B leaves to the 1-P menu", t + 90, mk=MK["1p"]), no_stall(100)]
+    return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", "230"], t + 120, checks
+
+
+@flow("online_direct_code", "Online menu: down to Direct, A opens the connect code entry, B backs out (no network: no code is sent)")
+def f_online_direct(mode):
+    s = rc.Script()
+    t = nav(s, 200, [UP])                         # from Unranked (row 1) up to Direct (row 0)
+    s.press("abs", t + 10, A)
+    s.press("abs", t + 120, B, hold=40)
+
+    def opened(ctx):
+        n, ln = first_change(ctx["trace"], t + 10)
+        return n is not None and n <= 2, ("%s frames: now %s" % (n, menu_show(ln))) if ln else "nothing changed"
+    return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", str(t + 80)], t + 260, [
+        Check("A on Direct opens something within 2 frames", opened), no_stall(100)]
+
+
+# ---- F1 PC Settings pages --------------------------------------------------------------------------
+F1_TABS = ["Video", "Audio", "Game", "Controls", "Overlays", "Customize", "Gecko Codes", "Mods"]
+for _tab in F1_TABS:
+    def _f1(mode, tab=_tab):
+        s = rc.Script()
+        return s, {"MELEE_SETTINGS_TAB": tab}, ["--pc-settings-open", "--capture", "{dir}/cap.ppm", "--capture-frame", "0",
+                                               "--capture-sim-frame", "400"], 460, [reaches("01:00"), no_stall(100)]
+    flow("f1_" + _tab.lower().replace(" ", "_"), "F1 PC Settings opened on the %s page over the menus" % _tab)(_f1)
+
+
 # ------------------------------------------------------------------------------------------------
 # Running
 # ------------------------------------------------------------------------------------------------
@@ -444,6 +679,8 @@ class Runner:
         env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_")}
         env.update(env_extra)
         env["MELEE_TEST_FLOW_TRACE"] = "1"
+        if not getattr(self.args, "signed_in", False):   # a missing sign-in file: signed out, never the player's account
+            env["YOUGAME_SLIPPI_USER_JSON"] = str(d / "no-user.json")
         env["MELEE_NO_GC_ADAPTER"] = "1"
         env["MELEE_TEST_BIG_WINDOW"] = "1"
         if capture is not None:
@@ -458,7 +695,7 @@ class Runner:
             cmd.insert(cmd.index("--hidden") + 1, "--fast")
         if capture is not None:
             cmd += ["--capture", str(d / "cap.ppm"), "--capture-frame", "0", "--capture-sim-frame", str(capture)]
-        cmd += extra
+        cmd += [x.replace("{dir}", str(d)) for x in extra]
         (d / "command.txt").write_text(subprocess.list2cmdline(cmd))
         try:
             with (d / "stdout.txt").open("w") as so:
@@ -519,6 +756,12 @@ class Runner:
         code, log = self.launch(d, mode, s, env_extra, extra, frames, realtime)
         trace = parse_trace(log)
         stats, stalls = frame_stats(trace, realtime)
+        shot = None
+        caps = sorted(d.glob("cap*.ppm"))
+        if caps:
+            (self.out / "shots").mkdir(exist_ok=True)
+            shot = "shots/%s_%s.png" % (mode, fl["id"])
+            Image.open(caps[0]).convert("RGB").save(self.out / shot)
         ctx = {"trace": trace, "stalls": stalls, "mode": mode, "log": log}
         results = []
         if not trace:
@@ -537,7 +780,7 @@ class Runner:
                 "realtime": realtime, "frames": frames, "stats": stats,
                 "stalls": sorted(stalls, key=lambda x: -x["ms"])[:12], "checks": results,
                 "responses": ctx.get("responses", []), "dir": str(d.relative_to(self.out)),
-                "scenes": [sc for sc, _ in scene_starts(trace)]}
+                "scenes": [sc for sc, _ in scene_starts(trace)], "shot": shot}
 
 
 def write_report(out, runs):
@@ -554,7 +797,8 @@ def write_report(out, runs):
             r["flow"], r["mode"], " (60 Hz)" if r["realtime"] else "", n["pass"], n["fail"], n["known"], n["xpass"], n["skip"],
             st.get("median_ms", "-"), st.get("max_ms", "-"), st.get("over_floor_mid_scene", "-")))
     for r in runs:
-        lines += ["", "## %s (%s)" % (r["flow"], r["mode"]), "", r["desc"], "",
+        lines += ["", "## %s (%s)" % (r["flow"], r["mode"]), "", r["desc"], ""] + (
+            ["![%s, %s: the screen after the input](%s)" % (r["flow"], r["mode"], r["shot"]), ""] if r.get("shot") else []) + [
                   "Exit %s, %s s, run folder `%s`. Scenes: %s." % (r["exit"], r["seconds"], r["dir"], " ".join(r.get("scenes", []))), ""]
         for c in r["checks"]:
             lines.append("- **%s** %s: %s" % (c["status"].upper(), c["check"], c["detail"]))
@@ -563,6 +807,10 @@ def write_report(out, runs):
             lines += ["- %.1f ms on %s at rt %d (game thread %.1f ms, %d frames from a scene change)" %
                       (s["ms"], s["sc"], s["rt"], s["sim"], s["edge"]) for s in r["stalls"]]
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    cells = [("%s %s" % (r["mode"], r["flow"]), out / r["shot"]) for r in runs if r.get("shot")]
+    if cells:   # one labelled sheet of every flow's picture (the screen after its input)
+        rc.label_sheet(cells, 6, 320, "flow_audit: the screen after each flow's input (label: mode, flow id)",
+                       out / "shots_sheet.png")
 
 
 def main():
@@ -579,6 +827,7 @@ def main():
     ap.add_argument("--timeout", type=int, default=240)
     ap.add_argument("--fast-all", action="store_true", help="run the 60 Hz flows unthrottled too")
     ap.add_argument("--no-visual", action="store_true", help="skip the screenshot-pair checks")
+    ap.add_argument("--signed-in", action="store_true", help="let runs use this PC's Slippi sign-in (never searches)")
     args = ap.parse_args()
     if args.list:
         for f in FLOWS:

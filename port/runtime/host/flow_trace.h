@@ -38,8 +38,9 @@ inline State& state() { static State s; return s; }
 inline void snapshot(const MuRedesignedUiSnapshot* s) {
   if (!enabled() || !s) return;
   char buf[256];
-  int n = std::snprintf(buf, sizeof buf, "scr=%u mk=%u sel=%u rows=%u css=%u",
-                        s->screen, s->menu_kind, s->menu_selection, s->menu_item_count, s->css_active);
+  int n = std::snprintf(buf, sizeof buf, "scr=%u mk=%u sel=%u rows=%u op=%u on=%u css=%u",
+                        s->screen, s->menu_kind, s->menu_selection, s->menu_item_count, s->menu_online_page,
+                        s->menu_online_connected, s->css_active);
   for (int p = 0; p < 4 && n > 0 && n < (int)sizeof buf; ++p) {
     const MuRuiCssPort& d = s->css_ports[p];
     // kind / character / locked / CPU level / team / holding the coin / slider or tag list open
