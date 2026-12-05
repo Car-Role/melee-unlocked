@@ -1509,6 +1509,7 @@ static void mu_f4_door_menu(int mine)
     struct CSSCursorData* hand = mnCharSel_804A0BC0[mine];
     int i;
     if (mu_f4_doubles() || !hand || mu_lobby_menu_door() >= 0 || !(HSD_PadCopyStatus[mine].trigger & HSD_PAD_X)) return;
+    if (!(mu_f4.view.flags & MU_LOBBY_F_BETA)) return;   /* the beta's (KP2) */
     if (mu_f4.view.flags & MU_LOBBY_F_STARTED) return;
     for (i = 0; i < mu_f4_doors_open(); ++i) {
         if (i == mine || mu_f4.view.seats[i].kind != MU_LOBBY_KIND_HUMAN || mu_f4_over_door(i, hand->xC, hand->x10) != 1) continue;
@@ -1791,13 +1792,10 @@ static void mu_f4_text_make(void)
         /* Six cards: under each card's middle, on Melee's spacing for the six (mncharsel.c MU_CSS6_LEFT and
          * MU_CSS6_SPACING, 10.25 world units, 106.5 here), in the cards' own 0.66 width. */
         const int six = mu_f4_doors_built() == 6;
-        /* Six doors: the owner's IV2 (kick1204.py, a 1280 x 960 capture): "Invite" in the middle of the door's bar
-         * (y 845-876), 20 px letters. Measured on the build, the line drew 31 px right of the door's middle,
-         * 8 px high and 1.29 times too small (106.5 of these units are 171.5 px there). */
-        const float x = six ? -259.25f + 106.5f * i
+        const float x = six ? -240.0f + 106.5f * i
                             : mu_skin_pos_set[i] ? MU_TE_SHIELD_X(mu_skin_pos[i].x) : -240.0f + 160.0f * i;
-        const float y = six ? 201.0f : 196.0f;
-        const float size = six ? 0.34f : 0.4f;
+        const float y = 196.0f;
+        const float size = six ? 0.4f * 0.66f : 0.4f;
         mu_f4.line[2 + i] = HSD_SisLib_803A6B98(text, x, y, " ");
         HSD_SisLib_803A7548(text, mu_f4.line[2 + i], size, size);
     }
@@ -2225,12 +2223,12 @@ static void mu_f4_texts(int mine)
         if (v && (v->flags & MU_LOBBY_F_KNOWN) && v->host_seat < v->seat_count &&
             v->seats[v->host_seat].kind == MU_LOBBY_KIND_HUMAN && v->seats[v->host_seat].name[0]) {
             /* the host's name alone, the code friends type (owner 12-04: no words "Room code"); copied by hand, as the decomp's MSL has no formatter */
-            /* Owner's pick C2 (lobby1203): "<host>'s room", in the banner's middle, white. */
+            /* The beta (owner's pick C2, lobby1203): "<host>'s room", in the banner's middle, white. */
             static const char suffix[] = "'s room";
             const char* s = v->seats[v->host_seat].name;
             int k = 0, j;
             while (k < (int) MU_LOBBY_NAME && k < (int) (sizeof code_line - sizeof suffix) && s[k]) { code_line[k] = s[k]; ++k; }
-            for (j = 0; suffix[j]; ++j) code_line[k++] = suffix[j];
+            if (v->flags & MU_LOBBY_F_BETA) for (j = 0; suffix[j]; ++j) code_line[k++] = suffix[j];
             code_line[k] = 0;
             top[n++] = code_line;
         }
@@ -2244,13 +2242,26 @@ static void mu_f4_texts(int mine)
             const char* shown = n == 0 ? "" : top[(mu_friends_css_frames / 180) % n];
             static const GXColor gold = { 0xF8, 0xD8, 0x1C, 0xFF }, white = { 0xFF, 0xFF, 0xFF, 0xFF };
             mu_f4_line(1, shown);
-            if (mu_f4.text != NULL)   /* white, as the owner's C2 draws "<host>'s room" (R2-D's gold code came before it) */
-                HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[1], &white);
-            (void) gold;
+            if (mu_f4.text != NULL)   /* the beta: white, as the owner's C2; else the room code in gold (R2-D) */
+                HSD_SisLib_803A74F0(mu_f4.text, mu_f4.line[1], (v && (v->flags & MU_LOBBY_F_BETA)) || shown != code_line ? &white : &gold);
         }
         {   /* Melee's own title hides while the room has a line of its own there, and comes back otherwise. */
             extern HSD_Text* mu_css_vs_title;
             if (mu_css_vs_title != NULL && mu_friends_css_frames >= 2) mu_css_vs_title->hidden = n > 0 && !mu_lobby_curtain();
+        }
+    }
+    {   /* The beta, six doors (owner's pick IV2, a 1280 x 960 capture): each door's line in the middle of its bar (y 845-876),
+         * 20 px letters. 1.0.59's line drew 31 px right of the middle, 8 px high and 1.29 times smaller (106.5 of these
+         * units are 171.5 px there). Placed again whenever the beta or the door count changes. */
+        static int placed = -1;
+        const int six = mu_f4_doors_built() == 6, want = six ? (v && (v->flags & MU_LOBBY_F_BETA) ? 2 : 1) : 0;
+        if (mu_f4.text != NULL && want != placed) {
+            for (i = 0; six && i < 6; ++i) {
+                const float size = want == 2 ? 0.34f : 0.4f * 0.66f;
+                HSD_SisLib_803A746C(mu_f4.text, mu_f4.line[2 + i], (want == 2 ? -259.25f : -240.0f) + 106.5f * i, want == 2 ? 201.0f : 196.0f);
+                HSD_SisLib_803A7548(mu_f4.text, mu_f4.line[2 + i], size, size);
+            }
+            placed = want;
         }
     }
     for (i = 0; i < mu_f4_doors_built(); ++i) {
@@ -2267,8 +2278,10 @@ static void mu_f4_texts(int mine)
                 sprintf(buf, "%s", i == mu_f4_inviting_door(v, mine) ? "Inviting..." : "Invite");
             else if (s->kind == MU_LOBBY_KIND_CPU)
                 sprintf(buf, "CPU Lv %u", (unsigned) s->level);
-            else if (s->kind == MU_LOBBY_KIND_HUMAN)   /* owner's pick KP2: a person's door says Message (X opens its menu) */
+            else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))   /* the beta (KP2): Message, X opens its menu */
                 sprintf(buf, "%s", "Message");
+            else if (s->route != MU_LOBBY_ROUTE_NONE)   /* a person's link, only once it is up */
+                sprintf(buf, "%s %ums", mu_lobby_route_text(s->route), (unsigned) s->rtt_ms);
         }
         mu_f4_line(2 + i, buf);
     }

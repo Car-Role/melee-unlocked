@@ -19,6 +19,7 @@
 #include "slippi_arena.h"   // the Lobby: a typed code under YouGame by code (note_direct_code)
 #include "yougame_lobby_setup.h"
 #include "yougame_lobby_screen.h"
+#include "../host/lobby_beta.h"
 #include "yougame_unranked.h"
 #include "yougame_mode_policy.h"
 #include "online_rows.h"
@@ -4287,7 +4288,8 @@ static bool lobby_command(const uint8_t* p, uint32_t n, std::vector<uint8_t>& q)
     flags.arm = g_lobby_arm;
     flags.note = lobby.note;
     flags.note_seq = lobby.note_seq;
-    const MuLobbyView v = lb::screen_view(cv, flags);
+    MuLobbyView v = lb::screen_view(cv, flags);
+    if (host::lobby_beta()) v.flags |= MU_LOBBY_F_BETA;   // the beta's room-screen pieces; off: 1.0.59's select
     g_six_door_lobby.store(v.seat_count == MU_LOBBY_SEATS && !(v.mode & MU_LOBBY_M_DOUBLES), std::memory_order_relaxed);
     q.resize(MU_LOBBY_VIEW_SIZE);
     return mu_lobby_view_encode(&v, q.data(), q.size()) == MU_LOBBY_VIEW_SIZE;

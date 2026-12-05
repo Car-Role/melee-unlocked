@@ -227,8 +227,9 @@ class Screen(unittest.TestCase):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
         self.assertIn('"Inviting..." : "Invite"', texts)
         self.assertIn('"CPU Lv %u"', texts)
-        # Owner's pick KP2 (12-04): a person's door says Message (X opens its menu); the link's route goes to the log.
-        self.assertIn('else if (s->kind == MU_LOBBY_KIND_HUMAN)', texts)
+        # The beta (owner's pick KP2, 12-04): a person's door says Message (X opens its menu); else 1.0.59's link.
+        self.assertIn('else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', texts)
+        self.assertIn('else if (s->route != MU_LOBBY_ROUTE_NONE)', texts)
         # Build 95: Doubles draws no door labels (build 96: its Slippi panel says it); every other select keeps them.
         self.assertIn('if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {', texts)
         invite = body(self.inc, 'static void mu_f4_invite(int mine)')

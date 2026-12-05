@@ -109,6 +109,7 @@
 #define MU_LOBBY_F_UNSUPPORTED 0x10 /* the room has no Friends lobby */
 #define MU_LOBBY_F_INVITING 0x20    /* the invite picker is open */
 #define MU_LOBBY_F_GUEST 0x40       /* an invite opened this lobby */
+#define MU_LOBBY_F_BETA 0x80        /* the launcher's "Beta: new lobby system" is on: the select draws the beta's pieces */
 
 /* mode (the view's third byte) */
 #define MU_LOBBY_M_SQUAD 0x10

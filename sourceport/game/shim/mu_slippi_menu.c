@@ -2050,6 +2050,8 @@ static void mu_lobby_menu_send(void)
     mu_lobby_send(m, sizeof m);
 }
 int mu_lobby_menu_door(void) { return lobby.menu_door - 1; }
+/* The launcher's "Beta: new lobby system" is on (the room's view says so): the select draws the beta's pieces. */
+int mu_lobby_beta(void) { return lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_BETA) != 0; }
 void mu_lobby_menu_open(int door, u16 held)
 {
     if (door < 0 || door >= MU_LOBBY_SEATS) return;
