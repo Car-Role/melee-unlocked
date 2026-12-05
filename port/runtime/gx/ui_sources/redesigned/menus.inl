@@ -1615,6 +1615,15 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
 
   const float top_h = 46.0f * u;
   const float bot_h = (is_cpu && cp.cpu_slider_open) ? 72.0f * u : 54.0f * u;
+  // Offline the hand reaches the game's own team button through a straight door map
+  // (css_door_warp_px), so the team chip is drawn on that button: from its left edge, as a fraction
+  // of the door. The costume pips give it the right of the bar (a team sets the costume's colour).
+  float team_frac = -1.0f;
+  if (snap.css_is_teams && !snap.css_is_online && port_idx >= 0 && port_idx < 4) {
+    const MuRuiCssDoorRects& zr = snap.css_door_zones[port_idx];
+    const float zw = zr.door[1] - zr.door[0];
+    if (zw > 1.0f && zr.team[1] > zr.team[0]) team_frac = std::clamp((zr.team[0] - zr.door[0]) / zw, 0.0f, 0.9f);
+  }
   const ImVec2 f0(d0.x, d0.y + top_h);
   const ImVec2 f1(d1.x, d1.y - bot_h);
 
@@ -1666,13 +1675,14 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
       if (!is_open && snap.css_is_teams) {
         static const char* kTeamNames[3] = {"RED", "BLUE", "GRN"};
         const char* tn = (team >= 0 && team < 3) ? kTeamNames[team] : "TEAM";
-        theme::draw_chip(dl, f, tn, ImVec2(tx, tmid + 12.0f * u), u,
+        const float chip_x = team_frac >= 0.0f ? std::max(tx, std::round(d0.x + team_frac * dw + 8.0f * u)) : tx;
+        theme::draw_chip(dl, f, tn, ImVec2(chip_x, tmid + 12.0f * u), u,
                          p_bright, tok::void_(enter_alpha), 24.0f, 15.0f);
       }
     }
 
     // Costume pips right-aligned (16x8u slanted blades)
-    if (!is_open && ckind >= 0 && !is_ranked_face) {
+    if (!is_open && ckind >= 0 && !is_ranked_face && team_frac < 0.0f) {
       const int n_cost = (cp.costume_count > 0 && cp.costume_count <= 6)
                              ? (int)cp.costume_count
                              : theme::default_costume_count(ckind);
@@ -2498,20 +2508,22 @@ inline CssRoster css_roster(const theme::SwissGrid& g) {
 
 // The hand below the roster (CSS doors). The game hit-tests the hand against its own vanilla door
 // zones (toggle, team, name tag, CPU slider), which it publishes in css_door_zones. The doors here
-// sit somewhere else, so one roster-wide stretch put the HMN/CPU toggle 80u above and 140u left of
-// the drawn chip: A on the chip did nothing. Below the roster the hand is drawn through a per-door
-// map instead, so each vanilla zone lands on the part of the door that shows it. The roster tests
-// the coin point (hand + MU_RUI_CSS_HAND_TO_TIP), where the arrow tip is drawn; the door zones test
-// the hand point itself, so in the doors the tip is drawn where the hand maps. The top bar is
-// the toggle (port chip + kind) and then the team chip; the bottom bar is the name tag, or the CPU
-// slider on a CPU door. A band under the roster blends the two maps, so the arrow never jumps.
+// sit somewhere else, so below the roster the hand is drawn through a door map: each vanilla door
+// rectangle lands on its drawn door, and the gap between two vanilla doors on the gap between the
+// drawn ones. The map is straight in each door (owner 2026-12-05): one speed across a door and one
+// down it, and moving straight down never moves the hand sideways. (A per-zone map before this
+// crawled over the gap between the HMN and team buttons, then ran at twice the speed, and leaned
+// as it went down.) The drawn controls follow the zones instead: the HMN toggle is the left 48% of
+// the top bar, the team chip (Teams) is drawn on the game's team button, and the name tag and the
+// CPU slider sit in the bottom bar where the zones land. The roster tests the coin point (hand +
+// MU_RUI_CSS_HAND_TO_TIP), where the arrow tip is drawn; the door zones test the hand point itself,
+// so in the doors the tip is drawn where the hand maps. A band under the roster blends the two
+// maps, so the arrow never jumps.
 struct CssDoorWarp {
   bool valid = false;
   int n = 0;
   float dx0[4]{}, dx1[4]{};
-  float dy0 = 0.0f, dy1 = 0.0f, top_h = 0.0f;
-  float bot_h[4]{};
-  bool cpu[4]{};
+  float dy0 = 0.0f, dy1 = 0.0f;
   MuRuiCssDoorRects z[4]{};
 };
 
@@ -2530,33 +2542,18 @@ constexpr float kCssWarpBlendWy = 0.8f;       // tip travel under the roster ove
 inline ImVec2 css_door_warp_px(const CssDoorWarp& w, float wx, float wy, ImVec2 roster_px) {
   const float tip_wy = wy + MU_RUI_CSS_HAND_TO_TIP_Y;
   if (!w.valid || w.n <= 0 || tip_wy >= kCssRosterBottomWy) return roster_px;
-  // The door the hand is over: split halfway between one door's right edge and the next one's left.
-  int k = 0;
-  while (k < w.n - 1 && wx > 0.5f * (w.z[k].door[1] + w.z[k + 1].door[0])) ++k;
-  const MuRuiCssDoorRects& z = w.z[k];
-  const float dw = w.dx1[k] - w.dx0[k];
-
-  // y: toggle top -> door top; toggle bottom -> top bar bottom; the bottom bar's zone -> bottom bar.
-  const float* bz = w.cpu[k] ? z.slider : z.tag;
-  const float yk[4] = {-z.toggle[2], -z.toggle[3], -bz[2], -bz[3]};
-  const float yv[4] = {w.dy0, w.dy0 + w.top_h, w.dy1 - w.bot_h[k], w.dy1};
-  const bool y_ok = yk[0] < yk[1] && yk[1] < yk[2] && yk[2] < yk[3];
-  const float py = y_ok ? css_pwl(-wy, yk, yv, 4)
-                        : w.dy0 + (z.door[2] - wy) / std::max(1.0f, z.door[2] - z.door[3]) * (w.dy1 - w.dy0);
-
-  // x on the top bar: toggle -> port chip + kind (left 36%), team -> the rest of the bar.
-  const float xk[4] = {z.toggle[0], z.toggle[1], z.team[0], z.team[1]};
-  const float xv[4] = {w.dx0[k], w.dx0[k] + 0.36f * dw, w.dx0[k] + 0.37f * dw, w.dx1[k]};
-  const bool xt_ok = xk[0] < xk[1] && xk[1] < xk[2] && xk[2] < xk[3];
-  const float lin_k[2] = {z.door[0], z.door[1]};
-  const float lin_v[2] = {w.dx0[k], w.dx1[k]};
-  const float x_top = xt_ok ? css_pwl(wx, xk, xv, 4) : css_pwl(wx, lin_k, lin_v, 2);
-  // x on the bottom bar: its zone spans the bar.
-  const float bk[2] = {bz[0], bz[1]};
-  const float x_bot = (bz[1] > bz[0] + 0.5f) ? css_pwl(wx, bk, lin_v, 2) : css_pwl(wx, lin_k, lin_v, 2);
-  const float body0 = w.dy0 + w.top_h, body1 = w.dy1 - w.bot_h[k];
-  const float sb = std::clamp((py - body0) / std::max(1.0f, body1 - body0), 0.0f, 1.0f);
-  const float px = x_top + (x_bot - x_top) * sb;
+  // x: through every door's two edges, so a door and the gap after it each have one speed.
+  float xs[8], xv[8];
+  for (int k = 0; k < w.n; ++k) {
+    xs[2 * k] = w.z[k].door[0];
+    xs[2 * k + 1] = w.z[k].door[1];
+    xv[2 * k] = w.dx0[k];
+    xv[2 * k + 1] = w.dx1[k];
+  }
+  const float px = css_pwl(wx, xs, xv, 2 * w.n);
+  // y: the vanilla door's top and bottom (the same for every door) on the drawn door's.
+  const MuRuiCssDoorRects& z = w.z[0];
+  const float py = w.dy0 + (z.door[2] - wy) / std::max(1.0f, z.door[2] - z.door[3]) * (w.dy1 - w.dy0);
 
   const float s = std::clamp((kCssRosterBottomWy - tip_wy) / kCssWarpBlendWy, 0.0f, 1.0f);
   const float e = s * s * (3.0f - 2.0f * s);
@@ -4353,17 +4350,13 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     door_warp.n = show_doors;
     door_warp.dy0 = dy0;
     door_warp.dy1 = dy1;
-    door_warp.top_h = 46.0f * u;
     for (int i = 0; i < show_doors; ++i) {
-      const auto& cp = snap.css_ports[i];
       door_warp.dx0[i] = x_left + (float)i * (door_w + dgap);
       door_warp.dx1[i] = door_warp.dx0[i] + door_w;
-      door_warp.cpu[i] = (cp.kind == 1);
-      door_warp.bot_h[i] = (cp.kind == 1 && cp.cpu_slider_open) ? 72.0f * u : 54.0f * u;
       door_warp.z[i] = snap.css_door_zones[i];
       const auto& d = door_warp.z[i].door;
       if (!(d[1] > d[0] + 1.0f && d[2] > d[3] + 1.0f)) door_warp.valid = false;
-      if (i > 0 && !(d[0] > door_warp.z[i - 1].door[0])) door_warp.valid = false;
+      if (i > 0 && !(d[0] > door_warp.z[i - 1].door[1])) door_warp.valid = false;
     }
   }
   // (hx, hy) is a hand; the result is where its arrow tip (and a held coin) is drawn.
