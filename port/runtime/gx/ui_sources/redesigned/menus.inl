@@ -2497,6 +2497,140 @@ inline ImVec2 css_door_warp_px(const CssDoorWarp& w, float wx, float wy, ImVec2 
   return ImVec2(roster_px.x + (px - roster_px.x) * e, roster_px.y + (py - roster_px.y) * e);
 }
 
+
+// ============================================================================
+// Character select hand cursor (6.5): a modern pointing glove, built from convex rounded boxes so every
+// piece is one AddConvexPolyFilled. Local frame: the index finger points up (-y), its tip is the hotspot
+// at (0, 0), 1 unit = 1u before the scale. The whole hand is turned (negative leans it left).
+// ============================================================================
+struct HandBox {
+  float cx, cy, hx, hy, rot_deg, r;   // centre, half size, own turn, corner radius (local units)
+};
+
+// The glove: index finger, back of the hand, three curled knuckles, thumb; the cuff is index 6.
+inline const HandBox* hand_boxes(int* n) {
+  static const HandBox k[] = {
+    {0.0f, 22.0f, 7.5f, 22.5f, 0.0f, 7.5f},      // 0 index finger (tip at y -0.5)
+    {11.0f, 52.0f, 20.5f, 18.5f, 0.0f, 11.0f},   // 1 back of the hand
+    {13.0f, 38.0f, 5.8f, 5.8f, 0.0f, 5.8f},      // 2 knuckle (middle)
+    {22.0f, 39.0f, 5.8f, 5.8f, 0.0f, 5.8f},      // 3 knuckle (ring)
+    {29.5f, 42.5f, 5.2f, 5.2f, 0.0f, 5.2f},      // 4 knuckle (little)
+    {-12.5f, 49.0f, 6.6f, 14.5f, -52.0f, 6.6f},  // 5 thumb, laid up and out to the left
+    {10.5f, 75.5f, 22.0f, 7.0f, 0.0f, 2.5f},     // 6 cuff
+  };
+  *n = (int)(sizeof k / sizeof k[0]);
+  return k;
+}
+
+struct HandXf {
+  ImVec2 tip;
+  float s, c, sn;   // scale; cos and sin of the hand's turn
+  ImVec2 map(float x, float y) const { return ImVec2(tip.x + (x * c - y * sn) * s, tip.y + (x * sn + y * c) * s); }
+};
+
+inline HandXf css_hand_xf(ImVec2 tip, float u, bool holding) {
+  const float ang = (holding ? -36.0f : -30.0f) * 0.017453293f;
+  return HandXf{tip, 0.80f * u * (holding ? 0.96f : 1.0f), std::cos(ang), std::sin(ang)};
+}
+
+// One box, grown by `grow` units, moved by `off` (screen px), corner radius times `round_k` (1 round,
+// small values chamfer). Writes up to 36 points.
+inline int hand_box_points(const HandBox& b, const HandXf& xf, float grow, float round_k, ImVec2 off, ImVec2* out) {
+  const float hx = b.hx + grow, hy = b.hy + grow;
+  const float r = std::min(std::min(hx, hy), std::max(0.0f, b.r * round_k + grow));
+  const float br = b.rot_deg * 0.017453293f, bc = std::cos(br), bs = std::sin(br);
+  const ImVec2 cn[4] = {ImVec2(hx - r, -hy + r), ImVec2(hx - r, hy - r), ImVec2(-hx + r, hy - r), ImVec2(-hx + r, -hy + r)};
+  const float a0[4] = {-1.5707963f, 0.0f, 1.5707963f, 3.1415927f};
+  const int seg = r > 0.5f ? 8 : 1;
+  int n = 0;
+  for (int q = 0; q < 4; ++q) {
+    for (int i = 0; i <= seg; ++i) {
+      const float a = a0[q] + 1.5707963f * (float)i / (float)seg;
+      const float lx = cn[q].x + std::cos(a) * r, ly = cn[q].y + std::sin(a) * r;
+      const ImVec2 sp = xf.map(b.cx + lx * bc - ly * bs, b.cy + lx * bs + ly * bc);
+      out[n++] = ImVec2(sp.x + off.x, sp.y + off.y);
+    }
+  }
+  return n;
+}
+
+inline void hand_fill(ImDrawList* dl, const HandXf& xf, int first, int last, float grow, float round_k,
+                      ImVec2 off, ImU32 col) {
+  int n = 0;
+  const HandBox* k = hand_boxes(&n);
+  ImVec2 pts[40];
+  for (int i = first; i <= last && i < n; ++i) {
+    const int m = hand_box_points(k[i], xf, grow, round_k, off, pts);
+    dl->AddConvexPolyFilled(pts, m, col);
+  }
+}
+
+inline void hand_line(ImDrawList* dl, const HandXf& xf, float x0, float y0, float x1, float y1, ImU32 col, float w) {
+  dl->AddLine(xf.map(x0, y0), xf.map(x1, y1), col, w);
+}
+
+// Creases: the finger against the curled fingers, between the knuckles, the thumb's fold.
+inline void hand_creases(ImDrawList* dl, const HandXf& xf, ImU32 col, float w) {
+  hand_line(dl, xf, 7.4f, 33.5f, 7.4f, 40.0f, col, w);
+  hand_line(dl, xf, 17.7f, 34.5f, 17.6f, 39.5f, col, w);
+  hand_line(dl, xf, 26.2f, 37.0f, 26.0f, 41.5f, col, w);
+  hand_line(dl, xf, -7.0f, 44.5f, -3.0f, 52.0f, col, w);
+}
+
+// Styles: 1 Glove (paper, void outline, port cuff), 2 Line (dark fill, paper rim), 3 Facet (chamfered,
+// bevel light), 4 Port (port-colour glove, paper rim). 0 is the old arrow and is drawn by the caller.
+inline void draw_css_hand(ImDrawList* dl, int style, ImVec2 tip, float u, bool holding, ImU32 pcol, ImU32 pdeep) {
+  const HandXf xf = css_hand_xf(tip, u, holding);
+  const float px1 = 1.0f / xf.s;               // one screen px in local units
+  const ImVec2 none(0.0f, 0.0f), shadow(5.0f * u, 6.0f * u);
+  const float cw = std::max(1.0f, 1.6f * u);
+  switch (style) {
+    case 2: {   // Line: a dark glove with a paper rim; reads as line art and sits light over the art
+      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
+      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 6, 3.0f * u * px1, 1.0f, none, tok::paper());
+      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, tok::ink900());
+      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, pcol);
+      hand_creases(dl, xf, tok::paper(0.75f), cw);
+      break;
+    }
+    case 3: {   // Facet: chamfered boxes, mist base with a paper face moved up-left for a hard bevel
+      const ImVec2 lift(-1.4f * u, -1.6f * u);
+      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 0.28f, shadow, tok::void_(0.45f));
+      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 0.28f, none, tok::void_());
+      hand_fill(dl, xf, 0, 5, 0.0f, 0.28f, none, tok::mist());
+      hand_fill(dl, xf, 0, 5, -2.2f * u * px1, 0.28f, lift, tok::paper());
+      hand_fill(dl, xf, 6, 6, 0.0f, 0.28f, none, pdeep);
+      hand_fill(dl, xf, 6, 6, -2.2f * u * px1, 0.28f, lift, pcol);
+      hand_creases(dl, xf, tok::void_(0.55f), cw);
+      break;
+    }
+    case 4: {   // Port: the glove itself in the port colour, paper rim, void cuff
+      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, shadow, tok::void_(0.40f));
+      hand_fill(dl, xf, 0, 6, 6.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 6, 3.0f * u * px1, 1.0f, none, tok::paper());
+      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, pcol);
+      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, tok::void_());
+      hand_creases(dl, xf, tok::void_(0.45f), cw);
+      break;
+    }
+    default: {  // 1 Glove: the vanilla white glove, flat and outlined, with the port in the cuff
+      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 1.0f, shadow, tok::void_(0.45f));
+      hand_fill(dl, xf, 0, 6, 4.0f * u * px1, 1.0f, none, tok::void_());
+      hand_fill(dl, xf, 0, 5, 0.0f, 1.0f, none, tok::paper());
+      hand_fill(dl, xf, 6, 6, 0.0f, 1.0f, none, pcol);
+      hand_creases(dl, xf, tok::void_(0.40f), cw);
+      break;
+    }
+  }
+}
+
+// Where the port chip parks for a hand: right of the cuff and low, so it stays off the tile name bars.
+inline ImVec2 css_hand_chip_lb(ImVec2 tip, float u, bool holding) {
+  const ImVec2 c = css_hand_xf(tip, u, holding).map(33.0f, 80.0f);
+  return ImVec2(std::round(c.x + 4.0f * u), std::round(c.y + 14.0f * u));
+}
+
 }  // namespace ms
 
 // ============================================================================================
@@ -3973,11 +4107,22 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
         dl->AddTriangleFilled(tri2[0], tri2[1], tri2[2], col);
         dl->AddConvexPolyFilled(tail, 4, col);
       };
-      draw_arrow(ImVec2(tip.x - 5.0f * u, tip.y - 6.0f * u), 54.0f * u, 66.0f * u, tok::void_());
-      draw_arrow(tip, 44.0f * u, 54.0f * u, tok::paper());
+      // Hand style (preview switch MELEE_RUI_CSS_HAND: 0 arrow, 1 glove, 2 line, 3 facet, 4 port).
+      static const int hand_style = [] {
+        const char* v = host::test_env::getenv("MELEE_RUI_CSS_HAND");
+        return (v && *v >= '0' && *v <= '4') ? (*v - '0') : 0;
+      }();
+      ImVec2 chip_lb(tip.x + 40.0f * u, tip.y + 58.0f * u);
+      if (hand_style == 0) {
+        draw_arrow(ImVec2(tip.x - 5.0f * u, tip.y - 6.0f * u), 54.0f * u, 66.0f * u, tok::void_());
+        draw_arrow(tip, 44.0f * u, 54.0f * u, tok::paper());
+      } else {
+        const int team = snap.css_is_teams ? (int)cp.team : -1;
+        ms::draw_css_hand(dl, hand_style, tip, u, cp.holding_puck != 0, pcol, theme::port_deep(i, team, false));
+        chip_lb = ms::css_hand_chip_lb(tip, u, cp.holding_puck != 0);
+      }
 
-      // Port chip beside the tail at +(40, 32)u so it NEVER covers tile name bars (DIRECTION 6.5)
-      const ImVec2 chip_lb(tip.x + 40.0f * u, tip.y + 58.0f * u);
+      // Port chip beside the tail so it NEVER covers tile name bars (DIRECTION 6.5)
       theme::Type pt_c = theme::role(fonts, theme::Role::Title, u, 20.0f);
       pt_c.font = theme::pick_font(fonts.bc800);
       const float ptw = ms::measure_type(pt_c, tok_lbl) + 18.0f * u;
