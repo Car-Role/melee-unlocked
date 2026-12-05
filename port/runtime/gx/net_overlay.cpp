@@ -76,23 +76,37 @@ Summary summarize(const net_trace::Record* recs, size_t n) {
 
 // Redesigned UI (DIRECTION.md 6.15): "28 MS · 2F · RB 1" in outlined mono under the match timer,
 // warn or danger by threshold with the word changing too.
-void draw_compact(const Summary& s) {
+//
+// Steady (owner 2026-12-05: the line stuttered and moved about): the numbers are read once a second
+// and held, as the classic ping line does, and the line is placed from its fixed-width part in the
+// mono face, so a number that gains or loses a digit, or the status word, never moves the rest. The
+// fixed part is centred under the timer; the status word hangs off its right end.
+void draw_compact(const Summary& now_s) {
   ImVec2 p0(0, 0), p1 = ImGui::GetIO().DisplaySize;
   gx::host_skin::picture(&p0, &p1);
   const float u = (p1.y - p0.y) / 1080.0f;
   if (u <= 0.0f) return;
-  const gx::redesigned_ui::NetTelemetry t = gx::redesigned_ui::net_telemetry();
+  static Summary s;
+  static int delay = -1;
+  static double read_at = -1.0;
+  const double now = host::now_seconds();
+  if (read_at < 0.0 || now - read_at >= 1.0 || now < read_at) {
+    s = now_s;
+    const gx::redesigned_ui::NetTelemetry t = gx::redesigned_ui::net_telemetry();
+    delay = t.valid ? t.input_delay_frames : -1;
+    read_at = now;
+  }
   char line[96];
-  int at = std::snprintf(line, sizeof line, "%d MS", std::max(0, s.ping_ms));
-  if (t.valid && t.input_delay_frames >= 0)
-    at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  %dF", t.input_delay_frames);
-  at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  RB %d", s.deepest);
+  int at = std::snprintf(line, sizeof line, "%3d MS", std::clamp(s.ping_ms, 0, 999));
+  if (delay >= 0) at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  %dF", std::min(delay, 9));
+  at += std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  RB %d", std::min(s.deepest, 9));
+  const std::string fixed(line, (size_t)at);   // every field above has a fixed width
   if (s.stability == 2) std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  UNSTABLE");
   else if (s.stability == 1) std::snprintf(line + at, sizeof line - (size_t)at, "  \xC2\xB7  WARN");
   const ImU32 fill = s.stability == 2 ? gx::host_skin::col::danger()
                      : s.stability == 1 ? gx::host_skin::col::warn() : gx::host_skin::col::paper();
   const float px = std::round(24.0f * u);
-  const ImVec2 size = gx::host_skin::text_size(gx::host_skin::Face::MonoBold, px, line);
+  const ImVec2 size = gx::host_skin::text_size(gx::host_skin::Face::MonoBold, px, fixed.c_str());
   const ImVec2 pos(std::round((p0.x + p1.x - size.x) * 0.5f), std::round(p0.y + 102.0f * u));
   // The background list, as the overlay's own HUD: under the F1 settings and every host window,
   // never over them.

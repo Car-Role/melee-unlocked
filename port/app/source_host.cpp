@@ -2014,18 +2014,8 @@ static void publish_redesigned_ui_feeds() {
   gx::redesigned_ui::set_coach_stats(c);
 }
 
-// Redesigned UI (DIRECTION.md 6.14): a saved replay is a toast on the Main Stage stack. Any thread.
-static void replay_saved_toast(const std::string& path) {
-  const std::string name = std::filesystem::u8path(path).filename().u8string();
-  gx::host_skin::Toast t;
-  t.tone = gx::host_skin::Tone::Ok;
-  t.chip = "REPLAY";
-  t.title = "REPLAY SAVED";
-  t.body = name.c_str();
-  t.seconds = 4.0f;
-  t.dedup = gx::host_skin::kToastReplaySaved;
-  gx::host_skin::toast(t);   // nothing when the stack is not on screen: the log line stays the record
-}
+// A saved replay shows no toast (owner 2026-12-05: it was seen after every game, at the end and
+// again on the next screen). The log line is the record; the online results say REPLAY SAVED.
 
 void native_retrace() {
   ConsoleServiceScope service;
@@ -5903,7 +5893,7 @@ void write_replay_recording(bool in_background) {
       const bool closed = std::fclose(f) == 0;
       g_replay_written = written && closed;
       host::log("replay: %s %s (%zu bytes)", g_replay_written ? "recording written to" : "write failed for", out.u8string().c_str(), file.size());
-      if (g_replay_written) { net_trace::replay_saved(out.u8string().c_str()); replay_saved_toast(out.u8string()); }
+      if (g_replay_written) net_trace::replay_saved(out.u8string().c_str());
       return;
     }
     host::log("replay: recording name collision limit reached");
@@ -5941,7 +5931,7 @@ void write_replay_recording(bool in_background) {
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
       host::log("replay: %s %s (%zu bytes, %.0f ms)", ok && closed ? "recording written to" : "write failed for",
                 out.string().c_str(), file.size(), ms);
-      if (ok && closed) { net_trace::replay_saved(out.string().c_str()); replay_saved_toast(out.u8string()); }
+      if (ok && closed) net_trace::replay_saved(out.string().c_str());
       if (ok && closed) host::voice::replay::save(out.u8string(), voice);
     } else {
       host::log("replay: cannot write %s (error %lu)", out.string().c_str(), GetLastError());

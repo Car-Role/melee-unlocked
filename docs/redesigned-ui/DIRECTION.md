@@ -289,7 +289,7 @@ Damage value, stock count, timer digits, score, CPU level, handicap, cursor and 
 
 A three-way setting in F1 Settings > Customize > Redesigned UI: **Motion: Full / Reduced / Off**.
 
-- Reduced: no shake, no overshoot, no parallax or ambient motion, no travel; every transition becomes an 80 ms opacity change. Hit feedback keeps only the 80 ms flash.
+- Reduced: no shake, no overshoot, no parallax or ambient motion, no travel; every transition becomes an 80 ms opacity change. Hit feedback keeps the new value and the delta chip; the digits do not move.
 - Off: everything is instant.
 - Round 2: in Reduced and Off, anything that carries a signal or a value (GO!, GAME!, TIME!, SUDDEN DEATH, a damage value, a selected row) is at full opacity on its frame 0. The 80 ms opacity change is for decoration and for exits only.
 - Round 2, all modes: when a cursor plate travels across rows, each row's text is drawn in the plate's style inside the plate's current rect and in its resting style outside it (two clipped draws). Text never takes the plate's colours before the plate is under it.
@@ -637,14 +637,14 @@ No panel, card or scrim sits behind a plate.
 
 **Layer order over the game** (round 2), bottom to top: lens rings and their docked chips, over-fighter chips, timer, plates, delta chips, banners, pause. A chip never covers the timer or a plate.
 
-**The strip under the timer** (mockup round 3). Three things asked for it and none had an order. Slot 1, y 104 to 120: the net line of 6.15 (`mono` 13u, outlined; `warn` or `danger` with the word). Slot 2, top at y 128: the one-line toast of 6.14. In Training the counters' tags end at y 156 and the toast's top is y 170. Never two toasts. Frames: `toasts.html#match`, `#training`.
+**The strip under the timer** (mockup round 3). Three things asked for it and none had an order. Slot 1, y 104 to 120: the net line of 6.15 (`mono` 13u, outlined; `warn` or `danger` with the word). Its numbers are read once a second and held. Its fixed-width part is centred and the status word hangs off its right end, so the line never moves (owner, 2026-12-05). Slot 2, top at y 128: the one-line toast of 6.14. In Training the counters' tags end at y 156 and the toast's top is y 170. Never two toasts. Frames: `toasts.html#match`, `#training`.
 
 **Timer.** Top centre, baseline area at y 30 to 98: BC 700 68u in cells, centiseconds at 40u in `mist`, 3.5u outline, sheared. Hidden when `timer_hidden` or not `timer_enabled`. Hours shown when `timer_shows_hours`. Under 60 s: fill `warn`. Under 10 s: fill `danger`, and each second the digits tick from scale 1.12 to 1 over `fast`. Counting-up timers never change colour.
 
 **Hit feedback.** On the frame the published damage rises:
 
 - The new value is shown immediately.
-- The digits flash to `paper` for 80 ms.
+- The digits keep their damage colour. There is no flash to `paper` (owner, 2026-12-05: the white on every hit was too loud).
 - The digit group scales from 1.16 to 1 over 140 ms (`snap`), anchored at its baseline on the plate's inner edge.
 - It shakes horizontally with a fixed pattern (-8, +6, -4, +2 u at 60 Hz steps), amplitude multiplied by `clamp(delta / 12, 0.5, 2)`, finished within 180 ms. The pattern is fixed, not random, so replays and captures match.
 - A delta chip sits in the notch above the percent sign (the percent sign is 66u against 140u digits, which leaves the notch): `paper` blade with a 3u `void` outline and a (3, 3) `void` shadow, `void` text, BC 800 30u, "+14". Its left edge lines up with the left edge of the percent sign, its bottom edge is 8u above the top of the percent sign, and it grows away from the digits. All of this is in plate space, so it shears and scales with the plate. It never covers a digit or a stock icon. It enters with `punch` (100 ms), accumulates while hits keep arriving within one second of each other, and leaves 700 ms after the last hit (160 ms, `exit`). It can be turned off.
@@ -742,7 +742,7 @@ Frames: `mockups/toasts.html` (the stack over the real main menu), `#select` (do
 - Toasts never take focus: the selection plate of the screen beneath keeps its row. They never cover the HUD plates or the timer.
 - **In a match**: one toast at a time, the line, 360u wide, centred under the timer in slot 2 (top at y 128; 6.10, the strip under the timer). Over the game it takes a **3u `void` outline in place of the hard shadow** (principle 4).
 - A chat line (6.6) is the toast cut to 36u: `ink-900` 96%, the 6u edge in the sender's port colour, a 22u port chip, `body-s`, the age in `mono` at the right.
-- Existing host toasts (friends, invites, practice, replay) adopt this component.
+- Existing host toasts (friends, invites, practice) adopt this component. A saved replay has no toast (owner, 2026-12-05): the online results footer says REPLAY SAVED.
 - 4:3 (mockup round 3; there was no note): the peek panel starts at x 820, so menu-class screens have no room for the stack; every screen uses the docked line, at x 460 to 980. In a match and in Training the line is where it is at 16:9, centred.
 
 ### 6.15 Other host overlays

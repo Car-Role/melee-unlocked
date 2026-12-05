@@ -615,7 +615,8 @@ inline void draw_plate(ImDrawList* dl, const theme::Fonts& f, assets::DiscAssetB
     float punch_k = 1.0f;
     if (!respawning) {
       const float age = ps.hit_age;
-      if (!mo::off() && age < mo::kMicro) fill = tok::paper(dalpha);          // 80 ms flash, digits only
+      // No white flash on a hit (owner 2026-12-05): the digits keep their damage colour; the punch
+      // and the shake mark the hit.
       if (mo::full()) {
         // Punch: 1.16 to 1 over 140 ms on snap, anchored at the baseline on the inner edge.
         const float k = 1.0f + 0.16f * (1.0f - mo::snap(mo::clamp01(age / 0.140f)));
@@ -938,7 +939,8 @@ inline void draw_plate_compact(ImDrawList* dl, const theme::Fonts& f, assets::Di
     float punch_k = 1.0f;
     if (!respawning) {
       const float age = ps.hit_age;
-      if (!mo::off() && age < mo::kMicro) fill = tok::paper(dalpha);   // 80 ms flash, digits only
+      // No white flash on a hit (owner 2026-12-05): the digits keep their damage colour; the punch
+      // and the shake mark the hit.
       if (mo::full()) {
         // Punch 1.12 to 1 over 140 ms, anchored at the baseline on the inner edge; the smaller shake.
         const float k = 1.0f + 0.12f * (1.0f - mo::snap(mo::clamp01(age / 0.140f)));
@@ -1418,7 +1420,8 @@ inline void draw_gutter_card(ImDrawList* dl, const theme::Fonts& f, assets::Disc
                          : theme::damage_color((float)shown, dalpha);
     Affine M = Affine::shear_about(dmg_base);
     if (!respawning) {
-      if (!mo::off() && ps.hit_age < mo::kMicro) fill = tok::paper(dalpha);
+      // No white flash on a hit (owner 2026-12-05): the digits keep their damage colour; the punch
+      // and the shake mark the hit.
       if (mo::full()) {
         const float k = 1.0f + 0.14f * (1.0f - mo::snap(mo::clamp01(ps.hit_age / 0.140f)));
         const float sh = shake_offset(ps.hit_age) * ps.hit_mag * u * 0.75f;
