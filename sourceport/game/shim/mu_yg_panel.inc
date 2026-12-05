@@ -272,6 +272,11 @@ static int yg_beta_think(u32 buttons)
             sfxMove();
         } else if (buttons & (MenuInput_Left | MenuInput_Right)) {
             if (yg_area == 1) { yg_ask(0x73, (buttons & MenuInput_Left) ? 4 : 5, back, sizeof back); sfxMove(); }
+            else if ((buttons & MenuInput_Left) && yg_area != 3) {
+                /* owner 12-04: every part reachable with a GameCube controller: Left goes back to the menu's rows */
+                if (yg_ask(0x73, 0, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; } else { yg_focus = -1; yg_area = 0; }
+                sfxBack();
+            }
         } else if (buttons & (MenuInput_Confirm | MenuInput_AButton)) {
             const int was = yg_area;
             if (yg_ask(0x74, -1, back, sizeof back) >= 1 && back[0] == 1) { sfxForward(); if (was != 4) pages_notice_show(was == 5 ? "Joining..." : was == 1 ? "Joining your friend..." : was == 3 ? "Joining their game..." : "Joining the room..."); }
@@ -287,7 +292,11 @@ static int yg_beta_think(u32 buttons)
         }
         return 1;   /* the rows stay where they are while the cursor is in the panel */
     }
-    if (buttons & MenuInput_XButton) {
+    /* owner 12-04: Right (stick or D-pad) walks from the rows into the panel, as X does; Ranked's and Unranked's rows
+     * keep Left / Right for their sliders (X still opens the panel there) */
+    if ((buttons & MenuInput_XButton) ||
+        ((buttons & MenuInput_Right) && mn_804A04F0.hovered_selection != pages_ranked_row() &&
+         mu_slippi_menu_option(mn_804A04F0.hovered_selection) != MU_SLP_MODE_UNRANKED)) {
         if (yg_ask(0x73, 3, back, sizeof back) >= 2) { yg_focus = (signed char) back[0]; yg_area = back[1]; }
         if (yg_area != 0) sfxForward(); else sfxBack();
         return 1;

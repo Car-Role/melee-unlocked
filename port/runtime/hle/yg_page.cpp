@@ -113,7 +113,7 @@ uint32_t poll() {
     g_model.layout = chat::settings().panel_skin == 2 ? 1 : 0;   // the YouGame style (OJ1F)
     g_img[0] = chat::hud_shows(chat::kHudPanel) ? yg_panel::panel(g_model) : yg_panel::Image{};
     g_img[1] = chat::hud_shows(chat::kHudPlayers) ? yg_panel::top_line(g_model) : yg_panel::Image{};
-    g_img[2] = g_model.party.empty() || !chat::hud_shows(chat::kHudParty) || g_model.layout == 1 ? yg_panel::Image{} : yg_panel::party_chip(g_model);   // OJ1F has no party chip
+    g_img[2] = !chat::hud_shows(chat::kHudParty) || g_model.layout == 1 ? yg_panel::Image{} : yg_panel::party_chip(g_model);   // OJ1F has no party chip
     g_car = chat::hud_shows(chat::kHudPanel) ? yg_panel::carousel(g_model) : yg_panel::Image{};
     if (++g_car_serial == 0) g_car_serial = 1;
     g_list = yg_panel::players_list(g_model);   // NC3, while open

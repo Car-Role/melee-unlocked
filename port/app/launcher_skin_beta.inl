@@ -153,29 +153,25 @@ void beta_chat(HDC dc, const launcher::yglobby::Data& d, double rt, double rb) {
   line_box(dc, kChatL, rt, kChatW, rb - rt, 10, P.line_strong);
   mt(dc, L"Chat", 697, rt + 21, 23, RGB(255, 255, 255));
   if (d.known) tx(dc, fill(L"{} online", std::to_wstring(d.online)), 697 + mw(dc, L"Chat", 23) * 96.0 / dpi() + 14, rt + 23, g_f12, P.dim);
-  {   // Times: the clock on each line (RS7's switch)
-    const double sx = kChatL + kChatW - 18 - 28, tw = text_w(dc, g_f11, L"Times") * 96.0 / dpi();
-    fill_box(dc, sx, rt + 22, 28, 16, 8, g_chat_times ? P.accent : P.raised);
-    dot(dc, sx + (g_chat_times ? 14 : 2) + 6, rt + 30, 12, RGB(255, 255, 255));
-    tx(dc, L"Times", sx - 6 - tw, rt + 22.5, g_f11, g_chat_times ? RGB(255, 255, 255) : P.dim);
-    hit(R(sx - 12 - tw, rt + 16, tw + 40, 28), A_CHAT_TIMES);
-  }
   hline(dc, kChatL + 1, rt + 59, kChatW - 2, P.soft_page);
-  // The typing line (OJ): a friend's name, a room code or an invite link joins; public chat itself needs YouGame.
+  // Owner 12-04: the Join bar at the top (OJ1F's place), the chat's own line at the bottom; no Times switch.
+  const double jy = rt + 68;
+  box(dc, kChatL + 11, jy, kChatW - 22, 32, 7, &P.page, &P.line_strong);
+  const double jw = text_w(dc, g_f13b, L"Join") * 96.0 / dpi() + 16, jx = kChatL + kChatW - 15 - jw;
+  { const RECT j = R(jx, jy + 3, jw, 26); hit(j, A_JOIN_CODE); if (is_hot(A_JOIN_CODE, 0)) fill_box(dc, jx, jy + 3, jw, 26, 5, P.raised);
+    tx(dc, L"Join", jx + 8, jy + 7.5, g_f13b, P.accent); }
+  if (g_code) {
+    place_edit(g_code, RECT{X(kChatL + 21), X(jy + 8), X(jx - 4), X(jy + 8) + X(17)});
+    SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
+  }
   const double iy = rb - 42;
   box(dc, kChatL + 11, iy, kChatW - 22, 32, 7, &P.page, &P.line_strong);
   const double tagw = text_w(dc, g_f13b, L"[All]") * 96.0 / dpi();
   tx(dc, L"[All]", kChatL + 21, iy + 7.5, g_f13b, RGB(255, 255, 255));
-  const double jw = text_w(dc, g_f13b, L"Join") * 96.0 / dpi() + 16, jx = kChatL + kChatW - 15 - jw;
-  { const RECT j = R(jx, iy + 3, jw, 26); hit(j, A_JOIN_CODE); if (is_hot(A_JOIN_CODE, 0)) fill_box(dc, jx, iy + 3, jw, 26, 5, P.raised);
-    tx(dc, L"Join", jx + 8, iy + 7.5, g_f13b, P.accent); }
-  if (g_code) {
-    place_edit(g_code, RECT{X(kChatL + 27 + tagw), X(iy + 8), X(jx - 4), X(iy + 8) + X(17)});
-    SendMessageW(g_code, EM_SETCUEBANNER, TRUE, (LPARAM)L10(L"Name, code or invite link").c_str());
-  }
+  tx(dc, L10(L"Chat opens when YouGame turns it on"), kChatL + 27 + tagw, iy + 8, g_f12, P.dim);
   // Join cards, newest at the bottom, as many as fit above the typing line.
   note_rooms(d);
-  const double top = rt + 68, room = iy - 8 - top;
+  const double top = jy + 40, room = iy - 8 - top;
   std::vector<const SeenRoom*> live;
   for (const auto& s : g_seen_rooms) if (room_by_code(d, s.code)) live.push_back(&s);
   const int fit = std::max(0, (int)(room / 104));

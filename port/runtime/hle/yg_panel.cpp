@@ -684,8 +684,13 @@ Image players_list(const Model& m) {
 
 Image top_line(const Model& m) {
   use_skin(m.skin);
-  if (!menu_label_art::font_ready() || !m.known) return {};
+  if (!menu_label_art::font_ready()) return {};
   Canvas c(448, 40);
+  if (!m.known) {   // owner 12-04: the line always shows in its place (top left), even before YouGame answers
+    disc(c, 10, 20, 11, kSoft);
+    text(c, "Connecting to YouGame...", 24, 9, 22, kSoft, 420);
+    return to_gx(c);
+  }
   disc(c, 10, 20, 11, kGreen);
   int friends = (int)m.friends.size();
   float x = 24;
@@ -697,7 +702,7 @@ Image top_line(const Model& m) {
 
 Image party_chip(const Model& m) {
   use_skin(m.skin);
-  if (!menu_label_art::font_ready() || !m.known) return {};
+  if (!menu_label_art::font_ready()) return {};   // owner 12-04: always at the top right, open places when alone
   Canvas c(372, 56);
   const int members = (int)m.party.size(), open = std::max(0, std::min(2, (m.party_size > 0 ? m.party_size : 4) - members));
   const float side = 38, step = side + 8, w = 22 + text_w("Party", 25) + 14 + std::min(members, 4) * step + std::max(open, 1) * step + 6;
