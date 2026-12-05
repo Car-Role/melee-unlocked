@@ -700,7 +700,7 @@ void D3D11Backend::init() {
   ComPtr<IDXGIAdapter1> adapter, chosen;
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc; adapter->GetDesc1(&desc);
-    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    if (adapter_skipped(desc)) continue;
     chosen = adapter;
     break;
   }

@@ -1387,7 +1387,7 @@ void D3D12Backend::init() {
     std::string names;
     for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
       DXGI_ADAPTER_DESC1 desc;
-      if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+      if (FAILED(adapter->GetDesc1(&desc)) || adapter_skipped(desc)) continue;
       char name[128]; WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
       names += names.empty() ? name : std::string(", ") + name;
     }
@@ -1395,7 +1395,7 @@ void D3D12Backend::init() {
   }
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc; adapter->GetDesc1(&desc);
-    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    if (adapter_skipped(desc)) continue;
     if (SUCCEEDED(streamline::d3d12_create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, &IID_PPV_ARGS_Helper_IID<ID3D12Device>(), (void**)device_.GetAddressOf()))) {
       char name[128]; WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
       host::log("d3d12: using %s", name);
@@ -7402,7 +7402,7 @@ bool d3d12_usable() {
   ComPtr<IDXGIAdapter1> adapter;
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc;
-    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+    if (FAILED(adapter->GetDesc1(&desc)) || adapter_skipped(desc)) continue;
     // An Intel GPU whose highest level is Direct3D 11 (HD 4600 and others of its age) runs Direct3D 12
     // through an old driver path that loses the device in a match (0.8.98 and 0.9.106 reports). It
     // starts on Direct3D 11, which draws the same picture there, instead of crashing once first.
