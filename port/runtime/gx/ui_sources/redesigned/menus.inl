@@ -2800,7 +2800,7 @@ inline HandXf css_hand_r3_xf(int style, ImVec2 tip, float u, bool holding) {
   switch (style) {
     case 5: case 9: deg = holding ? -38.0f : -33.0f; k = holding ? 0.81f : 0.84f; break;    // E Contour
     case 6: deg = -30.0f; break;                                                    // F Pinch: the pose is the cue
-    case 7: deg = holding ? -37.0f : -32.0f; k = holding ? 0.81f : 0.84f; break;    // G Polygon
+    case 7: deg = holding ? -34.0f : -32.0f; k = 0.84f; break;                      // G Polygon
     default: deg = holding ? -27.0f : -22.0f; k = holding ? 0.81f : 0.84f; break;   // H Band
   }
   const float ang = deg * 0.017453293f;
@@ -2914,57 +2914,36 @@ inline ImVec2 draw_css_hand_r3(ImDrawList* dl, int style, ImVec2 tip, float u, b
       static const HandPt kSide[] = {{31.5f, 24.0f, e}, {38.0f, 32.0f, e}, {37.0f, 57.0f, e}, {31.0f, 65.0f, e}, {23.0f, 65.0f, 0.0f}, {30.5f, 48.0f, 0.0f}, {32.0f, 33.0f, 0.0f}};
       static const HandPt kHollow[] = {{-8.4f, 33.5f, 0.0f}, {-7.6f, 45.0f, 0.0f}, {-2.5f, 53.0f, 0.0f}, {4.0f, 57.0f, 0.0f}, {1.0f, 45.0f, 0.0f}, {-3.0f, 36.0f, 0.0f}};
       static const HandPt kThumbLow[] = {{-20.5f, 44.5f, 0.0f}, {-20.5f, 50.0f, e}, {-9.5f, 58.5f, e}, {-4.0f, 65.0f, e}, {5.0f, 65.0f, 0.0f}, {-2.5f, 53.0f, 0.0f}, {-12.0f, 51.0f, 0.0f}};
-      if (holding) {
-        // Holding: the finger hooks down and the thumb comes up to meet it, a pinch with the coin in the
-        // gap. Same planes and tones as the open hand; the fingertip apex stays on (0, 0).
-        static const HandPt kFingerH[] = {{-3.5f, 0.5f, e}, {4.0f, -0.5f, e}, {8.5f, 4.0f, e}, {18.0f, 19.0f, e},
-                                          {20.5f, 31.0f, e}, {9.0f, 34.5f, e}, {7.0f, 22.0f, e}, {-2.5f, 6.5f, e}};
-        static const HandPt kThumbH[] = {{-4.0f, 53.0f, e}, {-14.5f, 59.0f, e}, {-23.5f, 41.0f, e}, {-20.5f, 26.0f, e},
-                                         {-12.5f, 12.5f, e}, {-7.0f, 9.0f, e}, {-3.5f, 12.5f, e}, {-10.0f, 27.0f, e},
-                                         {-11.0f, 40.0f, e}};
-        static const HandPt kFistH[] = {{-4.0f, 34.0f, e}, {10.0f, 30.0f, e}, {29.0f, 27.5f, e}, {38.5f, 36.0f, e},
-                                        {36.5f, 59.0f, e}, {31.0f, 65.0f, e}, {-4.0f, 65.0f, e}, {-10.0f, 57.0f, e},
-                                        {-10.0f, 42.0f, e}};
-        static const HandPt kFingerHSide[] = {{4.0f, -0.5f, e}, {8.5f, 4.0f, e}, {18.0f, 19.0f, e}, {20.5f, 31.0f, e},
-                                              {15.5f, 32.5f, 0.0f}, {13.5f, 20.0f, 0.0f}, {5.0f, 5.0f, 0.0f}};
-        static const HandPt kFistHSide[] = {{29.0f, 27.5f, e}, {38.5f, 36.0f, e}, {36.5f, 59.0f, e}, {31.0f, 65.0f, e},
-                                            {23.0f, 65.0f, 0.0f}, {30.5f, 48.0f, 0.0f}, {31.5f, 33.5f, 0.0f}};
-        static const HandPt kThumbHLow[] = {{-14.5f, 59.0f, e}, {-23.5f, 41.0f, e}, {-20.5f, 26.0f, e}, {-16.5f, 30.0f, 0.0f},
-                                            {-17.5f, 42.0f, 0.0f}, {-9.0f, 55.0f, 0.0f}};
-        static const HandPt kCuffGH[] = {{-9.5f, 65.0f, e}, {35.5f, 65.0f, e}, {37.5f, 78.0f, e}, {-11.5f, 78.0f, e}};
-        static const HandPt kCuffGHLow[] = {{13.0f, 65.0f, 0.0f}, {35.5f, 65.0f, e}, {37.5f, 78.0f, e}, {-11.5f, 78.0f, e}};
-        const ImU32 lowh = theme::lerp_color(tok::mist(), tok::haze(), 0.5f);
-        const HandPt* part[4] = {kFistH, kThumbH, kFingerH, kCuffGH};
-        const int cnt[4] = {IM_ARRAYSIZE(kFistH), IM_ARRAYSIZE(kThumbH), IM_ARRAYSIZE(kFingerH), 4};
-        for (int i = 0; i < 4; ++i) hand_grown(dl, xf, part[i], cnt[i], shadow, ow, shade);
-        for (int i = 0; i < 4; ++i) hand_grown(dl, xf, part[i], cnt[i], none, ow, ink);
-        hand_face(dl, xf, kFistH, cnt[0], tok::paper());
-        hand_face(dl, xf, kFistHSide, IM_ARRAYSIZE(kFistHSide), tok::mist());
-        hand_grown(dl, xf, kThumbH, cnt[1], none, ow, ink);   // the thumb crosses the fist: its own edge
-        hand_face(dl, xf, kThumbH, cnt[1], tok::paper());
-        hand_face(dl, xf, kThumbHLow, IM_ARRAYSIZE(kThumbHLow), lowh);
-        hand_grown(dl, xf, kFingerH, cnt[2], none, ow, ink);  // the finger is in front of the fist
-        hand_face(dl, xf, kFingerH, cnt[2], tok::paper());
-        hand_face(dl, xf, kFingerHSide, IM_ARRAYSIZE(kFingerHSide), tok::mist());
-        hand_face(dl, xf, kCuffGH, 4, pcol);
-        hand_face(dl, xf, kCuffGHLow, 4, pdeep);
-        return chip_at(37.0f, 82.0f);
-      }
+      // Holding the coin: the index finger pulls in a little (a grab). Points under the tip's facet
+      // (y 5.5) move up: the shaft shortens by kPull and the hand and cuff follow; the tip stays on (0, 0).
+      constexpr float kPull = 6.0f;
+      HandPt pulled[8][24];
+      int slot = 0;
+      auto pull = [&](const HandPt* v, int n) -> const HandPt* {
+        if (!holding) return v;
+        HandPt* o = pulled[slot++ & 7];
+        for (int j = 0; j < n && j < 24; ++j) {
+          const float y = v[j].y;
+          const float ny = (y <= 5.5f) ? y : (y >= 25.0f ? y - kPull : 5.5f + (y - 5.5f) * (1.0f - kPull / 19.5f));
+          o[j] = HandPt{v[j].x, ny, v[j].r};
+        }
+        return o;
+      };
       const ImU32 low = theme::lerp_color(tok::mist(), tok::haze(), 0.5f), half = theme::lerp_color(tok::paper(), tok::mist(), 0.55f);
       const int ns = IM_ARRAYSIZE(kSil);
-      hand_grown(dl, xf, kSil, ns, shadow, ow, shade);
-      hand_grown(dl, xf, kCuffG, 4, shadow, ow, shade);
-      hand_grown(dl, xf, kSil, ns, none, ow, ink);
-      hand_grown(dl, xf, kCuffG, 4, none, ow, ink);
-      hand_face(dl, xf, kSil, ns, tok::paper());
-      hand_face(dl, xf, kFingerSide, IM_ARRAYSIZE(kFingerSide), tok::mist());   // the finger's right face
-      hand_face(dl, xf, kCurl, IM_ARRAYSIZE(kCurl), half);                      // first joints of the curled fingers
-      hand_face(dl, xf, kSide, IM_ARRAYSIZE(kSide), tok::mist());               // the hand's right side
-      hand_face(dl, xf, kHollow, IM_ARRAYSIZE(kHollow), tok::mist());           // the hollow beside the thumb
-      hand_face(dl, xf, kThumbLow, IM_ARRAYSIZE(kThumbLow), low);               // under the thumb
-      hand_face(dl, xf, kCuffG, 4, pcol);
-      hand_face(dl, xf, kCuffGLow, 4, pdeep);
-      return chip_at(37.0f, 82.0f);
+      hand_grown(dl, xf, pull(kSil, ns), ns, shadow, ow, shade);
+      hand_grown(dl, xf, pull(kCuffG, 4), 4, shadow, ow, shade);
+      hand_grown(dl, xf, pull(kSil, ns), ns, none, ow, ink);
+      hand_grown(dl, xf, pull(kCuffG, 4), 4, none, ow, ink);
+      hand_face(dl, xf, pull(kSil, ns), ns, tok::paper());
+      hand_face(dl, xf, pull(kFingerSide, IM_ARRAYSIZE(kFingerSide)), IM_ARRAYSIZE(kFingerSide), tok::mist());   // the finger's right face
+      hand_face(dl, xf, pull(kCurl, IM_ARRAYSIZE(kCurl)), IM_ARRAYSIZE(kCurl), half);                      // first joints of the curled fingers
+      hand_face(dl, xf, pull(kSide, IM_ARRAYSIZE(kSide)), IM_ARRAYSIZE(kSide), tok::mist());               // the hand's right side
+      hand_face(dl, xf, pull(kHollow, IM_ARRAYSIZE(kHollow)), IM_ARRAYSIZE(kHollow), tok::mist());           // the hollow beside the thumb
+      hand_face(dl, xf, pull(kThumbLow, IM_ARRAYSIZE(kThumbLow)), IM_ARRAYSIZE(kThumbLow), low);               // under the thumb
+      hand_face(dl, xf, pull(kCuffG, 4), 4, pcol);
+      hand_face(dl, xf, pull(kCuffGLow, 4), 4, pdeep);
+      return chip_at(37.0f, holding ? 82.0f - kPull : 82.0f);
     }
     default: {  // 8 H Band
       static const HandPt kGlove[] = {
