@@ -16,6 +16,8 @@ const TEXT_FILES = new Map([
   // The launcher's own lines: why a Play started no game, and what the YouGame connection did and why it failed.
   ["launcher.log", 64 * 1024],
   ["launcher-yougame.log", 64 * 1024],
+  // The SHFFL mod's media window: which player it used and whether a picture was drawn.
+  ["media_window.log", 64 * 1024],
 ]);
 // A "Send logs" report may add the newest session trace (frame rows of inputs and checksums). It is
 // stored beside the report for pulling, never put in the Markdown.
@@ -155,7 +157,7 @@ export function logGameVersion(logText) {
   return m ? m[1] : "";
 }
 
-export function sanitizedReport(input, version = "", engine = "", where = "", note = "", kind = "crash") {
+export function sanitizedReport(input, version = "", engine = "", where = "", note = "", kind = "crash", beta = false) {
   const extracted = storedTextFiles(input), texts = new Map();
   if (!extracted.size) reject("No supported diagnostic text was collected.");
   // A user folder name seen in any file or in the header line is removed from all of them.
@@ -176,13 +178,14 @@ export function sanitizedReport(input, version = "", engine = "", where = "", no
   let out = (kind === "logs" ? "# Melee Unlocked logs from a player\n\n" : "# Melee Unlocked crash report\n\n")
     + "## Build\n\n"
     + block("Version: " + label + "\nEngine: " + buildEngine
+      + (beta ? "\nLobby: Beta (new lobby system)" : "")
       + (safeWhere ? "\nReported crash: " + safeWhere : "")
       + (trace ? "\nSession trace: attached (" + trace.length + " bytes)" : ""));
   if (safeNote.trim()) out += "## What the player says happened\n\n" + block(safeNote, 4096);
   for (const [name, text] of texts) out += "## " + name + "\n\n" + block(decoder.decode(text), TEXT_FILES.get(name));
   // Per-file UTF-8 caps total 1408 KiB, leaving room for fixed headers and fences.
   if (encoder.encode(out).length > MAX_MARKDOWN_BYTES) throw new Error("Readable report exceeded its text limit");
-  return { zip: makeStoredZip(texts), markdown: out, version: buildVersion, engine: buildEngine, where: safeWhere,
+  return { zip: makeStoredZip(texts), markdown: out, version: buildVersion, engine: buildEngine, where: safeWhere, beta: !!beta,
            note: safeNote, trace, label };
 }
 

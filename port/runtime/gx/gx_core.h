@@ -188,6 +188,12 @@ struct EfbCopy {
   bool efb_alpha;     // the EFB pixel format keeps alpha (RGBA6_Z24); otherwise copies read alpha as 1, as on hardware
   uint32_t clear_color, clear_z;  // ARGB, 24-bit z
   float y_scale;
+  // The live 3D fighter's copy (private token 0xF9 before it, shim/mu_live3d.c): the door slot it
+  // belongs to (-1: an ordinary copy), whether it only clears its rectangle (bit 0 of live_flags) and
+  // what it shows. Such a copy never enters the EFB copy texture map; the backend resolves it into the
+  // slot's live view (live_view.h) or, without a live view, only clears.
+  int8_t live_slot = -1;
+  uint8_t live_flags = 0, live_kind = 0xFF, live_costume = 0, live_seq = 0;
 };
 
 struct FrameCommand {
@@ -315,6 +321,9 @@ bool css_background_free_active();
 // markers over the fighters stay up for the whole match. Display only, both engines.
 void set_player_tags_always(bool on);
 bool player_tags_always_active();
+// Five and six players (RenderOptions::triples_flags, MU_TRIPLES_OPTION_*), published the same way.
+void set_triples_flags(uint32_t flags);
+uint32_t triples_flags_active();
 // "Shield colours" (VIDEO): the shield bubble and the KO blast of each in-game slot in a colour of the
 // player's choosing (0 the port's own, else 0x1000000 | RGB). Offline each port's own setting; in an
 // online match the player's "Online" colour on their own slot and, on an opponent's slot, the colour that
@@ -347,6 +356,9 @@ void set_arcade_display(ArcadeSource source, uint32_t bits);
 // A player's hand-ported Gecko codes (user_gecko::hand_ports_of_codes), from the game thread: the online
 // ally indicators with the code's own tag, and the PAL stock row (kept by the HUD size slider).
 void set_code_ally_tag(bool on, const std::string& text, bool arrow);
+// That code's tag for a slot this frame (host API 40): 0 none, 1 a name (text: the code's, or YOU), 2 a teammate's
+// heart, 3 an arrow. Online matches only, as the code is.
+int code_tag_for_slot(int slot, std::string* text);
 void set_code_pal_stock(bool on);
 // Without the hitboxes and the combo counter while clean_replay_active(): the look's own picture
 // (its grid, its 2D camera) stays.
@@ -566,6 +578,8 @@ inline std::atomic<uint8_t>& arcade_backdrop_slot() { static std::atomic<uint8_t
 // farthest fighter. Melee plays on the z = 0 plane: platforms, ledges and walls sit within a few
 // units of it, scenery is tens to thousands of units back.
 constexpr float kLightweightBackgroundDepth = 60.0f;
+// The Arcade look's grid (mu_arcade.c, stage map tag 0x7F, which no real map gets): never hidden.
+constexpr uint8_t kStageMapGrid = 0x7F;
 
 // The view-space z of a vertex: row 2 of its position matrix (GX keeps model-view matrices).
 inline float lightweight_view_z(const DrawCall& d, const Vertex& v) {
@@ -649,9 +663,29 @@ inline LightweightFilter lightweight_filter(const Frame& f, int level) {
 // (they have an owner or are skinned) never count, nor does anything off the world camera. With no
 // fighter in view (a cut-in, the results walk-off) nothing is skipped.
 inline bool lightweight_background(const LightweightFilter& e, const Frame& f, const DrawCall& d) {
+  if (d.stage_map == kStageMapGrid) return false;
   // Scenery the game itself names (Whispy, Fountain of Dreams' trees, Yoshi's Story's clouds): off
   // whatever its depth, which on those stages is the fighters' own.
-  if (e.backdrop_off && e.have_fighters && d.stage_map != 0xFF && (d.stage_map & 0x80) && lightweight_world_draw(e, d)) return true;
+  if (e.backdrop_off && e.have_fighters && d.stage_map != 0xFF && (d.stage_map & 0x80) && lightweight_world_draw(e, d)) {
+    // But a platform the game files with that scenery stays (1.0.51, a player: Fountain of Dreams' side platforms
+    // vanished at level 2): a flat, wide piece that reaches the fighters' depth. Trees and pillars are tall.
+    const Vertex* pv = d.first_vertex + (size_t)d.vertex_count <= f.vertices.size() ? f.vertices.data() + d.first_vertex : nullptr;
+    if (!pv || d.owner_player != 0xFF || d.skinned || d.vertex_count == 0 || d.vertex_count > 64) return true;
+    float plo[3] = {1e30f, 1e30f, 1e30f}, phi[3] = {-1e30f, -1e30f, -1e30f};
+    for (uint32_t i = 0; i < d.vertex_count; ++i) {
+      const int row = (int)(pv[i].posmtx & 0x3F);
+      if (row + 2 >= 64) return true;
+      const float* m = &d.posMatrices[row * 4];
+      for (int r = 0; r < 3; ++r) {
+        const float c = m[r * 4] * pv[i].pos[0] + m[r * 4 + 1] * pv[i].pos[1] + m[r * 4 + 2] * pv[i].pos[2] + m[r * 4 + 3];
+        if (!std::isfinite(c)) return true;
+        plo[r] = std::min(plo[r], c); phi[r] = std::max(phi[r], c);
+      }
+    }
+    const float wide = phi[0] - plo[0], tall = phi[1] - plo[1];
+    const bool on_plane = phi[2] >= e.fighter_far - 8.0f && plo[2] <= e.fighter_far + 30.0f;
+    return !(on_plane && wide >= 12.0f && tall <= wide * 0.5f && tall <= 20.0f);
+  }
   if (!e.backdrop_off || !e.have_fighters || d.owner_player != 0xFF || d.skinned || !lightweight_world_draw(e, d)) return false;
   // The frame's own vertices: a stage piece is rigid, so the sub-frame solver never rewrites them.
   const Vertex* v = d.first_vertex + (size_t)d.vertex_count <= f.vertices.size() ? f.vertices.data() + d.first_vertex : nullptr;
@@ -781,6 +815,12 @@ struct Backend {
   virtual bool display_lag(double& seconds, uint64_t& serial) const { (void)seconds; (void)serial; return false; }
   // Tests (MELEE_TEST_SHOWN_TRACE): the moment of the game the next submitted frame shows, host seconds.
   virtual void note_shown_moment(double) {}
+  // The kind of the next submitted frame (0: the first present of a game frame, 1: a repeated one), and
+  // for the latest measured shown frame how long after the moment it shows it reached the screen
+  // (seconds), with its kind and a serial that changes with every measurement. The presentation loop
+  // levels the two kinds with it. False where it is not measured.
+  virtual void note_shown_kind(int) {}
+  virtual bool shown_lag(double& seconds, int& kind, uint64_t& serial) const { (void)seconds; (void)kind; (void)serial; return false; }
   // What the display side reported since the last call (D3D12: DXGI frame statistics), for the
   // "pacing:" line. Called on the render thread.
   virtual std::string display_timing_line() { return "display statistics not available"; }

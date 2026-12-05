@@ -128,7 +128,7 @@ def main():
                     'port_practice_ghost_placeholders_test', 'port_yougame_pad_trace_hook_test',
                     'port_yougame_pad_trace_off_test',
                     'port_yougame_console_integration_test', 'port_yougame_console_engine_test',
-                    'port_yougame_console_pad_test', 'port_yougame_console_link_test', 'port_friends_retire_test', 'port_yougame_unranked_test', 'port_yougame_release_test',
+                    'port_yougame_console_pad_test', 'port_yougame_console_link_test', 'port_yougame_console_loopback_test', 'port_friends_retire_test', 'port_yougame_unranked_test', 'port_yougame_release_test',
                     'port_yougame_start_test', 'port_yougame_match_state_test', 'port_yougame_env_test',
                     'port_phob_mirror_test', 'port_phob_mirror_hook_test',
                     'port_net_diagnostics_test', 'port_yg_enet_socket_test', 'port_yg_enet_posix_ring_test',
@@ -137,6 +137,7 @@ def main():
                     'port_controller_relay_test', 'port_yougame_controller_relay_test', 'port_slippi_link_test', 'port_slippi_address_test', 'port_css_state_test']
         if full:
             targets += ['linux_ws_frame_test']  # YouGame's WebSocket framing (port/linux/compat/tests)
+            targets += ['linux_updater_test']  # the updater's .tar.gz checks and update.sh (port/tests/updater_linux_test.cpp)
             # The app-owned ring (fake ring, POSIX attach) and the transport routing tests.
             targets += ['yg_enet_socket_test', 'yg_enet_posix_ring_test', 'yougame_transport_test']
     run('cmake', '--build', host_build, '--target', *targets, '-j', args.jobs)

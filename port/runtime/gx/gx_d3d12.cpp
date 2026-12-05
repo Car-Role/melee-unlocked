@@ -84,11 +84,16 @@ static_assert(MU_RTX_PASS_PARTICLES == 1, "remix_effect_draw (gx_core.h) tests t
 #include "sim_work.h"
 #include "window.h"   // fullscreen toggling lives on the window, not the settings panel
 #include "gecko_data.h"
+#include "live_view.h"   // header-only; the views themselves need the overlay (GX_PC_SETTINGS)
+#include "live_fighter_d3d12.h"   // the Redesigned UI's live GPU fighters (header-only; GX_PC_SETTINGS)
+#include "stb/stb_image_write.h"
 #ifdef GX_PC_SETTINGS
 #include "pc_settings.h"
 #include "arena_panel.h"
 #include "coming_soon_overlay.h"
 #include "lab_view.h"
+#else
+namespace gx { class PcSettingsUI; }   // live_fighter_ui_ below; builds without the overlay (gpu_resource_test)
 #endif
 
 #pragma comment(lib, "d3d12.lib")
@@ -452,12 +457,25 @@ class D3D12Backend : public Backend {
     set_fod_reflections(opts_.fod_reflections);
     set_css_background_free(opts_.css_background_free);
     set_player_tags_always(opts_.player_tags_always != 0);
+    set_triples_flags((uint32_t)opts_.triples_flags);
     set_arcade_display(ArcadeSource::Settings, arcade_settings_bits(opts_)); set_shield_colors(opts_.shield_color, opts_.shield_color_online);
   }
   PrewarmStats prewarm_stats() const override {
     return {"d3d12", pipeline_recipes_.size(), pipelines_loaded_.load(), pipelines_compiled_.load()};
   }
   ~D3D12Backend() override { if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: backend shutdown / gpu wait");
+    // The live fighter's views die with this renderer (and its overlay): a backend started after it
+    // must not inherit them or the claim that it resolves them.
+    gx::live_view::set_supported(false);
+    for (int i = 0; i < gx::live_view::kSlots; ++i) gx::live_view::set_texture(i, 0, 0, 0);
+#ifdef GX_PC_SETTINGS
+    if (live_fighter_) {
+      gx::live_fighter::set_supported(false);
+      static std::atomic<uint64_t> gone{1ull << 40};
+      gx::live_fighter::set_backend(nullptr, ++gone);   // nothing prepared for this device is used again
+      for (int i = 0; i < gx::live_fighter::kSlots; ++i) gx::live_fighter::set_texture(i, 0, 0, 0);
+    }
+#endif
     fg_presenter_wait(); fg_presenter_stop();
     wait_gpu(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: gpu idle / settings destroy");
     user_shader::d3d12_release();   // the GPU is idle: the preset's resources can go before the device
@@ -467,6 +485,11 @@ class D3D12Backend : public Backend {
 #endif
     if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: settings destroyed / workers stop");
     stop_pso_workers(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: workers stopped");
+    if (live_decode_thread_.joinable()) {
+      { std::lock_guard<std::mutex> lock(live_decode_mutex_); live_decode_stop_ = true; }
+      live_decode_cv_.notify_all();
+      live_decode_thread_.join();
+    }
     integrate_compiled_psos(); flush_captures(); if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: captures flushed");
     cache_saver_.stop(); log_pipeline_stats("session", cache_saver_.saved_bytes());
     if (std::getenv("MELEE_UI_DIAG")) host::log("ui diag: pipeline cache saved");
@@ -517,6 +540,12 @@ class D3D12Backend : public Backend {
     return true;
   }
   void note_shown_moment(double moment) override { pending_moment_ = moment; }
+  void note_shown_kind(int kind) override { pending_kind_ = kind; }
+  bool shown_lag(double& seconds, int& kind, uint64_t& serial) const override {
+    if (!shown_lag_serial_) return false;
+    seconds = shown_lag_; kind = shown_lag_kind_; serial = shown_lag_serial_;
+    return true;
+  }
   // DXGI's own count of what reached the screen: presents shown, vertical refreshes that went by,
   // and refreshes that showed the previous frame again. Frame statistics are only reported while
   // the swap chain owns the display (exclusive or independent flip); while Windows composes the
@@ -610,7 +639,7 @@ class D3D12Backend : public Backend {
   bool remix_layer_ = false;
   bool remix_mode_ = false;
   bool remix_boot_ = false;   // RTX Remix was the choice at start (Streamline not loaded): see remix_wanted   // RTX Remix draws the matches (the Lighting setting or MELEE_REMIX=1): DLSS and our path tracer stand down
-  uint8_t remix_layer_draw(const DrawCall& dc) const;   // the Remix layer carries this draw: 1 instead of Remix's scene, 2 as well as its sky, 3 over Remix's own
+  uint8_t remix_layer_draw(const DrawCall& dc) const;   // the Remix layer carries this draw: 1 instead of Remix's scene, 2 as well as its sky, 3 over Remix's own; 4 water, 5 Remix sky only (no layer)
   uint64_t remix_log_seq_ = 0;   // the frame being submitted (test logs)
   size_t hud_first_scene_draw_ = 0;   // this frame's first 3D scene draw (earlier 2D draws are backdrops)
   // DLAA renders and outputs at the same size, so it anti-aliases the EFB in place and the ordinary
@@ -714,6 +743,8 @@ class D3D12Backend : public Backend {
   std::mutex pso_mutex_, pipeline_library_mutex_;
   std::condition_variable pso_cv_, pso_done_cv_;
   int pso_wait_budget_us_ = 0;   // per presented frame: how long draws may wait for their real pipeline
+  uint32_t settle_scene_ = ~0u;   // the scene of the last frame (major << 8 | minor)
+  int settle_frames_ = 0;          // frames left after a scene change in which draws wait for their pipelines
   // What this frame spent its submit time on, logged when a match frame takes 10 ms or more, so a
   // hitch says whether textures, pipelines, GPU waits or descriptor rollovers caused it.
   struct SlowFrameCost {
@@ -793,6 +824,78 @@ class D3D12Backend : public Backend {
   D3D12_GPU_DESCRIPTOR_HANDLE bind_samplers(const DrawCall& dc);
   void execute_draw(const Frame& frame, const DrawCall& dc, const DrawMatrices* override_matrices);
   void execute_copy(const EfbCopy& copy);
+  // The live 3D fighter's door views (live_view.h, shim/mu_live3d.c; docs/redesigned-ui/live-3d.md
+  // 3.1 B): one texture per door slot at the size the overlay asks for, resolved from the copy the
+  // game tags with token 0xF9 (box-filtered colour, alpha from depth), never an EFB copy texture.
+  struct LiveSlot {
+    ComPtr<ID3D12Resource> tex;
+    uint32_t w = 0, h = 0;
+    uint64_t texture_id = 0;
+    const void* ui = nullptr;   // the overlay instance the id belongs to
+  };
+  LiveSlot live_[gx::live_view::kSlots];
+  ComPtr<ID3D12PipelineState> live_pso_;
+  bool live_logged_ = false;
+  // Budget (live-3d.md 6, review L1): each slot's span, from its clear-only copy to the end of its
+  // resolve, on the render thread (CPU) and on the GPU (a timestamp pair per slot, per frame slot).
+  ComPtr<ID3D12QueryHeap> live_timer_heap_;
+  ComPtr<ID3D12Resource> live_timer_rb_[2];
+  uint8_t live_timer_mask_[2] = {};   // bit i: slot i's pair was recorded in that frame slot
+  std::chrono::steady_clock::time_point live_span_t0_[gx::live_view::kSlots];
+  bool live_span_open_[gx::live_view::kSlots] = {};
+  int live_spans_open_ = 0;          // how many of them are open now
+  bool live_given_up_[gx::live_view::kSlots] = {};   // a slot's give-up, logged once (live-3d.md rule 5.14)
+  // A live fighter's first draw (decision 18): the textures its draws need that are not yet in the
+  // cache are decoded on a worker thread, not in the frame. Until they are, the slot's copy is not
+  // resolved and the door keeps the portrait (a playing model is drawn again with its next pose, a still
+  // one on the redraw request); the texture is then made from the worker's levels.
+  struct LiveDecode {
+    std::shared_ptr<const TextureSnapshot> data;
+    uint32_t width = 0, height = 0, format = 0, levels = 0, tlut = 0;
+    std::vector<std::vector<uint8_t>> rgba;   // each level, RGBA8 (written by the worker before `done`)
+    ComPtr<ID3D12Resource> resource;           // made by the worker too, in COPY_DEST (null: make it in the frame)
+    std::atomic<bool> done{false};
+  };
+  std::unordered_map<uint64_t, std::shared_ptr<LiveDecode>> live_decodes_;   // render thread: texture key -> job
+  std::mutex live_decode_mutex_;
+  std::condition_variable live_decode_cv_;
+  std::deque<std::shared_ptr<LiveDecode>> live_decode_queue_;
+  std::thread live_decode_thread_;
+  bool live_decode_stop_ = false;
+  bool live_incomplete_[gx::live_view::kSlots] = {};   // this frame: the slot's textures are still decoding
+  uint32_t live_complete_tag_[gx::live_view::kSlots] = {};   // the tag (kind, costume, seq) last drawn complete; 0 none
+  std::vector<uint64_t> live_pending_keys_[gx::live_view::kSlots];   // the textures a slot waits for
+  bool live_texture_ready(const TextureRef& t, Surface surface, uint64_t* pending_key = nullptr);
+  void live_decode_worker();
+  uint32_t live_span_draws_ = 0;     // draws recorded inside open spans this frame (budget line)
+  void live_span(const EfbCopy& c, bool begin);
+  void read_live_timers();
+  bool live_supported() const;
+  void live_views_begin(const Frame& frame);
+  // The Redesigned UI's live GPU fighters (live_fighter.h): their textures before the overlay is
+  // built, their drawing before it is drawn.
+  std::shared_ptr<gx::live_fighter::D3D12Renderer> live_fighter_;
+  bool live_fighter_tried_ = false;
+  PcSettingsUI* live_fighter_ui_[gx::live_fighter::kSlots] = {};
+  uint64_t live_fighter_tex_[gx::live_fighter::kSlots] = {};
+  int live_fighter_key_[gx::live_fighter::kSlots] = {};               // which of the slot's two overlay keys (4 + i, 8 + i)
+  uint64_t live_fighter_swap_frame_[gx::live_fighter::kSlots] = {};   // the frame it last flipped
+  uint64_t live_fighter_log_frame_ = 0;
+  // The first-appearance check: this frame's target work (live_fighters_begin) and how many targets
+  // it made, logged with the draw's own cost when the two pass 1 ms (MELEE_RUI_LIVE_GPU_DEBUG: always)
+  double live_fighter_begin_us_ = 0.0;
+  int live_fighter_made_ = 0;
+  int live_fighter_slow_lines_ = 0;
+  void live_fighters_begin();
+  void live_fighters_render();
+  // The overlay (PcSettingsUI) was made anew (an HDR switch): the views registered with the old one
+  // (live views, live fighters) are registered again with the new one on their next frame. The new
+  // overlay is often made at the old one's address, so a pointer compare cannot tell (review 5).
+  void forget_overlay_textures() {
+    for (auto& s : live_) { s.ui = nullptr; s.texture_id = 0; }
+    for (int i = 0; i < gx::live_fighter::kSlots; ++i) { live_fighter_ui_[i] = nullptr; live_fighter_tex_[i] = 0; }
+  }
+  void live_view_resolve(const EfbCopy& copy);
   void present_efb(const EfbCopy& copy, const DxrScene* dxr_scene = nullptr);
   void clear_efb(const EfbCopy& copy);
   void capture_backbuffer();
@@ -832,6 +935,13 @@ class D3D12Backend : public Backend {
   // This frame's reflective stage floors' own textures (remix_layer_draw): every stage draw with one of
   // them goes to the layer, so a floor is all the game's or all Remix's, never strips of both.
   std::unordered_set<uint32_t> remix_floor_tex_;
+  // This frame's fighter shadow maps (EFB copies drawn only by orthographic, untextured draws): not a
+  // copy of the scene, so a draw reading one is no reflective floor or live screen.
+  std::unordered_set<uint32_t> remix_shadow_copies_;
+  // This frame's sky domes: stage draws around the camera (vertices behind it and far in front).
+  std::unordered_set<const DrawCall*> remix_domes_;
+  std::unordered_set<const DrawCall*> remix_far_planes_;
+  bool scene_copy(uint32_t addr) const { return efb_copies_.count(addr) && !remix_shadow_copies_.count(addr); }
   uint64_t ps_cache_sequence_ = ~0ull;
   int ps_cache_scale_ = 0;
   std::vector<PSConstants> ps_cache_;
@@ -1040,6 +1150,9 @@ class D3D12Backend : public Backend {
   uint32_t rtx_heap_generation_ = 0;  // bumped when srv_heap_ is replaced (texture indices go stale)
   bool rtx_logged_ = false, rtx_failure_logged_ = false;
   bool rtx_wanted() const;
+  bool rtx_setup_done_ = false;       // ensure_rtx ran (once a session)
+  bool rtx_setup_wanted() const;
+  void ensure_rtx();
   void rtx_begin_present(const Frame& frame);
   void rtx_record_draw(const Frame& frame, const DrawCall& dc, D3D12_GPU_VIRTUAL_ADDRESS vertices,
                        D3D12_GPU_VIRTUAL_ADDRESS indices, uint32_t index_count, D3D12_GPU_VIRTUAL_ADDRESS vs_constants,
@@ -1048,6 +1161,8 @@ class D3D12Backend : public Backend {
   float rtx_projection_[16]{};        // the first scene draw's unjittered projection (row major)
   D3D12_VIEWPORT rtx_viewport_{};     // and its viewport, in EFB pixels
   bool rtx_have_camera_ = false;
+  bool rtx_camera_widened_ = false;  // rtx_projection_ came from a draw True widescreen widens
+  bool rtx_lens_logged_ = false;     // the one-time log line when a later draw gave the lens
   bool rtx_build_scene();
   // Persistent caches (opts_.shader_cache): compiled shader blobs as files, pipelines in a D3D12
   // pipeline library the cache saver serializes while the game runs (start_cache_saver). First
@@ -1104,7 +1219,7 @@ class D3D12Backend : public Backend {
   ID3D12PipelineState* efb_blit_pso();
   uint32_t msaa_samples_ = 1;
   int msaa_applied_ = 1;
-  void resolve_efb();
+  void resolve_efb(const D3D12_RECT* region = nullptr);
   uint32_t msaa_wanted() const;
   // MSAA draws only while nothing else reads the EFB itself: DLSS/XeSS and path tracing can be turned
   // on while the game runs, and their pipelines expect the single-sample targets.
@@ -1153,12 +1268,18 @@ class D3D12Backend : public Backend {
   double slot_cpu_start_[FRAME_SLOTS] = {}, slot_moment_[FRAME_SLOTS] = {};
   bool slot_shown_[FRAME_SLOTS] = {};
   double pending_moment_ = 0.0, display_lag_ = 0.0;
+  // A frame is on the screen once the GPU has finished it AND its Present was called: a frame held for
+  // its slot of a frame cap is finished long before it is presented.
+  double slot_present_[FRAME_SLOTS] = {};
+  int pending_kind_ = 0, slot_kind_[FRAME_SLOTS] = {}, shown_lag_kind_ = 0;
+  double shown_lag_ = 0.0; uint64_t shown_lag_serial_ = 0;
   uint64_t display_lag_serial_ = 0;
   uint64_t clock_gpu_ = 0, clock_cpu_ = 0; double clock_offset_ = 0.0, clock_at_ = -1.0;
   FILE* shown_trace_ = nullptr;
   void read_gpu_timers();
   int slot_ = 0;
   ComPtr<ID3D12GraphicsCommandList> list_;
+  ComPtr<ID3D12GraphicsCommandList1> list1_;   // ResolveSubresourceRegion (a live view's copy), when the runtime has it
   ComPtr<ID3D12Fence> fence_;
   HANDLE fence_event_ = nullptr;
   uint64_t fence_value_ = 0;
@@ -1266,7 +1387,7 @@ void D3D12Backend::init() {
     std::string names;
     for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
       DXGI_ADAPTER_DESC1 desc;
-      if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+      if (FAILED(adapter->GetDesc1(&desc)) || adapter_skipped(desc)) continue;
       char name[128]; WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
       names += names.empty() ? name : std::string(", ") + name;
     }
@@ -1274,7 +1395,7 @@ void D3D12Backend::init() {
   }
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc; adapter->GetDesc1(&desc);
-    if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+    if (adapter_skipped(desc)) continue;
     if (SUCCEEDED(streamline::d3d12_create_device(adapter.Get(), D3D_FEATURE_LEVEL_11_0, &IID_PPV_ARGS_Helper_IID<ID3D12Device>(), (void**)device_.GetAddressOf()))) {
       char name[128]; WideCharToMultiByte(CP_UTF8, 0, desc.Description, -1, name, sizeof name, nullptr, nullptr);
       host::log("d3d12: using %s", name);
@@ -1366,77 +1487,22 @@ void D3D12Backend::init() {
 
   for (auto& a : allocators_) check(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&a)), "allocator");
   check(device_->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocators_[0].Get(), nullptr, IID_PPV_ARGS(&list_)), "list");
+  if (FAILED(list_.As(&list1_))) list1_.Reset();
   if (dxr_device_ && FAILED(list_.As(&dxr_list_))) {
     dxr_device_.Reset();
     dxr_tier_ = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
     host::log("d3d12: command list does not expose the DXR interface; GX scene tracing is unavailable");
   }
+  // Ray tracing setup (path tracer, GPU scene, ray-traced passes, integrators, the RTX Pack's renderer)
+  // waits for its first use: ensure_rtx. A player who never turns ray tracing on does not pay its memory
+  // (about 70 MB of driver ray tracing modules and pipelines), its start time, or the driver's ray tracing
+  // code, where three crash reports ended. Until it runs, "ready" says what the card can do, so Settings
+  // offers the switch; a setup that then fails clears it as before.
   if (dxr_device_ && dxr_list_) {
-    std::string dxr_error;
-    if (dxr_path_tracer_.initialize(dxr_device_.Get(), exe_dir_, &dxr_error)) {
-      g_dxr_path_available.store(true, std::memory_order_relaxed);
-      host::log("dxr: GX diffuse path-tracing pass initialized");
-    } else {
-      g_dxr_path_available.store(false, std::memory_order_relaxed);
-      host::log("dxr: path tracing unavailable: %s", dxr_error.c_str());
-    }
-  }
-  // The driver faulted while it built a ray tracing pipeline (gx_dxr_guard.h): no more ray tracing setup this
-  // session, so nothing else calls into that driver code. The game draws as it does on a card without it.
-  if (dxr_device_ && dxr_list_ && dxr_driver_faulted()) {
-    host::log("dxr: the graphics driver faulted in its ray tracing setup; ray tracing is off for this session");
-    set_rtx_status(1, "This graphics driver failed while it set up ray tracing. Melee Unlocked is drawing.");
-    g_dxr_path_available.store(false, std::memory_order_relaxed);
-  } else if (dxr_device_ && dxr_list_) {
-    std::string rtx_error;
-    if (rtx_scene_.initialize(dxr_device_.Get(), exe_dir_, &rtx_error)) host::log("rtx: GPU scene pass initialized");
-    else host::log("rtx: GPU scene unavailable: %s", rtx_error.c_str());
-    if (rtx_tracer_.initialize(dxr_device_.Get(), exe_dir_, &rtx_error)) host::log("rtx: ray-traced passes initialized");
-    else host::log("rtx: ray-traced passes unavailable: %s", rtx_error.c_str());
-    {
-      rtx_integrator_ = make_melee_integrator();
-      if (rtx_integrator_->initialize(dxr_device_.Get(), exe_dir_, &rtx_error))
-        host::log("rtx: %s integrator initialized", rtx_integrator_->name());
-      else { host::log("rtx: %s integrator unavailable: %s", rtx_integrator_->name(), rtx_error.c_str()); rtx_integrator_.reset(); }
-#ifdef MELEE_RTX_LOCAL_NVIDIA
-      rtx_nvidia_ = make_nvidia_integrator();
-      const std::wstring nvidia_dir = exe_dir_;
-#else
-      // The RTX Pack's NVIDIA renderer (RTX folder beside the game), when the player installed it for
-      // this version of the game. One for another version is never loaded (nothing of it is locked, so
-      // the download can replace it).
-      const std::wstring nvidia_dir = exe_dir_ + L"\\RTX";
-      rtx_error.clear();
-      if (!rtx_pack_current(exe_dir_)) {
-        std::error_code pack_ec;
-        const bool any_pack = std::filesystem::exists(std::filesystem::path(exe_dir_) / L"rtxpack.installed", pack_ec) ||
-                              std::filesystem::exists(std::filesystem::path(nvidia_dir) / L"melee_rtx_nvidia.dll", pack_ec);
-        host::log(any_pack ? "rtx: the RTX Pack beside the game is for another version; not loaded"
-                           : "rtx: the RTX Pack is not installed (NVIDIA RTX and RTX Remix come in it)");
-        set_rtx_status(1, any_pack ? "The RTX Pack is for another version of the game: download it again below. Melee Unlocked is drawing."
-                                   : "NVIDIA RTX comes in the RTX Pack. Melee Unlocked is drawing.");
-        set_rtx_status(2, any_pack ? "The RTX Pack is for another version of the game: download it again below."
-                                   : "RTX Remix comes in the RTX Pack.");
-      } else {
-        rtx_nvidia_ = load_rtx_plugin(nvidia_dir, &rtx_error);
-        if (!rtx_nvidia_ && !rtx_error.empty()) {
-          host::log("rtx: RTX Pack renderer not loaded: %s", rtx_error.c_str());
-          set_rtx_status(1, "NVIDIA RTX did not load (" + rtx_error + "). Melee Unlocked is drawing.");
-        }
-      }
-#endif
-      if (rtx_nvidia_) {
-        if (rtx_nvidia_->initialize(dxr_device_.Get(), nvidia_dir, &rtx_error))
-          host::log("rtx: %s integrator initialized", rtx_nvidia_->name());
-        else {
-          host::log("rtx: %s integrator unavailable: %s", rtx_nvidia_->name(), rtx_error.c_str());
-          set_rtx_status(1, "NVIDIA RTX did not start on this graphics card (" + rtx_error + "). Melee Unlocked is drawing.");
-          rtx_nvidia_.reset();
-        }
-      }
-      g_rtx_ready.store(rtx_integrator_ && rtx_scene_.ready(), std::memory_order_relaxed);
-      g_rtx_nvidia.store(rtx_nvidia_ != nullptr, std::memory_order_relaxed);
-    }
+    g_dxr_path_available.store(true, std::memory_order_relaxed);
+    g_rtx_ready.store(true, std::memory_order_relaxed);
+    if (rtx_setup_wanted()) ensure_rtx();
+    else host::log("rtx: ray tracing setup waits until ray tracing is turned on");
   } else {
     g_dxr_path_available.store(false, std::memory_order_relaxed);
   }
@@ -1461,6 +1527,21 @@ void D3D12Backend::init() {
     }
   } else {
     timer_heap_.Reset(); timer_freq_ = 0;
+  }
+  if (timer_freq_) {
+    // The live views' spans (live_span): two timestamps per door slot per frame slot.
+    static_assert(FRAME_SLOTS == 2, "live_timer_rb_ has one readback per frame slot");
+    D3D12_QUERY_HEAP_DESC lq{D3D12_QUERY_HEAP_TYPE_TIMESTAMP, FRAME_SLOTS * 2 * gx::live_view::kSlots};
+    if (SUCCEEDED(device_->CreateQueryHeap(&lq, IID_PPV_ARGS(&live_timer_heap_)))) {
+      for (int i = 0; i < FRAME_SLOTS; ++i) {
+        D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_READBACK};
+        D3D12_RESOURCE_DESC rd{};
+        rd.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER; rd.Width = 2 * gx::live_view::kSlots * sizeof(uint64_t); rd.Height = 1;
+        rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.SampleDesc.Count = 1; rd.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                    IID_PPV_ARGS(&live_timer_rb_[i])))) { live_timer_heap_.Reset(); break; }
+      }
+    }
   }
 
   create_swapchain_targets(false);
@@ -1516,6 +1597,35 @@ void D3D12Backend::init() {
   pd.NumRenderTargets = 1; pd.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM; pd.SampleDesc.Count = 1;
   check(device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&blit_pso_)), "blit pso");
   blit_vs_blob_ = bvs; blit_ps_blob_ = bps;
+  {
+    // The live 3D fighter's resolve (live_view_resolve): the tagged corner of the EFB box-filtered
+    // down to the door's pixels, straight (not premultiplied) colour, alpha from depth: anything drawn
+    // there differs from the clear depth the game's own copy set before it drew.
+    const char* lv =
+        "Texture2D<float4> efb : register(t0);\n"
+        "Texture2D<float> efb_depth : register(t3);\n"
+        "cbuffer Live : register(b0) { float4 src; float4 dst; };\n"   // src: x0 y0 w h (EFB pixels); dst: w h bg_depth taps
+        "float4 VS(uint id : SV_VertexID) : SV_Position { float2 p = float2((id << 1) & 2, id & 2); return float4(p * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
+        "float4 PS(float4 pos : SV_Position) : SV_Target {\n"
+        "  float2 cell = src.zw / dst.xy; int n = (int)dst.w; float3 acc = 0; float cov = 0;\n"
+        "  for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {\n"
+        "    float2 sp = src.xy + (floor(pos.xy) + (float2(i, j) + 0.5) / n) * cell;\n"
+        "    int3 ip = int3(min(sp, src.xy + src.zw - 1), 0);\n"
+        "    float a = abs(efb_depth.Load(ip) - dst.z) > 1e-7 ? 1.0 : 0.0;\n"
+        "    acc += efb.Load(ip).rgb * a; cov += a;\n"
+        "  }\n"
+        "  return float4(cov > 0 ? acc / cov : 0, cov / (n * n));\n"
+        "}\n";
+    ComPtr<ID3DBlob> lvs, lps, lerr;
+    if (SUCCEEDED(D3DCompile(lv, strlen(lv), nullptr, nullptr, nullptr, "VS", "vs_5_0", 0, 0, &lvs, &lerr)) &&
+        SUCCEEDED(D3DCompile(lv, strlen(lv), nullptr, nullptr, nullptr, "PS", "ps_5_0", 0, 0, &lps, &lerr))) {
+      D3D12_GRAPHICS_PIPELINE_STATE_DESC ld = pd;
+      ld.VS = {lvs->GetBufferPointer(), lvs->GetBufferSize()};
+      ld.PS = {lps->GetBufferPointer(), lps->GetBufferSize()};
+      ld.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+      if (FAILED(device_->CreateGraphicsPipelineState(&ld, IID_PPV_ARGS(&live_pso_)))) host::log("d3d12: live view pipeline failed");
+    } else host::log("d3d12: live view shader failed: %s", lerr ? (const char*)lerr->GetBufferPointer() : "?");
+  }
   {
     // Frame generation's UI layer.
     ComPtr<ID3DBlob> ups, uerr;
@@ -1672,6 +1782,8 @@ void D3D12Backend::apply_fullscreen_mode() {
   BOOL was_exclusive = FALSE;
   swapchain_->GetFullscreenState(&was_exclusive, nullptr);
   fullscreen_state_.exclusive_active = was_exclusive != FALSE;
+  const bool restore_window_size = fullscreen_state_.should_restore_window_size(
+      opts_, was_exclusive != FALSE || host::window_is_fullscreen(), yougame::embedded());
   // Exclusive fullscreen needs a swap chain without the frame latency waitable object, and a swap
   // chain cannot change that after it is made. Making a second one for the same window in the
   // middle of a session was refused on players' machines ("Access is denied": the first one is
@@ -1686,7 +1798,10 @@ void D3D12Backend::apply_fullscreen_mode() {
   // RTX Remix draws in a window inside the game's: exclusive fullscreen runs as borderless with it.
   const bool want_exclusive = opts_.exclusive_fullscreen && !exclusive_deferred_ && !remix_boot_;
   if ((was_exclusive != FALSE) == want_exclusive) {
-    if (!want_exclusive) host::window_set_fullscreen(fullscreen_state_.borderless(opts_, exclusive_deferred_ || remix_boot_));
+    if (!want_exclusive) {
+      host::window_set_fullscreen(fullscreen_state_.borderless(opts_, exclusive_deferred_ || remix_boot_));
+      if (restore_window_size) host::window_set_client_size(opts_.window_w, opts_.window_h);
+    }
     return;
   }
   pause_frame_generation_for_resize();
@@ -1737,6 +1852,7 @@ void D3D12Backend::apply_fullscreen_mode() {
     }
   } else {
     host::window_set_fullscreen(opts_.fullscreen);
+    if (restore_window_size) host::window_set_client_size(opts_.window_w, opts_.window_h);
     RECT client{}; if (GetClientRect(hwnd_, &client)) { client_w_ = client.right; client_h_ = client.bottom; }
   }
   client_w_ = std::max(client_w_, 1); client_h_ = std::max(client_h_, 1);
@@ -1852,7 +1968,10 @@ ID3D12PipelineState* D3D12Backend::efb_blit_pso() {
   return blit_msaa_pso_.Get();
 }
 
-void D3D12Backend::resolve_efb() {
+// `region` (a live view's copy, decision 18): only that rectangle of the frame buffer is resolved, colour
+// and depth, instead of the whole frame; nothing else reads the single-sample copy before the next full
+// resolve, which every other copy and the present still make.
+void D3D12Backend::resolve_efb(const D3D12_RECT* region) {
   if (!msaa_on()) return;
   D3D12_RESOURCE_BARRIER b[3]{};
   for (auto& x : b) x.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -1860,7 +1979,19 @@ void D3D12Backend::resolve_efb() {
   b[1].Transition = {efb_color_.Get(), 0, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RESOLVE_DEST};
   b[2].Transition = {msaa_depth_.Get(), 0, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
   list_->ResourceBarrier(3, b);
-  list_->ResolveSubresource(efb_color_.Get(), 0, msaa_color_.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+  D3D12_RECT rect{0, 0, (LONG)efb_w_, (LONG)efb_h_};
+  if (region) {
+    rect.left = std::clamp<LONG>(region->left, 0, (LONG)efb_w_); rect.right = std::clamp<LONG>(region->right, rect.left, (LONG)efb_w_);
+    rect.top = std::clamp<LONG>(region->top, 0, (LONG)efb_h_); rect.bottom = std::clamp<LONG>(region->bottom, rect.top, (LONG)efb_h_);
+  }
+  if (region && list1_ && rect.right > rect.left && rect.bottom > rect.top) {
+    D3D12_RECT src = rect;
+    list1_->ResolveSubresourceRegion(efb_color_.Get(), 0, (UINT)rect.left, (UINT)rect.top, msaa_color_.Get(), 0, &src,
+                                     DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOLVE_MODE_AVERAGE);
+  } else {
+    list_->ResolveSubresource(efb_color_.Get(), 0, msaa_color_.Get(), 0, DXGI_FORMAT_R8G8B8A8_UNORM);
+    rect = D3D12_RECT{0, 0, (LONG)efb_w_, (LONG)efb_h_};
+  }
   if (depth_resolve_pso_) {
     const uint32_t slot = reserve_srvs(4);
     D3D12_CPU_DESCRIPTOR_HANDLE cpu = srv_heap_->GetCPUDescriptorHandleForHeapStart(); cpu.ptr += slot * srv_size_;
@@ -1870,8 +2001,8 @@ void D3D12Backend::resolve_efb() {
     D3D12_GPU_DESCRIPTOR_HANDLE gpu = srv_heap_->GetGPUDescriptorHandleForHeapStart(); gpu.ptr += slot * srv_size_;
     D3D12_CPU_DESCRIPTOR_HANDLE dsv = dsv_heap_->GetCPUDescriptorHandleForHeapStart();
     list_->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-    D3D12_VIEWPORT vp{0, 0, (float)efb_w_, (float)efb_h_, 0, 1}; D3D12_RECT sc{0, 0, (LONG)efb_w_, (LONG)efb_h_};
-    list_->RSSetViewports(1, &vp); list_->RSSetScissorRects(1, &sc);
+    D3D12_VIEWPORT vp{0, 0, (float)efb_w_, (float)efb_h_, 0, 1};
+    list_->RSSetViewports(1, &vp); list_->RSSetScissorRects(1, &rect);
     list_->SetPipelineState(depth_resolve_pso_.Get());
     list_->SetGraphicsRootSignature(blit_root_.Get());
     list_->SetGraphicsRootDescriptorTable(0, gpu);
@@ -2783,7 +2914,7 @@ ID3D12PipelineState* D3D12Backend::get_pso(const DrawCall& dc, D3D12_PRIMITIVE_T
   const bool remix_layer = remix_layer_ && !gbuffer && mvec_out();
   if (remix_layer) psu.motion_vectors |= 4u;
   const uint8_t remix_ld = remix_layer ? remix_layer_draw(dc) : 0;
-  const uint32_t remix_bits = remix_layer ? 16u | (remix_ld && remix_ld != 4 ? 32u : 0u) : 0u;
+  const uint32_t remix_bits = remix_layer ? 16u | (remix_ld && remix_ld != 4 && remix_ld != 5 ? 32u : 0u) : 0u;
   {
     static const uint64_t fx_log = [] { const char* v = std::getenv("MELEE_REMIX_FXLOG"); return v ? std::strtoull(v, nullptr, 10) : 0ull; }();
     if (fx_log && remix_effect_draw(dc) && remix_log_seq_ == fx_log)
@@ -3011,6 +3142,8 @@ void D3D12Backend::draw_under_hand(const EfbCopy& screen) {
 // which Remix cannot load as a file.
 uint8_t D3D12Backend::remix_layer_draw(const DrawCall& dc) const {
   if (!is_scene_draw(dc)) return 0;
+  if (remix_domes_.count(&dc)) return 1;
+  if (remix_far_planes_.count(&dc)) return 5;
   if (remix_effect_draw(dc)) return 1;
   // A fighter mid-flash (hit, charge, invincibility): shown as the game draws it while Remix keeps
   // the fighter for its shadow and reflection.
@@ -3029,7 +3162,7 @@ uint8_t D3D12Backend::remix_layer_draw(const DrawCall& dc) const {
   static const bool reflective_layer = std::getenv("MELEE_REMIX_REFLECTIVE_SCENE") == nullptr;
   for (int map = 0; map < 8; ++map) {
     const TextureRef& t = dc.textures[map];
-    if (!t.used || no_efb_layer) continue;
+    if (!t.used || no_efb_layer || remix_shadow_copies_.count(t.addr)) continue;   // a fighter's shadow map: not the scene
     const auto ec = efb_copies_.find(t.addr);
     if (ec == efb_copies_.end() || !ec->second.resource) continue;
     const bool water = remix_water && dc.owner_player == 0xFF && host::g_stage_water.load(std::memory_order_relaxed);
@@ -3078,6 +3211,8 @@ uint8_t D3D12Backend::remix_layer_draw(const DrawCall& dc) const {
         if (!dc.bp.order_enable((int)n)) continue;
         const int map = dc.bp.order_texmap((int)n), gen = dc.bp.order_texcoord((int)n);
         if (map < 0 || map >= 8 || !dc.textures[map].used) continue;
+        // A fighter's shadow map read over the stage's art is no second picture to keep.
+        if (remix_shadow_copies_.count(dc.textures[map].addr)) continue;
         if (first_map < 0) { first_map = map; first_gen = gen; continue; }
         if (map != first_map && gen != first_gen) return 1;
       }
@@ -3172,6 +3307,17 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
 
   // "Retro (64 style)": a texture larger than 64 x 64 is uploaded as its small copy (gx_retro.h).
   if (!replacement) replacement = look_replacement(t, look_surface_);
+  // A live fighter's texture being decoded on the worker (live_texture_ready): missing until it is done,
+  // then made from the worker's levels below. The slot is not resolved meanwhile.
+  std::shared_ptr<LiveDecode> live_decoded;
+  if (!replacement && !live_decodes_.empty()) {
+    auto job = live_decodes_.find(key);
+    if (job != live_decodes_.end()) {
+      if (!job->second->done.load(std::memory_order_acquire)) return nullptr;
+      live_decoded = job->second;
+      live_decodes_.erase(job);
+    }
+  }
   TextureEntry e;
   const uint32_t res_w = replacement ? replacement->width : t.width;
   const uint32_t res_h = replacement ? replacement->height : t.height;
@@ -3183,7 +3329,9 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
   rd.MipLevels = (UINT16)res_levels; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
   Stopwatch texture_sw;
   ++slow_.textures; slow_.texture_bytes += texture_bytes(res_w, res_h, res_levels);
-  HRESULT hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&e.resource));
+  HRESULT hr = S_OK;
+  if (live_decoded && live_decoded->resource) e.resource = std::move(live_decoded->resource);   // made off the frame
+  else hr = device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&e.resource));
   if (out_of_video_memory(hr)) {
     // No room: free cached textures this frame has not drawn and try once more. If it still does
     // not fit, the draw goes ahead with this texture missing (the same empty descriptor an unused
@@ -3204,6 +3352,8 @@ ID3D12Resource* D3D12Backend::get_texture(const TextureRef& t, uint32_t* w, uint
     if (replacement) {
       rgba = replacement->pixels.data() + replacement->level_offset[l];
       lw = replacement->level_width[l]; lh = replacement->level_height[l];
+    } else if (live_decoded && l < live_decoded->rgba.size()) {
+      rgba = live_decoded->rgba[l].data();   // decoded off the frame (decision 18)
     } else {
       texture_sw.lap();
       decode_texture(level_src, lw, lh, t.format, t.data->palette.data(), t.tlut_format, decode_scratch_);
@@ -3557,7 +3707,7 @@ void D3D12Backend::execute_draw(const Frame& frame, const DrawCall& dc, const Dr
   } else if (remix_layer_) {
     // The Remix layer's lane (flags.z, gx_shader.cpp): an effect blends into it (1) or replaces it (2).
     const uint8_t ld = remix_layer_draw(dc);
-    const int32_t lane = ld && ld != 4 ? ((dc.bp.blendmode() & 1) ? 1 : 2) : 0;
+    const int32_t lane = ld && ld != 4 && ld != 5 ? ((dc.bp.blendmode() & 1) ? 1 : 2) : 0;
     std::memcpy(ccpu + offsetof(PSConstants, flags) + 2 * sizeof(int32_t), &lane, sizeof lane);
     static const uint64_t fx_log = [] { const char* v = std::getenv("MELEE_REMIX_FXLOG"); return v ? std::strtoull(v, nullptr, 10) : 0ull; }();
     if (fx_log && frame.sequence == fx_log && remix_layer_draw(dc))
@@ -3818,13 +3968,17 @@ void D3D12Backend::remix_present(const Frame& frame) {
     g_remix_running.store(true, std::memory_order_relaxed);
     set_rtx_status(2, "");
   }
-  // The settings panel is the game's own overlay: Remix's window steps aside while it is open.
+  // The settings panel is the game's own overlay: Remix's window steps aside while it is open. In a
+  // match it also waits until Remix has ray traced a frame (the game's own picture shows until then: a
+  // first start compiling Remix's shaders, or a Remix that never starts tracing).
   if (embed) {
     remix_->place(px, py, pw, ph);
+    const bool whole = !(in_match_ && frame.rtx.present && !frame.rtx.cameras.empty());
+    const bool ready = whole || remix_->tracing();
 #ifdef GX_PC_SETTINGS
-    remix_->show(!(settings_ui_ && settings_ui_->overlay_visible()));   // F1 panel, Esc menu, Practice menu on top
+    remix_->show(ready && !(settings_ui_ && settings_ui_->overlay_visible()));   // F1 panel, Esc menu, Practice menu on top
 #else
-    remix_->show(true);
+    remix_->show(ready);
 #endif
   } else {
     static bool shown = false;
@@ -3944,6 +4098,96 @@ void D3D12Backend::remix_finish(const Frame& frame) {
 #endif
 
 // ---------------- path tracing: the GPU scene (rtx_scene.h) ----------------
+// Whether anything this session needs the ray tracing setup: the Path tracing setting, RTX Remix chosen at
+// start, or one of the test switches that drive the path tracer without the setting.
+bool D3D12Backend::rtx_setup_wanted() const {
+  static const bool env = [] {
+    for (const char* name : {"MELEE_RTX", "MELEE_RTX_DEBUG", "MELEE_DXR_SCENE_DIAG", "MELEE_DXR_LEGACY", "MELEE_RTX_INTEGRATOR", "MELEE_TEST_DXR_FAULT"}) {
+      const char* v = std::getenv(name);
+      if (v && *v && std::string(v) != "0") return true;
+    }
+    return false;
+  }();
+  return env || opts_.path_tracing || remix_boot_;
+}
+
+// The ray tracing setup, once a session, at the first use (init when it is already on, else the first
+// frame after the player turns it on).
+void D3D12Backend::ensure_rtx() {
+  if (rtx_setup_done_ || !dxr_device_ || !dxr_list_) return;
+  rtx_setup_done_ = true;
+  const double setup_start = host::now_seconds();
+  if (dxr_device_ && dxr_list_) {
+    std::string dxr_error;
+    if (dxr_path_tracer_.initialize(dxr_device_.Get(), exe_dir_, &dxr_error)) {
+      g_dxr_path_available.store(true, std::memory_order_relaxed);
+      host::log("dxr: GX diffuse path-tracing pass initialized");
+    } else {
+      g_dxr_path_available.store(false, std::memory_order_relaxed);
+      host::log("dxr: path tracing unavailable: %s", dxr_error.c_str());
+    }
+  }
+  // The driver faulted while it built a ray tracing pipeline (gx_dxr_guard.h): no more ray tracing setup this
+  // session, so nothing else calls into that driver code. The game draws as it does on a card without it.
+  if (dxr_device_ && dxr_list_ && dxr_driver_faulted()) {
+    host::log("dxr: the graphics driver faulted in its ray tracing setup; ray tracing is off for this session");
+    set_rtx_status(1, "This graphics driver failed while it set up ray tracing. Melee Unlocked is drawing.");
+    g_dxr_path_available.store(false, std::memory_order_relaxed);
+    g_rtx_ready.store(false, std::memory_order_relaxed);
+  } else if (dxr_device_ && dxr_list_) {
+    std::string rtx_error;
+    if (rtx_scene_.initialize(dxr_device_.Get(), exe_dir_, &rtx_error)) host::log("rtx: GPU scene pass initialized");
+    else host::log("rtx: GPU scene unavailable: %s", rtx_error.c_str());
+    if (rtx_tracer_.initialize(dxr_device_.Get(), exe_dir_, &rtx_error)) host::log("rtx: ray-traced passes initialized");
+    else host::log("rtx: ray-traced passes unavailable: %s", rtx_error.c_str());
+    {
+      rtx_integrator_ = make_melee_integrator();
+      if (rtx_integrator_->initialize(dxr_device_.Get(), exe_dir_, &rtx_error))
+        host::log("rtx: %s integrator initialized", rtx_integrator_->name());
+      else { host::log("rtx: %s integrator unavailable: %s", rtx_integrator_->name(), rtx_error.c_str()); rtx_integrator_.reset(); }
+#ifdef MELEE_RTX_LOCAL_NVIDIA
+      rtx_nvidia_ = make_nvidia_integrator();
+      const std::wstring nvidia_dir = exe_dir_;
+#else
+      // The RTX Pack's NVIDIA renderer (RTX folder beside the game), when the player installed it for
+      // this version of the game. One for another version is never loaded (nothing of it is locked, so
+      // the download can replace it).
+      const std::wstring nvidia_dir = exe_dir_ + L"\\RTX";
+      rtx_error.clear();
+      if (!rtx_pack_current(exe_dir_)) {
+        std::error_code pack_ec;
+        const bool any_pack = std::filesystem::exists(std::filesystem::path(exe_dir_) / L"rtxpack.installed", pack_ec) ||
+                              std::filesystem::exists(std::filesystem::path(nvidia_dir) / L"melee_rtx_nvidia.dll", pack_ec);
+        host::log(any_pack ? "rtx: the RTX Pack beside the game is for another version; not loaded"
+                           : "rtx: the RTX Pack is not installed (NVIDIA RTX and RTX Remix come in it)");
+        set_rtx_status(1, any_pack ? "The RTX Pack is for another version of the game: download it again below. Melee Unlocked is drawing."
+                                   : "NVIDIA RTX comes in the RTX Pack. Melee Unlocked is drawing.");
+        set_rtx_status(2, any_pack ? "The RTX Pack is for another version of the game: download it again below."
+                                   : "RTX Remix comes in the RTX Pack.");
+      } else {
+        rtx_nvidia_ = load_rtx_plugin(nvidia_dir, &rtx_error);
+        if (!rtx_nvidia_ && !rtx_error.empty()) {
+          host::log("rtx: RTX Pack renderer not loaded: %s", rtx_error.c_str());
+          set_rtx_status(1, "NVIDIA RTX did not load (" + rtx_error + "). Melee Unlocked is drawing.");
+        }
+      }
+#endif
+      if (rtx_nvidia_) {
+        if (rtx_nvidia_->initialize(dxr_device_.Get(), nvidia_dir, &rtx_error))
+          host::log("rtx: %s integrator initialized", rtx_nvidia_->name());
+        else {
+          host::log("rtx: %s integrator unavailable: %s", rtx_nvidia_->name(), rtx_error.c_str());
+          set_rtx_status(1, "NVIDIA RTX did not start on this graphics card (" + rtx_error + "). Melee Unlocked is drawing.");
+          rtx_nvidia_.reset();
+        }
+      }
+      g_rtx_ready.store(rtx_integrator_ && rtx_scene_.ready(), std::memory_order_relaxed);
+      g_rtx_nvidia.store(rtx_nvidia_ != nullptr, std::memory_order_relaxed);
+    }
+  }
+  host::log("rtx: ray tracing setup took %.0f ms", (host::now_seconds() - setup_start) * 1000.0);
+}
+
 bool D3D12Backend::rtx_wanted() const {
   // Video > Ray tracing > Path tracing; MELEE_RTX=1 forces it for test runs.
   static const bool env = [] { const char* v = std::getenv("MELEE_RTX"); return v && v[0] == '1'; }();
@@ -3968,6 +4212,7 @@ void D3D12Backend::rtx_begin_present(const Frame& frame) {
   rtx_capture_ = false;
   rtx_gbuffer_ = false;
   rtx_have_camera_ = false;
+  rtx_camera_widened_ = false;
   // Whether the present before this one wrote the G-buffer (any present that returns early here did not).
   const bool gbuffer_last = rtx_gbuffer_last_;
   rtx_gbuffer_last_ = false;
@@ -4143,12 +4388,21 @@ void D3D12Backend::rtx_record_draw(const Frame& frame, const DrawCall& dc, D3D12
   // ray-traced scene it would enclose its model and shadow, occlude and darken everything inside it.
   if (dc.bp.cullmode() == 2) { ++rtx_hull_draws_; return; }
   if (&dc < frame.draws.data() || &dc >= frame.draws.data() + frame.draws.size()) return;
-  if (!rtx_have_camera_) {
-    // Primary rays (the debug view) are cast through exactly the projection and viewport the raster
-    // drew the scene with, sub-frame zoom included.
+  // Primary rays (the debug view) are cast through exactly the projection and viewport the raster
+  // drew the scene with, sub-frame zoom included. The lens is a draw of the world's: under True
+  // widescreen a backdrop plane (Final Destination's and most stages' sky, drawn first) keeps the
+  // authored 73:60 projection, and pixels unprojected through it put every traced reflection and
+  // shadow 1.46 times too far from the picture's centre at 16:9 (Stache, B-1558).
+  const bool widened = true_widescreen_widens(dc);
+  if (!rtx_have_camera_ || (widened && !rtx_camera_widened_)) {
+    if (rtx_have_camera_ && !rtx_lens_logged_) {
+      rtx_lens_logged_ = true;
+      host::log("rtx: True widescreen lens from frame draw %zu, not the unwidened first draw", (size_t)(&dc - frame.draws.data()));
+    }
     build_projection(dc, rtx_projection_, override_matrices && override_matrices->has_projection ? override_matrices->projection : nullptr);
     rtx_viewport_ = viewport;
     rtx_have_camera_ = true;
+    rtx_camera_widened_ = widened;
   }
   RtxDrawInput in;
   in.vertices = vertices;
@@ -4606,7 +4860,473 @@ void D3D12Backend::clear_efb(const EfbCopy& c) {
   list_->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f - (float)c.clear_z / 16777215.0f, 0, 1, &r);
 }
 
+bool D3D12Backend::live_supported() const {
+#ifdef GX_PC_SETTINGS
+  // live-3d.md 7.3: not under the render modes that keep per-present history or treat copies
+  // specially, nor in Low spec, until each is proven.
+#ifdef GX_DLSS5
+  if (opts_.dlss5) return false;
+#endif
+  // DLSS, XeSS and FSR (review L5, live-3d.md 7.3): they draw the frame buffer at a lower scale with a
+  // different sub-pixel offset every frame, which the resolve would read raw. Off until each one has
+  // passed a still-model matte burst with no changing frame.
+  return live_pso_ && settings_ui_ && !opts_.path_tracing && !rtx_wanted() && !remix_layer_ && !remix_mode_ &&
+         opts_.frame_generation_mode == 0 && fg_applied_ <= 0 && !opts_.low_spec && !dlss_active_;
+#else
+  return false;
+#endif
+}
+
+// A live slot's span (review L1): begun at its clear-only copy, ended after its resolve copy and that
+// copy's clear. CPU on the render thread, and a timestamp pair on the GPU.
+void D3D12Backend::live_span(const EfbCopy& c, bool begin) {
+  const int i = c.live_slot;
+  if (i < 0 || i >= gx::live_view::kSlots) return;
+  const UINT q = (UINT)(slot_ * 2 * gx::live_view::kSlots + 2 * i);
+  if (begin) {
+    live_span_t0_[i] = std::chrono::steady_clock::now();
+    if (!live_span_open_[i]) ++live_spans_open_;
+    live_span_open_[i] = true;
+    if (live_timer_heap_) list_->EndQuery(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q);
+    return;
+  }
+  if (!live_span_open_[i]) return;
+  live_span_open_[i] = false;
+  --live_spans_open_;
+  if (live_timer_heap_) {
+    list_->EndQuery(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q + 1);
+    list_->ResolveQueryData(live_timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, q, 2, live_timer_rb_[slot_].Get(),
+                            (UINT64)(2 * i) * sizeof(uint64_t));
+    live_timer_mask_[slot_] |= (uint8_t)(1u << i);
+  }
+  gx::live_view::note_render_time(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - live_span_t0_[i]).count(),
+                                   live_span_draws_);
+  live_span_draws_ = 0;
+}
+
+// The live spans of this frame slot's previous frame (its fence has passed): their GPU time, summed.
+void D3D12Backend::read_live_timers() {
+  const uint8_t mask = live_timer_mask_[slot_];
+  live_timer_mask_[slot_] = 0;
+  for (bool& open : live_span_open_) open = false;
+  live_spans_open_ = 0;
+  live_span_draws_ = 0;
+  if (!live_timer_heap_ || !timer_freq_) { gx::live_view::note_gpu_time(0.0, false); return; }
+  if (!mask) { gx::live_view::note_gpu_time(0.0, true); return; }
+  const D3D12_RANGE range{0, 2 * gx::live_view::kSlots * sizeof(uint64_t)};
+  uint64_t* ts = nullptr;
+  if (FAILED(live_timer_rb_[slot_]->Map(0, &range, (void**)&ts))) return;
+  double us = 0.0;
+  for (int i = 0; i < gx::live_view::kSlots; ++i)
+    if ((mask & (1u << i)) && ts[2 * i + 1] > ts[2 * i]) us += (double)(ts[2 * i + 1] - ts[2 * i]) * 1.0e6 / (double)timer_freq_;
+  const D3D12_RANGE none{0, 0};
+  live_timer_rb_[slot_]->Unmap(0, &none);
+  gx::live_view::note_gpu_time(us, true);
+}
+
+// Is this texture of a live fighter's draw ready to draw without decoding in the frame? Textures that
+// take another path (EFB copies, video, texture packs, a look's replacement) are drawn as always. A
+// cache miss is queued on the worker and reported not ready (decision 18).
+bool D3D12Backend::live_texture_ready(const TextureRef& t, Surface surface, uint64_t* pending_key) {
+  if (!t.used || !t.data || efb_copies_.count(t.addr)) return true;
+  const uint32_t meta[] = {t.width, t.height, t.format, t.mip_levels, t.tlut_format};
+  const uint64_t key = look_key(t.data->hash ^ hash_bytes(meta, sizeof meta), surface);
+  if (textures_.count(key)) return true;
+  if (pending_key) *pending_key = key;
+  {   // decoded: get_texture makes it from the worker's levels when the draw runs, before the copy
+    auto job = live_decodes_.find(key);
+    if (job != live_decodes_.end()) return job->second->done.load(std::memory_order_acquire);
+  }
+  // A video background or a texture pack's picture takes get_texture's own path, in the frame.
+  std::string name;
+  if (video_bg::wants_texture_names()) {
+    name = texpack::base_name(t, *t.data);
+    int video_slot = -1;
+    if (video_bg::lookup(name, t.width, t.height, &video_slot)) return true;
+  }
+  if (texpack::enabled() || texpack::dumping() || texpack::cosmetics_enabled()) {
+    if (name.empty()) name = texpack::base_name(t, *t.data);
+    if (texpack::dumping() || texpack::has(name)) return true;
+  }
+  if (look_replacement(t, surface)) return true;
+  auto job = std::make_shared<LiveDecode>();
+  job->data = t.data; job->width = t.width; job->height = t.height; job->format = t.format;
+  job->levels = t.mip_levels; job->tlut = t.tlut_format;
+  live_decodes_[key] = job;
+  {
+    std::lock_guard<std::mutex> lock(live_decode_mutex_);
+    live_decode_queue_.push_back(job);
+    if (!live_decode_thread_.joinable()) live_decode_thread_ = std::thread([this] { live_decode_worker(); });
+  }
+  live_decode_cv_.notify_one();
+  return false;
+}
+
+void D3D12Backend::live_decode_worker() {
+  for (;;) {
+    std::shared_ptr<LiveDecode> job;
+    {
+      std::unique_lock<std::mutex> lock(live_decode_mutex_);
+      live_decode_cv_.wait(lock, [&] { return live_decode_stop_ || !live_decode_queue_.empty(); });
+      if (live_decode_stop_) return;
+      job = std::move(live_decode_queue_.front());
+      live_decode_queue_.pop_front();
+    }
+    const uint8_t* src = job->data->image.data();
+    uint32_t lw = job->width, lh = job->height;
+    job->rgba.resize(job->levels);
+    for (uint32_t l = 0; l < job->levels && lw && lh; ++l) {
+      decode_texture(src, lw, lh, job->format, job->data->palette.data(), job->tlut, job->rgba[l]);
+      src += texture_level_bytes(lw, lh, job->format);
+      lw = std::max(1u, lw / 2); lh = std::max(1u, lh / 2);
+    }
+    // The resource as get_texture would make it (the device is free-threaded). Out of video memory
+    // leaves it to get_texture, which frees cached textures and tries again in the frame.
+    D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+    D3D12_RESOURCE_DESC rd{};
+    rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = job->width; rd.Height = job->height; rd.DepthOrArraySize = 1;
+    rd.MipLevels = (UINT16)job->levels; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
+    if (FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+                                                IID_PPV_ARGS(&job->resource))))
+      job->resource.Reset();
+    job->done.store(true, std::memory_order_release);
+  }
+}
+
+void D3D12Backend::live_views_begin(const Frame& frame) {
+  const bool on = live_supported();
+  gx::live_view::set_supported(on);
+  gx::live_view::begin_frame();
+  // Rule 5.14: a slot with no texture, or a redraw unanswered, for 8 game frames is given up for the
+  // visit; its texture is no longer made and the game is told (the live flag goes).
+  gx::live_view::note_game_frame(frame.sequence);
+  {   // the simulation thread's last frame, for the budget line (l3simf, l3sub, l3dec)
+    double own = 0.0, handover = 0.0, decode = 0.0;
+    host::last_sim_frame_parts(&own, &handover, &decode);
+    gx::live_view::note_sim_frame(own, handover, decode);
+  }
+#ifdef GX_PC_SETTINGS
+  // MELEE_TEST_RUI_LIVE3D_FAIL=texture (tests): the slot texture can never be made (live-3d.md 7.5).
+  static const bool fail_texture = [] {
+    const char* v = host::test_env::getenv("MELEE_TEST_RUI_LIVE3D_FAIL");
+    return v && std::strcmp(v, "texture") == 0;
+  }();
+  for (int i = 0; i < gx::live_view::kSlots; ++i) {
+    LiveSlot& s = live_[i];
+    int want_w = 0, want_h = 0;
+    gx::live_view::requested_size(i, &want_w, &want_h);
+    const bool given_up = gx::live_view::given_up(i);
+    if (given_up != live_given_up_[i]) {
+      live_given_up_[i] = given_up;
+      if (given_up) host::log("d3d12: live view %d given up for this visit (no picture for %u game frames)", i, gx::live_view::kGiveUpFrames);
+    }
+    if (!on || want_w <= 0 || want_h <= 0 || given_up) {
+      if (s.tex) { frame_garbage_[slot_].push_back(s.tex); s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0); }
+      continue;
+    }
+    want_w = std::min(want_w, 2048); want_h = std::min(want_h, 2048);
+    const bool new_ui = s.ui != settings_ui_.get();
+    if (!s.tex || s.w != (uint32_t)want_w || s.h != (uint32_t)want_h) {
+      // The overlay's heap slot for this view is rewritten below: frames still in flight may draw the
+      // old view, so they finish first. Only when the door's size changes (a window resize).
+      if (s.tex) { wait_gpu(); frame_garbage_[slot_].push_back(s.tex); s.tex.Reset(); }
+      D3D12_HEAP_PROPERTIES hp{D3D12_HEAP_TYPE_DEFAULT};
+      D3D12_RESOURCE_DESC rd{};
+      rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D; rd.Width = (UINT64)want_w; rd.Height = (UINT)want_h;
+      rd.DepthOrArraySize = 1; rd.MipLevels = 1; rd.Format = DXGI_FORMAT_R8G8B8A8_UNORM; rd.SampleDesc.Count = 1;
+      rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+      if (fail_texture || FAILED(device_->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                                                                  nullptr, IID_PPV_ARGS(&s.tex)))) {
+        // live-3d.md 7.5: no room in video memory is a quiet fallback to the portrait; tried again
+        // next frame, and given up after 8 (note_game_frame above).
+        s.tex.Reset(); s.w = s.h = 0; s.texture_id = 0; gx::live_view::set_texture(i, 0, 0, 0);
+        continue;
+      }
+      s.w = (uint32_t)want_w; s.h = (uint32_t)want_h;
+      s.ui = nullptr;
+      // A new texture holds nothing: it must not inherit the old one's picture (review L4). The game
+      // is asked to draw a still model again (live_view::redraw_mask).
+      gx::live_view::invalidate(i);
+    }
+    if (new_ui || !s.ui) {
+      s.texture_id = settings_ui_->external_texture(i, s.tex.Get());
+      // No free heap slot this frame: tried again on the next one (review P3).
+      s.ui = s.texture_id ? settings_ui_.get() : nullptr;
+      gx::live_view::set_texture(i, s.texture_id, (int)s.w, (int)s.h);
+    }
+  }
+  {
+    int tokens = 0;
+    for (const EfbCopy& c : frame.copies) tokens += c.live_slot >= 0 ? 1 : 0;
+    gx::live_view::note_tokens(tokens);
+  }
+  // A slot whose draws need a texture still decoding on the worker is not resolved this frame
+  // (live_texture_ready; decision 18): the door keeps what it shows, never a half-textured fighter.
+  // A slot whose model has drawn complete under the same tag is not scanned again: its textures are in
+  // the cache (and should one have been dropped since, get_texture makes it in the frame as before).
+  for (bool& b : live_incomplete_) b = false;
+  // A slot waiting for textures stops waiting once every one of them is decoded (or already made):
+  // the host then asks for a draw again (live_view::set_pending).
+  for (int i = 0; i < gx::live_view::kSlots; ++i) {
+    auto& keys = live_pending_keys_[i];
+    if (keys.empty()) continue;
+    bool ready = true;
+    for (uint64_t k : keys) {
+      auto job = live_decodes_.find(k);
+      if (job != live_decodes_.end() && !job->second->done.load(std::memory_order_acquire)) ready = false;
+    }
+    if (ready) { keys.clear(); gx::live_view::set_pending(i, false); }
+  }
+  if (on) {
+    int open = -1;
+    for (const FrameCommand& cmd : frame.commands) {
+      if (cmd.kind != FrameCommand::Draw) {
+        const EfbCopy& c = frame.copies[cmd.index];
+        if (c.live_slot >= 0 && c.live_slot < gx::live_view::kSlots) {
+          const uint32_t tag = 0x1000000u | (uint32_t)c.live_kind << 16 | (uint32_t)c.live_costume << 8 | c.live_seq;
+          open = (c.live_flags & 1) && live_complete_tag_[c.live_slot] != tag ? c.live_slot : -1;
+        }
+        continue;
+      }
+      if (open < 0) continue;
+      const DrawCall& dc = frame.draws[cmd.index];
+      if (lightweight_flat(lightweight_filter_, dc)) continue;
+      const Surface surface = look_surface(lightweight_filter_, dc);
+      for (const TextureRef& tex : dc.textures) {
+        uint64_t key = 0;
+        if (live_texture_ready(tex, surface, &key)) continue;
+        live_incomplete_[open] = true;
+        if (std::find(live_pending_keys_[open].begin(), live_pending_keys_[open].end(), key) == live_pending_keys_[open].end())
+          live_pending_keys_[open].push_back(key);
+      }
+    }
+  }
+  for (int i = 0; i < gx::live_view::kSlots; ++i)
+    if (live_incomplete_[i]) gx::live_view::set_pending(i, true);
+  // This frame's tagged copies resolve before the overlay draws (later on this command list), so the
+  // overlay may show them now. A slot with no copy this frame ages.
+  if (on) {
+    for (const EfbCopy& c : frame.copies) {
+      if (c.live_slot < 0 || c.live_slot >= gx::live_view::kSlots || (c.live_flags & 1) || !live_[c.live_slot].tex) continue;
+      if (live_incomplete_[c.live_slot]) continue;
+      live_complete_tag_[c.live_slot] = 0x1000000u | (uint32_t)c.live_kind << 16 | (uint32_t)c.live_costume << 8 | c.live_seq;
+      gx::live_view::note_resolve(c.live_slot, c.live_kind, c.live_costume, c.live_seq);
+    }
+  }
+#else
+  (void)frame;
+#endif
+}
+
+#ifdef GX_PC_SETTINGS
+static bool live_fighter_png(const char* path, int w, int h, const uint8_t* rgba) {
+  const bool ok = stbi_write_png(path, w, h, 4, rgba, w * 4) != 0;
+  host::log("live fighters: %s %s", ok ? "saved" : "could not save", path);
+  return ok;
+}
+#endif
+
+void D3D12Backend::live_fighters_begin() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_tried_ && settings_ui_ && gx::live_fighter::enabled()) {
+    live_fighter_tried_ = true;
+    auto r = std::make_shared<gx::live_fighter::D3D12Renderer>();
+    r->log_ = [](const char* line) { host::log("%s", line); };
+    if (r->init(device_.Get(), FRAME_SLOTS)) {
+      live_fighter_ = r;
+      static std::atomic<uint64_t> generation{0};
+      // The worker makes each fighter's buffers right after building it (the renderer and its device
+      // stay alive through the lambda while it does)
+      gx::live_fighter::set_backend([r](const gx::live_fighter::Asset& a) { return r->prepare(a); }, ++generation);
+      host::log("d3d12: live GPU fighters on (Redesigned UI doors and VS Splash)");
+    } else {
+      host::log("d3d12: live GPU fighters unavailable (%s %s); the idle sheets play instead", r->error().c_str(),
+                r->shader_error().c_str());
+    }
+  }
+  const bool on = live_fighter_ && live_fighter_->ready() && settings_ui_;
+  gx::live_fighter::set_supported(on);
+  gx::live_fighter::begin_frame();
+  live_fighter_begin_us_ = 0.0;
+  live_fighter_made_ = 0;
+  if (!live_fighter_) return;
+  struct BeginTimer {
+    double* out;
+    std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    ~BeginTimer() { *out = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count(); }
+  } begin_timer{&live_fighter_begin_us_};
+  for (int i = 0; i < gx::live_fighter::kSlots; ++i) {
+    int w = 0, h = 0;
+    gx::live_fighter::wanted_size(i, &w, &h);
+    if (!on || w <= 0 || h <= 0) {
+      // Not asked for this frame: the targets stay a while (the next fighter in this door draws at
+      // once); gone at once when the overlay cannot show them
+      if (!on) live_fighter_->retire_target(i);
+      else live_fighter_->idle_target(i);
+      gx::live_fighter::set_texture(i, 0, 0, 0);
+      if (!on) live_fighter_tex_[i] = 0;
+      continue;
+    }
+    w = std::min(w, gx::live_fighter::kMaxSide);
+    h = std::min(h, gx::live_fighter::kMaxSide);
+    // Targets of a new size (a first fighter in this door, a window resize) are made on the
+    // renderer's background thread; the still portrait shows meanwhile. They are put in place, and
+    // the overlay's view flips to this slot's other heap key, only when the key being flipped to was
+    // last read by a frame that is done (the frame FRAME_SLOTS back has passed its slot's fence by
+    // the time this runs), so no view a frame in flight reads is ever rewritten and nothing waits.
+    const bool may_install = frame_counter_ >= live_fighter_swap_frame_[i] + FRAME_SLOTS;
+    bool installed = false;
+    ID3D12Resource* res = live_fighter_->request_target(i, w, h, may_install, &installed);
+    if (!res) {
+      gx::live_fighter::set_texture(i, 0, 0, 0);   // being made (or no room in video memory): the still portrait
+      continue;
+    }
+    if (installed) {
+      ++live_fighter_made_;
+      live_fighter_key_[i] ^= 1;
+      live_fighter_swap_frame_[i] = frame_counter_;
+      live_fighter_tex_[i] = 0;
+    }
+    if (live_fighter_ui_[i] != settings_ui_.get() || !live_fighter_tex_[i]) {
+      live_fighter_tex_[i] = settings_ui_->external_texture(4 + 4 * live_fighter_key_[i] + i, res);
+      live_fighter_ui_[i] = live_fighter_tex_[i] ? settings_ui_.get() : nullptr;
+    }
+    gx::live_fighter::set_texture(i, live_fighter_tex_[i], w, h);
+  }
+#endif
+}
+
+void D3D12Backend::live_fighters_render() {
+#ifdef GX_PC_SETTINGS
+  if (!live_fighter_) return;
+  gx::live_fighter::SlotDraw draws[gx::live_fighter::kSlots];
+  const int n = gx::live_fighter::take_draws(draws);
+  static const std::string dump_dir = [] {
+    const char* v = std::getenv("MELEE_RUI_LIVE_GPU_DUMP");
+    return std::string(v ? v : "");
+  }();
+  static std::unordered_set<uint64_t> dumped;
+  const double now = host::now_seconds();
+  for (int k = 0; k < n; ++k) {
+    gx::live_fighter::log_draw(draws[k], now);
+    if (!dump_dir.empty()) {
+      const uint64_t key = (uint64_t)draws[k].ckind << 40 | (uint64_t)draws[k].costume << 32 |
+                           (uint64_t)draws[k].w << 16 | (uint64_t)draws[k].h;
+      if (dumped.insert(key).second) {
+        char path[1024];
+        std::snprintf(path, sizeof path, "%s/live_%02d_c%d_%dx%d.png", dump_dir.c_str(), draws[k].ckind,
+                      draws[k].costume, draws[k].w, draws[k].h);
+        live_fighter_->dump_next(draws[k].slot, path, live_fighter_png);
+        host::log("live fighters: saving slot %d to %s", draws[k].slot, path);
+      }
+    }
+  }
+  const uint64_t uploads0 = live_fighter_->uploads();
+  live_fighter_->render(list_.Get(), draws, n, slot_, timer_freq_);
+  {
+    static const bool debug = std::getenv("MELEE_RUI_LIVE_GPU_DEBUG") != nullptr;
+    const double rt = n > 0 ? live_fighter_->render_us() : 0.0;
+    const int uploads = (int)(live_fighter_->uploads() - uploads0);
+    const bool eventful = uploads > 0 || live_fighter_made_ > 0;
+    if ((live_fighter_begin_us_ + rt > 1000.0 || (debug && eventful)) && live_fighter_slow_lines_ < 200) {
+      ++live_fighter_slow_lines_;
+      host::log("live fighters: frame %llu %.0f us (targets %.0f us, %d put in place; draw %.0f us: %d drawn, %d first)",
+                (unsigned long long)frame_counter_, live_fighter_begin_us_ + rt, live_fighter_begin_us_, live_fighter_made_,
+                rt, n, uploads);
+    }
+  }
+  if (n > 0) {
+    ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), sampler_heap_.Get()};
+    list_->SetDescriptorHeaps(2, heaps);
+    // The budget line, every 600 frames that drew (averages over them; the first, with its upload, apart)
+    if (!live_fighter_log_frame_) {
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      host::log("live fighters: first frame %.1f us on the render thread", rt);
+    } else if (frame_counter_ >= live_fighter_log_frame_) {
+      live_fighter_log_frame_ = frame_counter_ + 600;
+      double rt = 0.0, rt_max = 0.0, g = 0.0;
+      int nf = 0;
+      live_fighter_->take_averages(&rt, &rt_max, &g, &nf);
+      const gx::live_fighter::Stats st = gx::live_fighter::stats();
+      host::log("live fighters: %d drawn; over %d frames render thread %.1f us (worst %.1f), GPU %.1f us; %d assets "
+                "(%d building, %llu built, %llu failed, last %.0f ms), %d targets",
+                live_fighter_->slots_drawn(), nf, rt, rt_max, g, st.assets, st.building, (unsigned long long)st.builds,
+                (unsigned long long)st.build_fails, st.build_ms_last, live_fighter_->targets_live());
+    }
+  }
+#endif
+}
+
+void D3D12Backend::live_view_resolve(const EfbCopy& c) {
+  LiveSlot& s = live_[c.live_slot];
+  if (!s.tex || !live_pso_ || !live_supported()) return;
+  const auto t0 = std::chrono::steady_clock::now();
+  D3D12_RESOURCE_BARRIER b[3]{};
+  for (auto& x : b) x.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  b[0].Transition = {efb_color_.Get(), 0, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+  b[1].Transition = {efb_depth_.Get(), 0, D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+  b[2].Transition = {s.tex.Get(), 0, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET};
+  list_->ResourceBarrier(3, b);
+  const uint32_t slot = reserve_srvs(4);
+  D3D12_CPU_DESCRIPTOR_HANDLE cpu = srv_heap_->GetCPUDescriptorHandleForHeapStart(); cpu.ptr += slot * srv_size_;
+  D3D12_SHADER_RESOURCE_VIEW_DESC depth_view{};
+  depth_view.Format = DXGI_FORMAT_R32_FLOAT; depth_view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+  depth_view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING; depth_view.Texture2D.MipLevels = 1;
+  for (int k = 0; k < 4; ++k) {
+    D3D12_CPU_DESCRIPTOR_HANDLE hk = cpu; hk.ptr += k * srv_size_;
+    if (k == 3) device_->CreateShaderResourceView(efb_depth_.Get(), &depth_view, hk);
+    else device_->CreateShaderResourceView(efb_color_.Get(), nullptr, hk);
+  }
+  D3D12_GPU_DESCRIPTOR_HANDLE gpu = srv_heap_->GetGPUDescriptorHandleForHeapStart(); gpu.ptr += slot * srv_size_;
+  D3D12_CPU_DESCRIPTOR_HANDLE rtv = rtv_heap_->GetCPUDescriptorHandleForHeapStart(); rtv.ptr += 4 * rtv_size_;  // transient slot
+  device_->CreateRenderTargetView(s.tex.Get(), nullptr, rtv);
+  list_->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+  D3D12_VIEWPORT vp{0, 0, (float)s.w, (float)s.h, 0, 1};
+  D3D12_RECT sc{0, 0, (LONG)s.w, (LONG)s.h};
+  list_->RSSetViewports(1, &vp);
+  list_->RSSetScissorRects(1, &sc);
+  list_->SetPipelineState(live_pso_.Get());
+  list_->SetGraphicsRootSignature(blit_root_.Get());
+  list_->SetGraphicsRootDescriptorTable(0, gpu);
+  const float sx = (float)scale_;
+  const float src_w = std::min((float)c.src_w * sx, (float)efb_w_ - (float)c.src_x * sx);
+  const float src_h = std::min((float)c.src_h * sx, (float)efb_h_ - (float)c.src_y * sx);
+  const float cell = std::max(src_w / (float)s.w, src_h / (float)s.h);
+  const int taps = std::clamp((int)std::ceil(cell), 1, 6);
+  const float k[8] = {(float)c.src_x * sx, (float)c.src_y * sx, src_w, src_h,
+                      (float)s.w, (float)s.h, 1.0f - (float)c.clear_z / 16777215.0f, (float)taps};
+  list_->SetGraphicsRoot32BitConstants(1, 8, k, 0);
+  list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  list_->DrawInstanced(3, 1, 0, 0);
+  for (auto& x : b) std::swap(x.Transition.StateBefore, x.Transition.StateAfter);
+  list_->ResourceBarrier(3, b);
+  bind_efb_targets();
+  if (!live_logged_) {
+    live_logged_ = true;
+    host::log("d3d12: live view %d resolved: EFB %.0fx%.0f at (%u,%u), x%d, into %ux%u, %d taps a side", (int)c.live_slot,
+              src_w, src_h, c.src_x * (unsigned)scale_, c.src_y * (unsigned)scale_, scale_, s.w, s.h, taps);
+  }
+  gx::live_view::note_resolve_time(c.live_slot, std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count());
+}
+
 void D3D12Backend::execute_copy(const EfbCopy& c) {
+  // A live 3D fighter's copy (token 0xF9): never an EFB copy texture. Its clear runs after this, as
+  // every copy's does; a clear-only one has nothing else to do, so it resolves no multisampled
+  // frame buffer either (review P2).
+  if (c.live_slot >= 0) {
+    if (!(c.live_flags & 1) && !(c.live_slot < gx::live_view::kSlots && live_incomplete_[c.live_slot])) {
+      // Only the copied rectangle, with a texel's margin for the box filter (decision 18).
+      const LONG s = (LONG)scale_;
+      const D3D12_RECT region{(LONG)c.src_x * s - 1, (LONG)c.src_y * s - 1, ((LONG)c.src_x + (LONG)c.src_w) * s + 1,
+                              ((LONG)c.src_y + (LONG)c.src_h) * s + 1};
+      resolve_efb(&region);
+      live_view_resolve(c);
+    }
+    return;
+  }
   resolve_efb();
   // EFB -> texture at guest address: keep a GPU copy and register it for texture lookups.
   // Like Dolphin with "scaled EFB copies": the copy keeps the internal resolution (native size x scale_).
@@ -5312,9 +6032,13 @@ void D3D12Backend::read_gpu_timers() {
     static const double qpc_hz = [] { LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return f.QuadPart > 0 ? (double)f.QuadPart : 1e7; }();
     const double gpu_end = (double)clock_cpu_ / qpc_hz + clock_offset_ +
                            (double)(int64_t)(ts[5] - clock_gpu_) / (double)timer_freq_;
-    const double lag = gpu_end - slot_cpu_start_[slot_];
+    const double shown = std::max(gpu_end, slot_present_[slot_]);
+    const double lag = shown - slot_cpu_start_[slot_];
     if (lag > 0.0 && lag < 0.1) { display_lag_ = lag; ++display_lag_serial_; }
-    if (shown_trace_) std::fprintf(shown_trace_, "%.6f,%.6f,%.6f\n", slot_cpu_start_[slot_], gpu_end, slot_moment_[slot_]);
+    if (slot_moment_[slot_] > 0.0 && std::fabs(shown - slot_moment_[slot_]) < 0.05) {
+      shown_lag_ = shown - slot_moment_[slot_]; shown_lag_kind_ = slot_kind_[slot_]; ++shown_lag_serial_;
+    }
+    if (shown_trace_) std::fprintf(shown_trace_, "%.6f,%.6f,%.6f\n", slot_cpu_start_[slot_], shown, slot_moment_[slot_]);
   }
   static uint64_t logged = 0;
   if (mask & 3) {
@@ -5361,6 +6085,7 @@ void D3D12Backend::update_hdr() {
       wait_gpu();
       settings_ui_.reset();
       settings_ui_ = std::make_unique<PcSettingsUI>(hwnd_, device_.Get(), queue_.Get(), opts_, (int)backbuffer_format_);
+      forget_overlay_textures();
       host::log("d3d12: overlay rebuilt for a test (%d more)", rebuilds);
     }
   }
@@ -5407,6 +6132,7 @@ void D3D12Backend::update_hdr() {
   if (settings_ui_) {
     settings_ui_.reset();
     settings_ui_ = std::make_unique<PcSettingsUI>(hwnd_, device_.Get(), queue_.Get(), opts_, (int)backbuffer_format_);
+    forget_overlay_textures();
   }
 #endif
   if (fg_applied_ > 0) fg_applied_ = -1;   // frame generation picks up the new format at the next present
@@ -5418,7 +6144,8 @@ void D3D12Backend::capture_backbuffer() {
   fg_presenter_wait();
   // Read back the last presented back buffer into a PPM (development aid).
   if (backbuffer_format_ != DXGI_FORMAT_R8G8B8A8_UNORM) { host::log("capture: skipped (HDR10 output is on)"); return; }
-  UINT bb = (swapchain_->GetCurrentBackBufferIndex() + 2) % 3;
+  UINT bb = !slot_shown_[slot_] ? swapchain_->GetCurrentBackBufferIndex()
+                                : (swapchain_->GetCurrentBackBufferIndex() + 2) % 3;
   ID3D12Resource* src = backbuffers_[bb].Get();
   D3D12_RESOURCE_DESC desc = src->GetDesc();
   UINT pitch = (UINT)((desc.Width * 4 + 255) & ~255ull);
@@ -5546,7 +6273,10 @@ static void dump_frame(const Frame& frame, const std::string& path) {
 
 void D3D12Backend::log_slow_frame(const Frame& frame, double seconds) {
   const double ms = seconds * 1e3;
-  if (ms < 10.0 || !in_match_ || slow_logged_ >= 200) return;
+  // MELEE_TEST_SLOW_FRAME_MS=<ms> (tests): any screen, from that length (the live fighter's first draw).
+  static const double test_ms = [] { const char* v = host::test_env::getenv("MELEE_TEST_SLOW_FRAME_MS"); return v ? std::atof(v) : 0.0; }();
+  if (test_ms > 0.0 ? ms < test_ms : (ms < 10.0 || !in_match_)) return;
+  if (slow_logged_ >= 200) return;
   ++slow_logged_;
   const SlowFrameCost& c = slow_;
   host::log("d3d12: slow frame %llu: submit %.1f ms; %u new textures (%.2f MB: create %.1f, decode %.1f, copy %.1f ms); "
@@ -5575,14 +6305,87 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   bool flash_presented = false;
   FlashLog flash_log{flash_fill, flash_since, flash_presented};
   set_presented_test_fill(flash_mode == 1 ? flash_fill : frame.test_fill);
+  // MELEE_TEST_PATH_TRACING_AT=<presented frame> (hidden test runs): the Path tracing setting turns on at that
+  // frame, as when the player switches it on in Settings in the middle of a session.
+  static const uint32_t path_tracing_at = [] {
+    const char* v = std::getenv("MELEE_NO_GC_ADAPTER") ? host::test_env::getenv("MELEE_TEST_PATH_TRACING_AT") : nullptr;
+    return v ? (uint32_t)std::strtoul(v, nullptr, 10) : 0u;
+  }();
+  if (path_tracing_at && frames_presented_ == path_tracing_at) opts_.path_tracing = true;
+  if (!rtx_setup_done_ && rtx_setup_wanted()) ensure_rtx();   // Path tracing was just turned on
   remix_floor_tex_.clear();
+  remix_shadow_copies_.clear();
+  remix_domes_.clear();
+  remix_far_planes_.clear();
   if (remix_layer_) {
+    // Sky domes (Final Destination's nebula: a sphere around the camera tinted by its vertex colours):
+    // Remix takes no vertex colours, so it showed a dark flat purple. Painted as the game draws them
+    // (remix_layer_draw); everything drawn in front later empties the layer, so they stay behind.
+    // MELEE_REMIX_DOMES=0: to Remix as before.
+    static const bool domes = [] { const char* v = std::getenv("MELEE_REMIX_DOMES"); return !v || std::atoi(v) != 0; }();
+    for (const DrawCall& d : frame.draws) {
+      if (!domes || d.owner_player != 0xFF || d.skinned || d.xf_regs[0x26] != 0) continue;
+      // A backdrop plane far behind the stage, near the game's far plane (Fountain of Dreams' sky: a black
+      // quad at half the far distance, untextured). Lit by Remix's violet stage lights it showed as a violet sky.
+      // Sent to Remix as sky (drawn unlit as it is), not to the layer: Dream Land's and Yoshi's Story's painted
+      // skies sit in front of theirs without writing depth and would not have emptied the layer over it.
+      {
+        float p[6];
+        std::memcpy(p, &d.xf_regs[0x20], sizeof p);
+        const float far_z = p[4] != 0.0f ? p[5] / p[4] : 0.0f;
+        bool textured = false;
+        for (const TextureRef& t : d.textures) textured = textured || t.used;
+        // Untextured only: Dream Land's painted sky is a textured far plane that Remix shows itself.
+        bool all_far = !textured && far_z > 1000.0f && d.vertex_count > 0;
+        for (uint32_t k = 0; all_far && k < d.vertex_count && d.first_vertex + k < frame.vertices.size(); ++k) {
+          const Vertex& v = frame.vertices[d.first_vertex + k];
+          const int row = (int)(v.posmtx & 0x3F);
+          if (row + 2 >= 64) { all_far = false; break; }
+          const float* pm = &d.posMatrices[(row + 2) * 4];
+          all_far = pm[0] * v.pos[0] + pm[1] * v.pos[1] + pm[2] * v.pos[2] + pm[3] < -0.4f * far_z;
+        }
+        if (all_far) { remix_far_planes_.insert(&d); continue; }
+      }
+      if (d.vertex_count < 24) continue;
+      bool behind = false, far_ahead = false;
+      for (uint32_t k = 0; k < d.vertex_count && d.first_vertex + k < frame.vertices.size() && !(behind && far_ahead); ++k) {
+        const Vertex& v = frame.vertices[d.first_vertex + k];
+        const int row = (int)(v.posmtx & 0x3F);
+        if (row + 2 >= 64) continue;
+        const float* pm = &d.posMatrices[(row + 2) * 4];
+        const float z = pm[0] * v.pos[0] + pm[1] * v.pos[1] + pm[2] * v.pos[2] + pm[3];   // view space looks down -z
+        behind = behind || z > 50.0f;
+        far_ahead = far_ahead || z < -2000.0f;
+      }
+      if (behind && far_ahead) remix_domes_.insert(&d);
+    }
+
+    // The fighters' shadow maps: copies made only from orthographic, untextured draws (each fighter's
+    // silhouette, drawn every frame). The ground under a fighter reads them through its later textures,
+    // which made every piece of it a "reflective floor" for the rules below: Yoshi's Story's ground and
+    // platforms, Battlefield's platforms and all of Final Destination went to the layer and were missing
+    // from Remix's scene. Remix casts its own fighter shadows, so these draws are its own.
+    bool any_draw = false, shadow_like = true;
+    for (const FrameCommand& cmd : frame.commands) {
+      if (cmd.kind == FrameCommand::Draw) {
+        const DrawCall& d = frame.draws[cmd.index];
+        bool textured = false;
+        for (const TextureRef& t : d.textures) textured = textured || t.used;
+        any_draw = true;
+        if (d.xf_regs[0x26] == 0 || textured) shadow_like = false;
+        continue;
+      }
+      const EfbCopy& c = frame.copies[cmd.index];
+      if (!c.to_xfb && any_draw && shadow_like) remix_shadow_copies_.insert(c.dest_addr);
+      any_draw = false;
+      shadow_like = true;
+    }
     // A reflective stage floor (Pokemon Stadium's field, Dream Land's water) reads the game's copy of
     // the scene through a texture past its first; its first texture is the floor's own art.
     for (const DrawCall& d : frame.draws) {
       if (d.owner_player != 0xFF || !d.textures[0].used || efb_copies_.count(d.textures[0].addr)) continue;
       for (int map = 1; map < 8; ++map)
-        if (d.textures[map].used && efb_copies_.count(d.textures[map].addr)) { remix_floor_tex_.insert(d.textures[0].addr); break; }
+        if (d.textures[map].used && scene_copy(d.textures[map].addr)) { remix_floor_tex_.insert(d.textures[0].addr); break; }
     }
   }
   Stopwatch frame_sw;
@@ -5595,7 +6398,14 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
     if (ms > 20.0) host::log("gpu-startup: sim %llu %s %.1f ms", (unsigned long long)frame.sequence, part, ms);
     diag_time = now;
   };
-  struct FrameTimer { Stopwatch& sw; ~FrameTimer() { g_prof[11] += sw.lap(); ++g_prof_frames; } } frame_timer{frame_sw};
+  struct FrameTimer {
+    Stopwatch& sw;
+    ~FrameTimer() {
+      const double s = sw.lap();
+      g_prof[11] += s; ++g_prof_frames;
+      gx::live_view::note_frame_time(s * 1.0e6);   // the Redesigned UI's budget line (l3rtf)
+    }
+  } frame_timer{frame_sw};
   slow_ = {};
   struct SlowFrameLog { D3D12Backend& backend; const Frame& frame; Stopwatch sw; ~SlowFrameLog() { backend.log_slow_frame(frame, sw.lap()); } } slow_log{*this, frame, {}};
   video_bg::set_enabled(opts_.video_backgrounds);
@@ -5625,6 +6435,8 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   if (settings_ui_ && settings_textures_dirty()) { wait_gpu(); textures_.clear(); texture_sets_.clear(); }
   if (settings_ui_) { settings_set_game_aspect(output_aspect()); settings_set_hud_snapshot(frame); }
   arena_panel::set_under_hand(settings_ui_ && frame.under_hand_command >= 0, 640.0f * (float)scale_);   // drawn in the command loop
+  live_views_begin(frame);   // before the overlay is built: it decides from these views
+  live_fighters_begin();     // the live GPU fighters' textures, for the overlay about to be built
   Stopwatch ui_sw;
   if (settings_ui_ && settings_ui_->begin(opts_)) {
     apply_fullscreen_mode();
@@ -5685,6 +6497,14 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   // AMD drivers can take long enough here to produce recurring visible hitches.
   // The fallback PSO keeps the draw alive while the worker publishes the real one.
   pso_wait_budget_us_ = 0;
+  // Except right after a scene change (player report 12-01: flashes on the stage at the start of a match and on the
+  // way out; 14356 draws on the stand-in pipeline in one match's first seconds): for 90 frames the draws may wait up
+  // to 25 ms a frame for their real pipelines. The scene's own fade covers that time; the match itself stays smooth.
+  {
+    const uint32_t scene = (frame.scene_major << 8) | frame.scene_minor;
+    if (scene != settle_scene_) { settle_scene_ = scene; settle_frames_ = 90; }
+    if (settle_frames_ > 0) { --settle_frames_; pso_wait_budget_us_ = 25000; }
+  }
   capturing_efb_ = std::any_of(frame.copies.begin(),frame.copies.end(),[](const EfbCopy& c) { return !c.to_xfb; });
   ++frame_counter_;
   if (frame.discontinuous && frame.sequence != temporal_cut_sequence_) {
@@ -5716,6 +6536,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   if (scan_pending_[slot_]) read_flicker_scan();
   if (timer_pending_[slot_]) read_gpu_timers();
   timer_mask_[slot_] = 0;   // this slot's new frame records its own timers
+  read_live_timers();
   if (frame_counter_ % 300 == 0) {
     // The line a "gets laggier the longer I play" report needs: GPU time per frame from the
     // timestamp pair around the command list (read back a slot later, so it never stalls), the
@@ -5741,9 +6562,11 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
   ID3D12DescriptorHeap* heaps[] = {srv_heap_.Get(), sampler_heap_.Get()};
   list_->SetDescriptorHeaps(2, heaps);
   if (timer_heap_) list_->EndQuery(timer_heap_.Get(), D3D12_QUERY_TYPE_TIMESTAMP, slot_ * TIMERS_PER_SLOT + 4);   // frame start, for the "gpu:" line
+  live_fighters_render();   // into their own textures, before anything of the frame; leaves the heaps as set above
   {
     const double started = host::now_seconds();
     slot_cpu_start_[slot_] = started; slot_moment_[slot_] = pending_moment_; slot_shown_[slot_] = false;
+    slot_kind_[slot_] = pending_kind_; slot_present_[slot_] = 0.0;
     if (timer_freq_ && (clock_at_ < 0.0 || started - clock_at_ > 0.5)) {
       // The GPU's timestamps on the host clock, refreshed twice a second (the two clocks drift apart slowly).
       static const double qpc_hz = [] { LARGE_INTEGER f{}; QueryPerformanceFrequency(&f); return f.QuadPart > 0 ? (double)f.QuadPart : 1e7; }();
@@ -5971,6 +6794,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
       // The native select's coins and hands start here: the Arena card goes under them.
       if ((int64_t)command_index == frame.under_hand_command && screen) draw_under_hand(*screen);
       draw_video_slot_ = -1;
+      if (live_spans_open_ > 0) ++live_span_draws_;
       execute_draw(frame, dc, overrides ? overrides + cmd.index : nullptr);
       // The SSS backdrop's guest material tints arbitrary footage blue/purple. Keep the learned
       // texture draw as the precise layer marker, then cover only that completed backdrop with the
@@ -5989,8 +6813,12 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
       if (c.to_xfb) diag("scene draws and textures");
       if (c.to_xfb) { if (!skip_present_) { Stopwatch pe_sw; present_efb(c, dxr_scene_ready ? &dxr_scene : nullptr); g_prof[9] += pe_sw.lap(); presented = true; } }
       if (c.to_xfb) diag("upscaler and present blit");
-      else execute_copy(c);
+      else {
+        if (c.live_slot >= 0 && (c.live_flags & 1)) live_span(c, true);
+        execute_copy(c);
+      }
       if (c.clear) clear_efb(c);
+      if (!c.to_xfb && c.live_slot >= 0 && !(c.live_flags & 1)) live_span(c, false);
     }
   }
   part_sw.lap();   // the draws and the present pass have their own counters
@@ -6067,6 +6895,7 @@ void D3D12Backend::submit_frame(const Frame& frame, const DrawMatrices* override
       yougame::parity::signals.presented(!test_only && SUCCEEDED(present_result) && frame.test_fill < 0);
       if (!test_only && SUCCEEDED(present_result) && frame.test_fill < 0) host::startup_first_frame();
       present_wait_ += Stopwatch::now() - present_call;   // a synced Present waits for the display (see gx_d3d11.cpp)
+      slot_present_[slot_] = present_call;
       if (!test_only) pacing_diagnostics_.present(present_call, opts_.vsync,
           present.interval, present.flags, opts_.fps_cap, fullscreen_state_.exclusive_active);
     } catch (const std::system_error& error) {
@@ -6573,7 +7402,7 @@ bool d3d12_usable() {
   ComPtr<IDXGIAdapter1> adapter;
   for (UINT i = 0; enum_adapter_fastest_first(factory.Get(), i, adapter.ReleaseAndGetAddressOf()) != DXGI_ERROR_NOT_FOUND; ++i) {
     DXGI_ADAPTER_DESC1 desc;
-    if (FAILED(adapter->GetDesc1(&desc)) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) continue;
+    if (FAILED(adapter->GetDesc1(&desc)) || adapter_skipped(desc)) continue;
     // An Intel GPU whose highest level is Direct3D 11 (HD 4600 and others of its age) runs Direct3D 12
     // through an old driver path that loses the device in a match (0.8.98 and 0.9.106 reports). It
     // starts on Direct3D 11, which draws the same picture there, instead of crashing once first.

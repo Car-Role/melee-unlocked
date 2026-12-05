@@ -20,6 +20,8 @@ enum Cmd : uint8_t {
   CMD_CLEANUP_CONNECTION = 0xBA, CMD_SEND_CHAT_MESSAGE = 0xBB, CMD_GET_NEW_SEED = 0xBC, CMD_REPORT_GAME = 0xBD, CMD_FETCH_CODE_SUGGESTION = 0xBE,
   CMD_OVERWRITE_SELECTIONS = 0xBF, CMD_GP_COMPLETE_STEP = 0xC0, CMD_GP_FETCH_STEP = 0xC1, CMD_REPORT_SET_COMPLETE = 0xC2,
   CMD_GET_PLAYER_SETTINGS = 0xC3, CMD_REPORT_MATCH_STATUS_UPDATE = 0xC4, CMD_GET_DELAY = 0xD5,
+  // This fork: this machine's Pro AI seat in the match (reply: active, port, pro), shim/mu_online.c.
+  CMD_PROAI_SEAT = 0xC6,
   CMD_GET_RANK = 0xE3, CMD_FETCH_RANK = 0xE4, CMD_GET_RANK_VISIBILITY = 0xE5,
   // This fork's empty-payload query (0xF0-0xF9 belong to the Source Port host): flags bit 0
   // offers Ranked, bit 1 Friends, bit 2 Ranked presentation; then six 128-byte game-text lines
@@ -106,12 +108,22 @@ inline bool command_payload_valid(uint8_t cmd, const uint8_t* payload, uint32_t 
     case CMD_GET_PLAYER_SETTINGS: case CMD_GET_DELAY: case CMD_GET_RANK:
     case CMD_FETCH_RANK: case CMD_GET_RANK_VISIBILITY:
     expected = 0; break;
+    // The match's Pro AI query: one byte, the Friends Doubles partner's pro (0xFF none); none from older shims.
+    case CMD_PROAI_SEAT: return payload_len == 0 || (payload_len == 1 && payload);
     // 0xFA is two commands: the online menu's Ranked query (no payload) and the replay viewer's gate
     // (shim/mu_replay.c CMD_REPLAY_GATE: the next frame, then 0 ask or 1 restore). Refusing the gate's
     // five bytes left every replay control dead: pause, jumps, fast forward and take over (1.0 report).
     case CMD_YOUGAME_RANKED: return payload_len == 0 || (payload_len == 5 && payload && payload[4] <= 1);
     // The online menu's upstream query; one byte when the menu reports its pick (slippi_online.cpp).
-    case CMD_YOUGAME_MENU: return payload_len == 0 || (payload_len == 1 && payload);
+    // The Lobbies page's requests (slippi_online.cpp): 0x61 row half (3 bytes), 0x62 row (2 bytes), 0x69 row (2 bytes).
+    case CMD_YOUGAME_MENU: return payload_len == 0 || (payload_len == 1 && payload) ||
+                                  (payload && payload[0] == 0x6E && payload_len >= 2 && payload_len <= 65) ||
+                                  (payload && payload_len == 3 && payload[0] == 0x61) || (payload && payload_len == 2 && payload[0] == 0x62) ||
+                                  (payload && payload_len == 2 && payload[0] == 0x64) || (payload && payload_len == 3 && payload[0] == 0x65) ||
+                                  (payload && payload_len == 4 && payload[0] == 0x61) ||
+                                  (payload && payload_len == 2 && payload[0] == 0x69) ||   // a lobby's short code (owner 12-01)
+                                  (payload && payload_len == 2 && payload[0] >= 0x71 && payload[0] <= 0x73) ||   // the lobby beta's page (yg_page.h)
+                                  (payload && payload_len == 2 && payload[0] == 0x6C && payload[1] >= 1 && payload[1] <= 2);   // the Lobby select's presses
     default: return true;
   }
   if (payload_len != expected || (expected && !payload)) return false;

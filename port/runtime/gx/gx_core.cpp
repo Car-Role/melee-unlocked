@@ -1,6 +1,7 @@
 #include <chrono>
 #include <string>
 #include "test_env.h"
+#include "flow_trace.h"   // MELEE_TEST_FLOW_TRACE: tools/flow_audit.py
 #include "render_observer.h"
 // GX command processor: FIFO -> register state -> captured frames.
 // SPDX-License-Identifier: GPL-2.0-or-later
@@ -27,6 +28,14 @@ namespace gx { void settings_guest_options_frame(uint8_t menu, uint16_t selectio
 #endif
 #include <algorithm>
 #include <atomic>
+#if defined(_M_X64) || defined(__x86_64__)
+#include <immintrin.h>   // _mm_pause (the decode worker's short spin)
+#endif
+#ifdef _WIN32
+// The two calls the decode worker's priority needs, without windows.h and its macros in this file.
+extern "C" __declspec(dllimport) void* __stdcall GetCurrentThread(void);
+extern "C" __declspec(dllimport) int __stdcall SetThreadPriority(void* thread, int priority);
+#endif
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -224,6 +233,10 @@ bool g_native_owner_source = false;
 uint8_t g_native_owner = 0xFF;
 uint8_t g_native_stage_map = 0xFF;
 bool g_native_skinned = false;   // token 0xF2: the current native PObj is an envelope draw
+// Token 0xF9 (shim/mu_live3d.c): the next EFB copy is a live 3D fighter's (slot, flags, kind,
+// costume, sequence). Applied to that copy and cleared.
+struct PendingLiveCopy { bool set = false; uint8_t slot = 0, flags = 0, kind = 0xFF, costume = 0, seq = 0; };
+PendingLiveCopy g_pending_live_copy;
 // Render semantics (tokens 0xF3-0xF6, rtx_semantics.h): the material, light set, camera and pass the
 // draws recorded now belong to. Indices into g_frame.rtx, so it is reset whenever a frame is handed on.
 RtxDecodeState g_rtx_state;
@@ -484,6 +497,7 @@ class VertexDecodeWorker {
   std::vector<uint8_t> bytes_;       // the jobs' copied stream bytes, same rule
   std::vector<Vertex> verify_;       // MELEE_TEST_DECODE_VERIFY: the in-place results
   size_t published_ = 0, taken_ = 0, finished_ = 0;   // guarded by mutex_
+  std::atomic<size_t> finished_seen_{0};              // finished_, readable without the mutex (join's short spin)
   size_t unpublished_vertices_ = 0;
   bool stop_ = false, started_ = false;
   bool verify_on_ = false;
@@ -502,6 +516,7 @@ class VertexDecodeWorker {
       for (size_t i = begin; i < end; ++i) decode_run(jobs[i].state, bytes + jobs[i].bytes_at, jobs[i].count, jobs[i].out);
       lock.lock();
       finished_ = end;
+      finished_seen_.store(end, std::memory_order_release);
       done_.notify_all();
     }
   }
@@ -546,7 +561,15 @@ class VertexDecodeWorker {
       started_ = true;
       static const bool verify = [] { const char* v = host::test_env::getenv("MELEE_TEST_DECODE_VERIFY"); return v && *v == '1'; }();
       verify_on_ = verify;
-      thread_ = std::thread([this] { run(); });
+      thread_ = std::thread([this] {
+#ifdef _WIN32
+        // The simulation thread waits for this one at the end of every frame, so it runs at the same
+        // priority. At the default it was pushed aside by the render and re-pose threads (above normal)
+        // whenever sub-frames were on, and the game frame was handed over that much later.
+        if (const char* v = std::getenv("MELEE_DECODE_WORKER_OLD"); !(v && *v == '1')) SetThreadPriority(GetCurrentThread(), 2 /* THREAD_PRIORITY_HIGHEST */);
+#endif
+        run();
+      });
     }
     Job job{state, bytes_.size(), count, out, verify_.size(), key};
     bytes_.insert(bytes_.end(), src, src + n);
@@ -569,6 +592,22 @@ class VertexDecodeWorker {
       host::SimCostScope cost(host::SIM_DECODE);
       std::unique_lock<std::mutex> lock(mutex_);
       publish_locked();
+      const size_t target = published_;
+      // MELEE_DECODE_WORKER_OLD=1 (tests): the wait and the worker's priority as before.
+      static const bool old_wait = [] { const char* v = std::getenv("MELEE_DECODE_WORKER_OLD"); return v && *v == '1'; }();
+      if (finished_ != target && !old_wait) {
+        // The worker is usually a few hundred microseconds from done: watch for it before sleeping, since
+        // being woken costs 0.1 ms or more of every frame's way to the screen.
+        lock.unlock();
+        for (int i = 0; i < 4000 && finished_seen_.load(std::memory_order_acquire) != target; ++i) {
+#if defined(_M_X64) || defined(__x86_64__)
+          _mm_pause();
+#else
+          std::this_thread::yield();
+#endif
+        }
+        lock.lock();
+      }
       done_.wait(lock, [&] { return finished_ == published_; });
     }
     if (verify_on_) {
@@ -588,6 +627,7 @@ class VertexDecodeWorker {
     std::lock_guard<std::mutex> lock(mutex_);
     jobs_.clear(); bytes_.clear();
     published_ = taken_ = finished_ = 0;
+    finished_seen_.store(0, std::memory_order_release);
     unpublished_vertices_ = 0;
   }
 };
@@ -873,6 +913,16 @@ void bp_write(uint32_t value) {
       // held in between rides along (tobj.c and psdisp.c both use a stack local).
       // Mask to the real field or those stale bits become a wild address.
       uint32_t src = ((g_bp.reg[BP_LOADTLUT0] & 0x1FFFFFu) << 5) & 0x3FFFFFFFu;
+      // The Source Port's GXInitTlutObj clears the object and keeps the source address's bits 21..23 in
+      // those reserved bits, so a palette above 64 MB is reached: the skins drawn online live at 96 MB
+      // (source_host.cpp skin_visual), and their paletted textures read garbage from 32 MB otherwise
+      // (Animelee's Jigglypuff hats drew black). Used only where the game is given more than 64 MB and
+      // the whole palette lies in it; otherwise (the Static Recomp, stale bits) the 21-bit address as before.
+      {
+        const uint32_t wide = ((g_bp.reg[BP_LOADTLUT0] & 0xFFFFFFu) << 5) & 0x3FFFFFFFu;
+        if (wide != src && host::ram_size > (64u << 20) && wide >= (64u << 20) && (uint64_t)wide + count <= host::ram_size)
+          src = wide;
+      }
       if (tmem_addr + count <= sizeof g_tmem) {
         std::memcpy(g_tmem + tmem_addr, host::ptr(0x80000000u | src, count), count);
         ++g_tmem_generation;
@@ -902,6 +952,14 @@ void bp_write(uint32_t value) {
       c.clear_z = g_bp.reg[BP_CLEAR_Z] & 0xFFFFFF;
       uint32_t yscale = g_bp.reg[BP_COPYYSCALE];
       c.y_scale = bits(masked, 10, 1) ? 256.0f / (float)yscale : (float)yscale / 256.0f;
+      if (g_pending_live_copy.set && !c.to_xfb && g_pending_live_copy.slot < 4) {
+        c.live_slot = (int8_t)g_pending_live_copy.slot;
+        c.live_flags = g_pending_live_copy.flags;
+        c.live_kind = g_pending_live_copy.kind;
+        c.live_costume = g_pending_live_copy.costume;
+        c.live_seq = g_pending_live_copy.seq;
+      }
+      g_pending_live_copy.set = false;
       g_frame.copies.push_back(c);
       g_frame.commands.push_back({FrameCommand::Copy, (uint32_t)g_frame.copies.size() - 1});
       ++g_efb_copies;
@@ -939,6 +997,7 @@ void bp_write(uint32_t value) {
           static uint16_t last_scene = 0xFFFF;
           const uint16_t scene = (uint16_t)(g_frame.scene_major << 8 | g_frame.scene_minor);
           if (scene != last_scene) { host::log("scene: major %02X minor %02X (frame %llu)", g_frame.scene_major, g_frame.scene_minor, (unsigned long long)g_frame.sequence); host::note_scene_memory(); last_scene = scene; }
+          host::flow_trace::frame(g_frame.sequence, g_frame.scene_major, g_frame.scene_minor);
           static int last_match = -1;
           const int in_match = frame_in_app_match(g_frame) ? 1 : 0;
           if (in_match != last_match) {
@@ -948,6 +1007,7 @@ void bp_write(uint32_t value) {
           }
         }
         g_frame.time = host::now_seconds(); // completed snapshot availability anchors presentation
+        host::note_frame_handover();
         g_frame.tick = host::tick_timing();
         g_frame.discontinuous = g_discontinuity;
         g_frame.hard_cut = g_hard_cut;
@@ -1138,6 +1198,27 @@ static size_t parse_command_inner(const uint8_t* d, size_t len) {
     if (g_frame.under_hand_command < 0) g_frame.under_hand_command = (int32_t)g_frame.commands.size();
     return 1;
   }
+  // Private token from the native select's live 3D fighter (shim/mu_live3d.c): the next EFB copy
+  // belongs to door slot d[1] (d[2] bit 0: it only clears), showing external kind d[3], costume d[4],
+  // change sequence d[5].
+  if (op == 0xF9) {
+    if (len < 6) return incomplete(6);
+    g_pending_live_copy.set = true;
+    g_pending_live_copy.slot = d[1];
+    g_pending_live_copy.flags = d[2];
+    g_pending_live_copy.kind = d[3];
+    g_pending_live_copy.costume = d[4];
+    g_pending_live_copy.seq = d[5];
+    // Tests only (tools/console_pair.py: a console session must never draw a live fighter): the
+    // first token of the run is logged. Unset, only one cached environment read happens, here.
+    static const bool log_token = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG") != nullptr;
+    static bool logged = false;
+    if (log_token && !logged) {
+      logged = true;
+      host::log("gx: live 3D token 0xF9 seen (slot %u, kind %u)", (unsigned)d[1], (unsigned)d[3]);
+    }
+    return 6;
+  }
   // Private token from native HSD_PObjDisp while owners are tracked: the PObj is an envelope draw.
   if (op == 0xF2) {
     if (len < 2) return incomplete(2);
@@ -1289,9 +1370,12 @@ void lightweight_debug(const Frame& f, const LightweightFilter& e) {
       back = std::min(back, z); front = std::max(front, z);
     }
     zmin = std::min(zmin, back); zmax = std::max(zmax, front);
-    if (detail && !lightweight_background(e, f, d))   // MELEE_TEST_LIGHTWEIGHT_LOG=2: every stage piece that stays
-      host::log("lightweight: kept draw %zu, %u vertices, z %.1f..%.1f, stage map %d%s", (size_t)(&d - f.draws.data()), d.vertex_count,
-                back, front, d.stage_map == 0xFF ? -1 : (int)(d.stage_map & 0x3F), (d.stage_map != 0xFF && (d.stage_map & 0x80)) ? " scenery" : "");
+    if (detail) {   // MELEE_TEST_LIGHTWEIGHT_LOG=2: every stage piece, kept or skipped, with its map's marks
+      const bool skip = lightweight_background(e, f, d);
+      host::log("lightweight: %s draw %zu, %u vertices, z %.1f..%.1f, stage map %d%s%s", skip ? "skipped" : "kept", (size_t)(&d - f.draws.data()),
+                d.vertex_count, back, front, d.stage_map == 0xFF ? -1 : (int)(d.stage_map & 0x3F),
+                (d.stage_map != 0xFF && (d.stage_map & 0x80)) ? " scenery" : "", (d.stage_map != 0xFF && (d.stage_map & 0x40)) ? " close-props" : "");
+    }
   }
   host::log("lightweight: draws %zu, world %u (skinned %u, owned %u), other cameras %u, fighters %s at z %.1f, stage z %.1f..%.1f",
             f.draws.size(), world, skinned, owned, other_camera, e.have_fighters ? "found" : "none", e.fighter_far, zmin, zmax);
@@ -1318,6 +1402,9 @@ void set_css_background_free(bool on) { g_css_background_free.store(on, std::mem
 bool css_background_free_active() { return g_css_background_free.load(std::memory_order_relaxed); }
 void set_player_tags_always(bool on) { g_player_tags_always.store(on, std::memory_order_relaxed); }
 bool player_tags_always_active() { return g_player_tags_always.load(std::memory_order_relaxed); }
+static std::atomic<uint32_t> g_triples_flags{3};
+void set_triples_flags(uint32_t flags) { g_triples_flags.store(flags, std::memory_order_relaxed); }
+uint32_t triples_flags_active() { return g_triples_flags.load(std::memory_order_relaxed); }
 const uint8_t kShieldColorRgb[kShieldColorCount][3] = {
     {0xF2, 0x59, 0x59}, {0x66, 0x66, 0xFF}, {0xFF, 0xBF, 0x40}, {0x4D, 0xE6, 0x4D}, {0x4D, 0xE6, 0xE6},
     {0xF2, 0x59, 0xF2}, {0xFF, 0x9C, 0x00}, {0xAF, 0xFF, 0x25}, {0xFF, 0x76, 0xFA}, {0xA0, 0x49, 0xE2},

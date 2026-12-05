@@ -182,8 +182,9 @@ bool Engine::advance(const Pads& hardware, const MuStatePod& state) {
   if (started_) ++frame_;
   started_ = true;
   if (!frame_) log("console: frame 0");
-  const auto sample = first(hardware);
+  auto sample = first(hardware);
   const uint32_t target = frame_ + config_.input_delay;
+  if (hooks_.local_sample && !local_.count(target)) hooks_.local_sample(sample);   // tests only
   // Issuance survives loads and corrected scene boundaries. A sampled target is immutable.
   if (local_.emplace(target, sample).second) link_->send_pad(target, sample);
   if (frame_ % 60 == 0 && !match_) {
@@ -255,6 +256,7 @@ bool Engine::advance(const Pads& hardware, const MuStatePod& state) {
             " waits over a frame" + (long_waits_ ? ", last on port " + std::to_string(long_port_) : std::string()));
         waited_ = max_wait_ = long_waits_ = 0; long_port_ = 0; window_began_ = now;
       }
+      if (hooks_.admitted) hooks_.admitted(frame_, state);   // tests only
       return true;
     }
     if (liveness_clock() - live_began >= 8000) { end("pad wait timed out at frame " + std::to_string(frame_)); return false; }
@@ -333,6 +335,10 @@ void Engine::candidate(uint32_t boundary, const MuStatePod& state) {
     for (unsigned shift = 0; shift < 32; shift += 8) {
       digest ^= (marker >> shift) & 255; digest *= 1099511628211ull;
     }
+  }
+  // The pinned Tag Binds, frame zero only and only when one is set, so every other session keeps its bytes.
+  if (!boundary && std::any_of(config_.tag_binds.begin(), config_.tag_binds.end(), [](uint8_t b) { return b != 0; })) {
+    for (int p : config_.ports) { digest ^= 0x100u | config_.tag_binds[p - 1]; digest *= 1099511628211ull; }
   }
   candidates_[boundary] = digest;
 }

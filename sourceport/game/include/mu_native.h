@@ -111,6 +111,29 @@ int mu_low_poly_fighters(void);
 /* "Always show player tags": the P1 / P2 markers stay up all match (if/ifnametag.c). */
 #define MU_DISPLAY_PLAYER_TAGS 0x2u
 int mu_player_tags_always(void);
+/* Triples: VS matches of five or six players (shim/mu_triples.c). MU_TRIPLES_* are the 5-6 player
+ * options (MuHostApi.triples_flags, values as MU_TRIPLES_OPTION_* in mu_host.h). */
+#define MU_TRIPLES_TAGS        0x1u   /* P1-P6 markers stay up while five or six are alive */
+#define MU_TRIPLES_HUD_FADE    0x2u   /* HUD Transparency in five- and six-player matches */
+#define MU_TRIPLES_WIDE_CAMERA 0x4u   /* the camera may pull further out (offline) */
+struct StartMeleeData;
+struct MatchEnd;
+unsigned int mu_triples_flags(void);
+int mu_triples_players(void);
+int mu_triples_active(void);
+void mu_triples_match_enter(const struct StartMeleeData* start);
+void mu_triples_match_exit(struct MatchEnd* end);
+int mu_triples_hud_layout(int kind);
+void mu_triples_indicators(unsigned int frame);
+int mu_triples_no_quake(void);
+int mu_triples_hud_fade(void);
+int mu_triples_spawn(int slot, int is_teams);
+void mu_triples_art_reset(void);
+void mu_triples_marker(int slot, void* marker_jobj);   /* if/ifnametag.c */
+void* mu_triples_digit(const void* image_desc, int digit);   /* "P5"/"P6" from a "P3" image (HSD_ImageDesc) */
+void mu_triples_tex_dump(void* root_jobj, const char* tag);   /* tests: MELEE_TEST_CSS_TEXDUMP */
+struct PADStatus;
+void mu_triples_pads(struct PADStatus* out);       /* pads 5 and 6, offline; unplugged otherwise */
 /* "Fountain of Dreams reflections": offline only; Lagless FoD stays on online (shim/mu_gecko.c). */
 #define MU_DISPLAY_FOD_REFLECTIONS 0x4u
 /* "Character select background plays through": the background is not sent back to its first frame. */
@@ -152,6 +175,109 @@ int mu_ko_explosions_hidden(void);
 int mu_hud_emblems_hidden(void);
 /* "Damage percents: Hidden" (hud_scales bit 16): no percents or emblems drawn (shim/mu_hud_scale.c). */
 int mu_hud_percents_hidden(void);
+/* Optional Redesigned UI refresh (shim/mu_redesigned_ui.c, MuHostApi version 41). Display only. */
+typedef struct MuRuiOnlineMenuInfo {
+    int row_count;
+    int connected;
+    unsigned int disabled_mask;
+    unsigned int coming_soon_mask;
+    unsigned char has_slider[8];
+    char labels[8][32];
+    char descs[8][96];
+    char slider_text[8][36];
+    char online_tag[48];
+    char notice[128];
+} MuRuiOnlineMenuInfo;
+
+typedef struct MuRuiOnlineCssInfo {
+    int searching;
+    int can_warmup;
+    char mode[32];
+    char status[96];
+    char opp_tag[32];
+    char local_tag[32];
+} MuRuiOnlineCssInfo;
+
+unsigned int mu_rui_flags(void);
+int mu_rui_hud_active(void);
+/* The off-screen lens kept out of the HUD band and off the timer (if/ifmagnify.c; picture only). */
+void mu_rui_clamp_lens(float* tx, float* ty);
+int mu_rui_pause_active(void);
+int mu_rui_title_active(void);
+/* The title's input lock in frames: `vanilla`, or 2 with the Redesigned UI title on outside a lockstep session. */
+int mu_rui_title_input_lock(int vanilla);
+int mu_rui_menus_active(void);
+int mu_rui_css_active(void);
+int mu_rui_sss_active(void);
+int mu_rui_results_active(void);
+int mu_rui_ranked_setup_active(void);
+int mu_rui_rank_reveal_active(void);
+int mu_rui_vs_splash_active(void);
+void mu_rui_note_title(int ready, int intro_active);
+void mu_rui_note_menu(int menu_kind, int prev_menu, int selection, int item_count, int entering,
+                      unsigned int item_mask, int online_page, int online_sub);
+void mu_rui_note_css_header(int ready_to_fight, int ready_timer, int is_teams, int match_type,
+                            int mode, int stocks, int time_minutes, int door_count,
+                            int is_mex, int css_fallback, int is_online, int online_mode,
+                            int mode_kind, int hover_header, int p1_difficulty, int p1_stocks,
+                            unsigned int unlocked_mask);
+void mu_rui_note_css_rules(int items_enabled, const char* build_tag);
+void mu_rui_note_css_port(int port, int kind, int sel_icon, int char_kind, int costume,
+                          int costume_count, int team, int cpu_level, int cpu_slider_open,
+                          int handicap_active, int handicap_level, int locked, int holding_puck,
+                          float hand_x, float hand_y, float puck_x, float puck_y,
+                          const char* nametag);
+void mu_rui_note_css_port_meta(int port, int hover_icon, int is_local, int connected);
+void mu_rui_note_css_rects(const float icon_rects[26][4], const float door_rects[4][4],
+                           const float toggle_rects[4][4], const float team_rects[4][4],
+                           const float tag_rects[4][4], const float slider_rects[4][4],
+                           const float header_rects[3][4]);
+void mu_rui_note_css_type_menu(int door, int owner, int choice, int count, const char* const* rows);
+void mu_rui_note_css_type_name(int door, const char* name);
+void mu_rui_note_css_tag_dropdown(int port, int open, int sel, int count, int scroll,
+                                  const char* const entries[8]);
+void mu_rui_sync_css_bounds(void* icons_void, int count, int is_mex);
+int mu_rui_css_in_roster(float hand_y);
+int mu_rui_css_header_hit(float hand_x, float hand_y);
+int mu_rui_css_header_rules_half(float hand_x, float hand_y);
+int mu_rui_css_door_hit(float hand_x, float hand_y, int door, int door_count);
+int mu_rui_css_slider_level(float hand_x, int door, int door_count);
+float mu_rui_css_slider_clamp_x(float hand_x, int door, int door_count);
+float mu_rui_css_door_center_hand_x(int door, int door_count);
+float mu_rui_css_nameplate_hand_y(void);
+void mu_rui_note_sss(int is_mex, int confirmed, int loading, int hovered_index, int hovered_stkind,
+                     int frozen_stadium, int strike_enabled, int frozen_toggle_enabled,
+                     int is_online, int hover_valid, unsigned int unlocked_mask,
+                     unsigned int struck_mask, float cursor_x, float cursor_y);
+void mu_rui_note_sss_meta(int picker_port, int pick_seconds_left);
+int mu_rui_sss_hit_test(float cx, float cy, unsigned int unlocked_mask, int* out_icon);
+void mu_rui_note_banner(int elem_idx);
+void mu_rui_note_pause(int slot, int flag);
+void mu_rui_note_results_scene(void);
+void mu_rui_note_ranked_setup(const void* model_void, const void* view_void,
+                              const char* const names[2], const char* const codes[2],
+                              const unsigned char rank_tier[2], const unsigned char rank_div[2],
+                              const unsigned char rank_id[2], const float rating[2],
+                              const char* const rank_labels[2]);
+void mu_rui_clear_ranked_setup(void);
+void mu_rui_note_rank_reveal(int active, int status, int old_rank_id, int new_rank_id,
+                             int old_tier, int new_tier, int placed, int matches,
+                             int frame, int duration, float old_rating, float new_rating,
+                             const char* old_label, const char* new_label, const char* note);
+void mu_rui_note_vs_splash(int is_teams, int local_port, int stage_kind, int frozen_stadium,
+                           int game_num, int best_of, int score0, int score1,
+                           const int present[4], const int char_kinds[4], const int costumes[4],
+                           const int teams[4], const char* const names[4],
+                           const char* const codes[4]);
+void mu_rui_clear_vs_splash(void);
+void mu_rui_publish_frame(void);
+/* Read-only online/ranked/chat getters for Redesigned UI (stubbed in shim/mu_noslippi.c). */
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out);
+void mu_slippi_rui_css_info(MuRuiOnlineCssInfo* out);
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap);
+void mu_slippi_chat_latest(char* out, unsigned int cap);
+int mu_ranked_rank_animating(void);
+void mu_ranked_rank_summary(char* out, unsigned int cap);
 /* Community codes (HUD tab, MU_DISPLAY_OPTION_* in mu_host.h), the native versions of the players' favourite Gecko codes. All are
  * picture or sound only: never in a replay, never sent to an opponent. */
 #define MU_DISPLAY_HUD_FADE           0x00001000u   /* HUD Transparency: a player's HUD fades while a fighter is behind it */
@@ -287,6 +413,33 @@ void mu_te_debug_menu_save(void);
 unsigned int mu_game_options2(void);
 int mu_te2(unsigned int feature);   /* a second-word 20XX TE feature is in effect */
 int mu_option2_offline(unsigned int bit);   /* a plain second-word option is in effect (offline, no TE master) */
+/* shim/mu_controls.c: tap jump off and tilt stick (port/runtime/abi/mu_controls.h). The host's per-slot
+ * bits are taken once as each match starts (gm/gmvs.c); mu_control says whether this fighter plays
+ * with that bit this match (a person's fighter only). */
+#include "mu_controls.h"
+struct Fighter;
+void mu_controls_match_start(void);
+int mu_control(const struct Fighter* fp, unsigned int bit);
+/* 20XX Melee 1.03 by Hax$ and Altimor, its netplay ruleset (shim/mu_20xx103.c); on per match (mu_controls.c). */
+int mu_20xx103_on(void);
+int mu_20xx103_selected(void);   /* Current CSS choice, before the next match freezes its controls. */
+void mu_20xx_input(struct Fighter* fp);
+void mu_20xx_record_pad(struct Fighter* fp);
+void mu_20xx_proc_update(struct Fighter* fp);
+void mu_20xx_damage_hitlag(struct Fighter* fp);
+void mu_20xx_guard_sdi(struct Fighter* fp);
+void mu_20xx_guard_800939B4_after(struct Fighter* fp);
+int mu_20xx_escape_blocked(struct Fighter* fp);
+int mu_20xx_squatrv_blocked(struct Fighter* fp);
+void mu_20xx_fall_enter(struct Fighter* fp);
+int mu_20xx_damagefall_wiggle(struct HSD_GObj* gobj);
+void mu_20xx_turn(struct Fighter* fp);
+void mu_20xx_nana_buffer(struct Fighter* popo, struct Fighter* nana);
+int mu_20xx_ground_accel(struct Fighter* fp, float accel_max, float target_max);
+void mu_controls_pad(struct Fighter* fp);       /* Fighter_procInput: Start + D-pad toggles */
+int mu_controls_pause_combo(int pad);           /* gmvs.c: that Start is a toggle, not a pause */
+int mu_controls_lcancel_off(int slot);          /* the host's automatic L-cancel, turned off mid-match */
+void mu_controls_hud_init(void);                /* ifStatus_802F665C: the toggle's line */
 /* "Freeze Pokemon Stadium (offline only)" (Game tab, Stages): Slippi's Frozen Pokemon
  * Stadium, offline. Never in playback: there the replay's own isFrozenPS counts. */
 int mu_stadium_frozen_option(void);
@@ -306,6 +459,10 @@ int mu_content_mode(int online_mode);   /* 0-4 = the Slippi mode picked, -1 = of
 int mu_content_vanilla(void);
 /* After the previous major unloads, before the next major loads any files. */
 void mu_content_begin_major(int mode);
+/* Before each state of a major preloads: a view the host changed inside an online major. */
+void mu_content_begin_state(int mode);
+/* The sound scripts and banks in audio memory follow the view served now (lb/lbaudio_ax.c). */
+void mu_audio_follow_view(void);
 
 /* m-ex content (shim/mu_mex.c): MxDt.dat read natively when the disc has it, active in the mod view. */
 void mu_mex_boot(void);
@@ -396,6 +553,14 @@ int mu_mex_games_locked(int row);
 int mu_mex_games_start(int row);                   /* 1: starts (VS Mode follows), 0: locked */
 void mu_mex_games_label(struct HSD_JObj* label, int menu_kind, int selection);
 void mu_mex_games_describe(struct HSD_Text* text, int menu_kind, int selection);
+#if MU_MELEEVS
+/* meleevs/mu_meleevs.c, mu_meleevs_menu.c: the VS Mode menu's sixth row, MeleeVS (mnmain.c). */
+void mu_meleevs_menu_pick(void);
+void mu_meleevs_vs_label(struct HSD_JObj* label, int menu_kind, int selection);
+void mu_meleevs_vs_describe(struct HSD_Text* text, int menu_kind, int selection);
+int mu_meleevs_lobby_chosen(void);                  /* the Friends room's mode is MeleeVS (its select screen) */
+const unsigned char* mu_meleevs_label_art(void);    /* the baked "Melee VS" label, MU_LABEL_W x MU_LABEL_H IA4 */
+#endif
 int mu_mex_volleyball(void);                       /* the court's external id in a session, else -1 */
 void mu_mex_volleyball_end(void);
 void mu_mex_volleyball_rules(struct StartMeleeData* start);
@@ -696,6 +861,8 @@ enum { MU_SLP_OPT_LOGIN = 5, MU_SLP_OPT_LOGOUT = 6, MU_SLP_OPT_UPDATE = 7, MU_SL
 #define MU_SLP_OPT_SQUAD 11
 #endif
 #endif
+/* The Lobbies page's rows (shim/mu_lobby_page.inc): display options only, past every mode and option above. */
+#define MU_SLP_OPT_LOBBY0 20
 enum { MU_SLP_APP_LOGGED_OUT, MU_SLP_APP_LOGGED_IN, MU_SLP_APP_UPDATE };
 enum { MU_SLP_MM_IDLE, MU_SLP_MM_INITIALIZING, MU_SLP_MM_MATCHMAKING, MU_SLP_MM_OPPONENT_CONNECTING,
        MU_SLP_MM_CONNECTION_SUCCESS, MU_SLP_MM_ERROR };
@@ -795,6 +962,8 @@ void mu_slippi_signin_notice(struct HSD_GObj* menu);
 struct HSD_Text;
 void mu_slippi_menu_description(struct HSD_Text* text, const char* message);
 void mu_online_pages_describe(struct HSD_Text* text, int row);   /* shim/mu_online_pages.inc: each new online menu description */
+int mu_slippi_online_pages(void);
+int mu_online_pages_page(void);
 void mu_slippi_tournament_notice(struct HSD_GObj* menu, const char* message);
 struct HSD_JObj;
 void mu_slippi_friends_label(struct HSD_JObj* label, int menu_kind, int selection, int capture); /* shim/mu_menu_label.c */
@@ -809,7 +978,9 @@ const char* mu_slippi_user_name(void);
 const char* mu_slippi_user_code(void);
 int mu_slippi_load_match_state(MuMatchState* out);        /* B3; 0 on success */
 const MuMatchState* mu_slippi_match_state(void);
-void mu_slippi_find_opponent(int mode, const unsigned char* code_sjis18);   /* B4 */
+void mu_slippi_find_opponent(int mode, const unsigned char* code_sjis18);
+int mu_slippi_code_capacity(void);
+void mu_slippi_find_opponent_text(int mode, const unsigned char* code, unsigned int bytes);   /* B4 */
 void mu_slippi_set_selections(const MuSlippiSelections* s);                /* B5 */
 /* ED send: the local live pick, every online character-screen frame (the host sends on change). */
 void mu_pick_preview_send(unsigned char char_id, unsigned char color, unsigned char team_id,
@@ -921,6 +1092,7 @@ int mu_slippi_css_teams(void);               /* ... and the Teams mode */
 struct MuLobbyView;
 enum { MU_LOBBY_EXIT_NONE = 0, MU_LOBBY_EXIT_SSS = 1, MU_LOBBY_EXIT_SPLASH = 2 };
 int mu_lobby_css(void);                      /* the online major's select is the lobby's 4-door one */
+int mu_lobby_six(void);                      /* ...in a six-seat room (Triples): the six-door one */
 const struct MuLobbyView* mu_lobby_read(void);   /* this frame's view (READ), NULL when there is none */
 int mu_lobby_send(const unsigned char* request, unsigned int size);   /* 1 queued */
 void mu_lobby_css_exit(int where);           /* MU_LOBBY_EXIT_*: why the select is about to leave */
@@ -930,9 +1102,19 @@ int mu_lobby_watch_pads(struct PADStatus* status);   /* PADRead: a guest on the 
 void mu_lobby_watch_stage(void);
 int mu_lobby_partner_source(void); /* physical controller for the owned local partner, else -1 */
 /* Doubles: the partner door's tab, this machine's alone (never on the wire): FIND each home. */
-enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3, MU_LOBBY_WANTS = 4 };
+/* PROAI: the local seat (as P2) played by a Pro AI on this machine (the pro: mu_lobby_partner_pro_*). */
+enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3,
+       MU_LOBBY_WANT_PROAI = 4, MU_LOBBY_WANTS = 5 };
 int mu_lobby_partner_want(void);
 void mu_lobby_set_partner_want(int want);
+/* Doubles, the partner tab on Pro AI: which of the pros (0 to MU_LOBBY_PROS - 1), its fighter, its model and
+ * its name. mu_lobby_partner_pro_model is -1 unless the tab is on Pro AI (what the match asks, mu_online.c). */
+#define MU_LOBBY_PROS 4
+int mu_lobby_partner_pro(void);
+void mu_lobby_set_partner_pro(int index);
+int mu_lobby_partner_pro_char(void);
+int mu_lobby_partner_pro_model(void);
+const char* mu_lobby_partner_pro_name(void);
 void mu_lobby_pads(struct PADStatus* status);   /* PADRead: only this player's pad, on its own seat's door */
 void mu_slippi_css_enter(struct CSSData** css, unsigned char* char_chosen, signed char* ctrl_port,
                          unsigned char* scene_request, signed char* name_entry_port,

@@ -66,6 +66,7 @@ int snprintf(char* buffer, __SIZE_TYPE__ size, const char* format, ...);
 #include <sysdolphin/baselib/gobjplink.h>
 #include <sysdolphin/baselib/tobj.h>
 int mu_console_active(void);
+int mu_rui_css_active(void);
 
 /* The online event CSS has one virtual door/cursor at 0, regardless of
  * the controller used to enter it. Offline/Friends retain their four doors. */
@@ -158,9 +159,14 @@ static void squad_lobby_heading(void)
     if (!mu_lobby_css() || mnCharSel_804D6CC0 == NULL) return;
     lb_80011E24(mnCharSel_804D6CC0, &heading, 36, -1);
     if (heading) {
-        if (gmSquad_LobbyChosen()) HSD_JObjSetFlagsAll(heading, JOBJ_HIDDEN);
+#if MU_MELEEVS
+        const bool labelled = gmSquad_LobbyChosen() || mu_meleevs_lobby_chosen();   /* MeleeVS's label takes the place too */
+#else
+        const bool labelled = gmSquad_LobbyChosen();
+#endif
+        if (labelled) HSD_JObjSetFlagsAll(heading, JOBJ_HIDDEN);
         else if (squad_heading_hidden) HSD_JObjClearFlagsAll(heading, JOBJ_HIDDEN);
-        squad_heading_hidden = gmSquad_LobbyChosen();
+        squad_heading_hidden = labelled;
     }
     if (!squad_lobby_label && squad_canvas >= 0) {
         squad_lobby_label = HSD_SisLib_803A6754(0, squad_canvas);
@@ -1060,6 +1066,11 @@ static void squad_buttons(int port)
         return;
     }
     if (!(pressed & HSD_PAD_Z)) return;
+    /* The Redesigned UI select cannot show a squad, so it would hand the screen back to the vanilla one
+     * (mu_rui_css_active). There Z does not start a squad in plain VS: a squad mode picked on purpose
+     * (online Squad Strike, the lobby) and a squad already started keep Z. A display setting may gate
+     * this: Z here is local VS input, and mu_rui_css_active is 0 in every shared session. */
+    if (gmSquad_Count(target) == 0 && !gmSquad_OnlineChosen() && !gmSquad_LobbyChosen() && mu_rui_css_active()) return;
     if (squad_on_random(cursor)) {
         HSD_PadCopyStatus[gmSquad_OnlineChosen() ? mnCharSel_804D6CF0 : port].trigger &= ~HSD_PAD_Z;
         if (!gmSquad_LobbyChosen() && squad_players() > 2) { lbAudioAx_80024030(3); return; }

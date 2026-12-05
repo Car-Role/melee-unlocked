@@ -7,7 +7,11 @@
 // What still differs from the recompiled build is listed where it happens: no memory card yet
 // (M10), Slippi's game side not present (M12).
 // SPDX-License-Identifier: GPL-2.0-or-later
+#include "render_dump.h"   // slp2mp4: the frame lines
+#include "controls.h"   // tap jump off and tilt stick (MuHostApi.control_flags)
+#include "../runtime/host/mu_plugin.h"
 #include "test_env.h"
+#include "flow_trace.h"   // MELEE_TEST_FLOW_TRACE: tools/flow_audit.py
 #include "layer_fingerprint.h"
 #ifdef YOUGAME_AGENT_TEST_HOOK
 #include "yougame_agent_paths.h"
@@ -68,6 +72,9 @@
 #include "gx_retro.h"
 #include "gx_shader.h"
 #include "render_options.h"
+#include "redesigned_ui.h"
+#include "host_skin.h"
+#include "net_overlay.h"
 #include "training_overlay.h"
 #include "ghost_ai.h"
 #include "practice_cpu.h"
@@ -75,6 +82,7 @@
 #include "offline_input_delay.h"
 #include "disc_archive.h"
 #include "user_gecko.h"
+#include "voice.h"
 #include "mu_host.h"
 #include "mu_host_aram.h"
 #if MU_SQUAD
@@ -315,6 +323,8 @@ unsigned g_handoff_disc_depth = 0;
 unsigned (*g_handoff_callbacks_pending)() = nullptr;
 // The game's CPU fighters' inputs as controllers (shim/mu_lcancel.c mu_cpu_pads_v1), for the input display.
 int (*g_cpu_pads)(int out[4][8]) = nullptr;
+// The fighters' positions for proximity voice chat (shim/mu_voice.c mu_voice_positions_v1).
+unsigned (*g_voice_positions)(float out[4][2]) = nullptr;
 void friends_handoff_tick();
 struct FriendsHandoffRuntime {
   handoff_state::Identity identity;
@@ -438,6 +448,10 @@ bool g_retail_view = false;
 // same rule a skin from the Mods tab follows, so a skin behaves the same wherever it came from.
 // Every costume file of the loaded packs has a verdict here, served or not, for the log and the panel.
 std::vector<skins::Verdict> g_pack_skins;
+// A mod disc's costume that plays the disc's own costume online is drawn from its own file over those bones, as an
+// installed skin is (owner 11-28: "no more blocks ever"; Seimy 12-03: Animelee's skins showed standard online).
+// Keyed by the lower-case file name the game asks h_costume_visual for.
+std::map<std::string, std::shared_ptr<const std::vector<uint8_t>>> g_pack_costume_visual;
 std::unordered_set<int32_t> g_pack_skin_served;
 // A pack costume with the standard skeleton (a look-only pack such as a one-click mod look) also takes
 // the player's own Mods-tab skin: that skin was checked against the standard costume, which this file
@@ -579,6 +593,9 @@ bool g_mod_root_explicit = false;
 // in command-line order, then Mods/Files when it exists. A later layer wins over an earlier one.
 std::string g_mod_profile_name;
 std::vector<mods::Layer> g_mod_layers;
+bool g_replay_no_mods = false;   // set_replay: the replay records no mod content (load_mod_overlay)
+std::string g_replay_recorded_mods;   // set_replay: the content identity the replay records, "" = none
+bool g_replay_layers_chosen = false;  // replay_layers_from_mods_folder picked this session's layers
 std::vector<mods::Layer> g_explicit_mod_layers;
 std::vector<std::filesystem::path> g_mod_gcis;
 std::string g_mod_fingerprint;                 // content identity of the enabled layers, "" = vanilla
@@ -633,6 +650,7 @@ std::string dir_layer_fingerprint(const std::string& profile) {
 // code mods need the Static Recomp and are not loaded.
 void apply_detected_mods() {
   if (yougame::console::console_active()) return; // startup() scans/protects the ordinary card
+  if (g_replay_layers_chosen) return;              // the Mods folder was scanned already this session
   if (!gx::RenderOptions::mod_features_available() || !mods::auto_detect()) return;
   mods::StartupOptions options;
   options.card_dir = std::filesystem::u8path(host::options.card_dir);
@@ -659,6 +677,7 @@ void apply_detected_mods() {
 void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& base_paths,
                                 const std::vector<FstFile>& base_fst) {
   g_pack_skins.clear();
+  g_pack_costume_visual.clear();
   g_pack_skin_served.clear();
   g_pack_online_entry.clear();
   g_pack_online_files.clear();
@@ -701,6 +720,13 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
     } else if (pack == clean) {
       verdict.identical = verdict.served = true;
       verdict.reason = "same as the original file";
+    } else if (textures && file.path.size() > 2 &&
+               (file.path.rfind("if", 0) == 0 || file.path.find("/if") != std::string::npos)) {
+      // The match's interface (damage, stocks, timer: ifall and the other if files) is drawn by the same game
+      // code on every machine and never moves a fighter: its own look stays on online, any layout
+      // (Seimy 12-03: Animelee's HUD was swapped and counted as an "off" skin).
+      verdict.served = true;
+      verdict.reason = "interface looks";
     } else {
       std::string detail;
       verdict.served = costume ? host::cosmetics::costume_skeleton_matches(clean, pack, &detail)
@@ -708,6 +734,33 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
                      : textures ? host::cosmetics::file_textures_only(clean, pack, &detail)
                              : skins::music_is_valid(pack, &detail);
       verdict.reason = host::cosmetics::online_reason_short(detail);
+      // A fighter's file whose changes include its move sounds (Bee 11-27: Falcon's knee with another hit
+      // sound): online the disc's own file with only the pack's sounds taken (cosmetic_mods.h
+      // fighter_sounds_merged). Sounds reach only the sound player, so the match plays the same for both
+      // players; when sounds are all the pack changed, its own file stays on.
+      std::vector<uint8_t> sounded;
+      std::string sounds;
+      const bool fighter_sounds = textures && !verdict.served && skins::is_fighter_data_file(file.path) &&
+                                  host::cosmetics::fighter_sounds_merged(file.path, clean, pack, &sounded, &sounds);
+      if (textures && !verdict.served && skins::is_fighter_data_file(file.path) && !fighter_sounds)
+        host::log("mods: %s keeps no sounds online (%s)", verdict.path.c_str(), sounds.c_str());
+      if (fighter_sounds) {
+        if (sounded == pack) {
+          verdict.served = true;
+          verdict.reason = sounds;
+        } else {
+          const uint32_t span = ((uint32_t)sounded.size() + 0xFFFFu) & ~0xFFFFu;
+          if ((uint64_t)g_pack_online_next + span <= 0x70000000ull) {
+            const int32_t grafted = (int32_t)g_fst.size();
+            g_fst.push_back({g_pack_online_next, (uint32_t)sounded.size(), false});
+            g_pack_online_files.push_back({g_pack_online_next, std::move(sounded)});
+            g_pack_online_next += span;
+            g_pack_online_entry[verdict.entry] = grafted;
+            verdict.served = true;
+            verdict.reason = sounds;
+          }
+        }
+      }
       // A stage that is not the same file may still be the same stage: the pack's look drawn over
       // the original's gameplay, as an installed stage skin gets. Served from memory in that view.
       std::vector<uint8_t> online;
@@ -728,15 +781,85 @@ void compute_pack_skin_verdicts(const std::unordered_map<std::string, int32_t>& 
       }
     }
     if (verdict.served && !g_pack_online_entry.count(verdict.entry)) g_pack_skin_served.insert(verdict.entry);
-    host::log("mods: cosmetic %s %s online (%s)", verdict.path.c_str(), verdict.served ? "stays on" : "swapped",
-              verdict.reason.c_str());
+    bool drawn = false;
+    if (costume && !verdict.served && !pack.empty() && !clean.empty()) {
+      std::string why;
+      if (host::cosmetics::costume_drawable_online(clean, pack, &why)) {
+        std::string key = file.path.substr(file.path.find_last_of("/\\") == std::string::npos ? 0 : file.path.find_last_of("/\\") + 1);
+        for (char& c : key) c = (char)std::tolower((unsigned char)c);
+        g_pack_costume_visual[key] = std::make_shared<const std::vector<uint8_t>>(pack);
+        drawn = true;
+        verdict.reason = "drawn over the standard bones";
+      } else {
+        host::log("mods: cosmetic %s cannot be drawn over the standard costume (%s)", verdict.path.c_str(), why.c_str());
+      }
+    }
+    host::log("mods: cosmetic %s %s online (%s)", verdict.path.c_str(),
+              verdict.served ? "stays on" : drawn ? "drawn over the disc's costume" : "swapped", verdict.reason.c_str());
     notes.push_back({verdict.path, verdict.layer, verdict.reason, verdict.served, verdict.identical});
+    notes.back().drawn = drawn;
+    notes.back().skin = costume || stage;
     g_pack_skins.push_back(std::move(verdict));
   }
 }
 
+// A replay whose recorded content is not the layers the Mods folder chose: looks for the Mods folder
+// disc it was recorded with, alone (a disc's own Play launch loads just that disc, then Mods/Files
+// when that folder exists). On a match, this session's layers become that disc's and the overlay is
+// cleared for load_mod_overlay to build again; false leaves everything as it was.
+bool replay_layers_from_mods_folder(const ModOverlay::BaseDisc& base, const ModOverlay::DiscLookup& lookup,
+                                    const ModOverlay::DiscRead& read_base,
+                                    const std::vector<std::string>& folder_layer_ids) {
+  if (g_replay_layers_chosen || g_replay_recorded_mods.empty() || g_replay_recorded_mods == g_mod_fingerprint) return false;
+  if (!g_explicit_mod_layers.empty() || !g_mod_profile_name.empty() || !mods::status().detected) return false;
+  const auto view = mods::panel_view();
+  for (const auto& d : view.result.items) {
+    if (d.card || d.kind == mods::Kind::Unsupported || d.kind == mods::Kind::Vanilla || !mods::runs_on(d, true)) continue;
+    const bool only_this = g_mod_layers.size() == 1 + folder_layer_ids.size() && g_mod_layers[0].path == d.path;
+    if (only_this) continue;   // this session already has that disc alone
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(d.path, ec)) continue;
+    ModOverlay trial;
+    trial.set_layered(true);
+    trial.set_base_disc(base, read_base);
+    const std::string label = "layer 1 " + d.path.u8string();
+    std::string error;
+    if (!trial.add_iso(d.path, label, lookup, read_base, error)) continue;
+    const std::string fingerprint = layer_fingerprint(trial, label, [] { return mods::Sha256{}; });
+    if (fingerprint.empty()) continue;
+    for (const bool with_folder : {false, true}) {
+      if (with_folder && folder_layer_ids.empty()) continue;
+      mods::Sha256 identity;
+      identity.update("iso\t" + fingerprint + "\n");
+      if (with_folder) for (const auto& id : folder_layer_ids) identity.update(id);
+      if (identity.hex() != g_replay_recorded_mods) continue;
+      host::log("mods: the replay was recorded with %s (content %s), not this session's %s; it plays with that disc",
+                d.path.u8string().c_str(), g_replay_recorded_mods.substr(0, 16).c_str(),
+                g_mod_fingerprint.empty() ? "standard game" : g_mod_fingerprint.substr(0, 16).c_str());
+      g_replay_layers_chosen = true;
+      g_mod_layers.assign(1, {mods::LayerKind::Iso, d.path, d.kind == mods::Kind::TmCe});
+      g_mod_overlay = ModOverlay{};
+      g_mod_gcis.clear();
+      g_card_imports.clear();
+      g_mod_fingerprint.clear();
+      mods::status().akaneia = false;
+      mods::status().arcade = false;
+      return true;
+    }
+  }
+  return false;
+}
+
 void load_mod_overlay() {
   if (host::gameplay::vanilla_only()) return;
+  // A replay that records no mod content (any replay Slippi Dolphin wrote, a broadcast watched live)
+  // was played on the standard game: the viewer's own mods would show a different game and can play
+  // it differently (player report 11-26: a vanilla match always showed as Animelee). Mods named on the
+  // command line still load.
+  if (g_replay_no_mods && g_mod_layers.empty()) {
+    host::log("mods: the replay records no mod content; it plays on the standard game, the Mods folder's packs stay off");
+    return;
+  }
   namespace fs = std::filesystem;
   std::error_code ec;
   apply_detected_mods();
@@ -746,7 +869,8 @@ void load_mod_overlay() {
     else if (fs::exists(g_mod_root, ec) && !ec)
       g_mod_layers.push_back({mods::LayerKind::Dir, g_mod_root});
   }
-  if (g_mod_layers.empty()) return;
+  // With nothing on, a replay recorded with mods still looks for its disc in the Mods folder below.
+  if (g_mod_layers.empty() && (g_replay_recorded_mods.empty() || g_replay_layers_chosen)) return;
   std::string error;
   g_mod_overlay.set_layered(true);
   // Compare each imported ISO against the original disc, never against a previously
@@ -762,8 +886,9 @@ void load_mod_overlay() {
   auto read_base = [](uint32_t offset, void* dst, uint32_t size) {
     return host::disc_read(offset, dst, size);
   };
+  ModOverlay::BaseDisc base_disc;   // kept for replay_layers_from_mods_folder's trial overlays
   {
-    ModOverlay::BaseDisc base;
+    ModOverlay::BaseDisc& base = base_disc;
     for (const auto& kv : base_paths) if (!base_fst[kv.second].dir) base.files.push_back(kv.first);
     std::sort(base.files.begin(), base.files.end());
     uint8_t header[0x440];
@@ -774,11 +899,12 @@ void load_mod_overlay() {
       for (int i = 0; i < 18; ++i) extent = std::max(extent, be32(dol + i * 4) + be32(dol + 0x90 + i * 4));
       base.dol_size = extent;
     }
-    g_mod_overlay.set_base_disc(std::move(base), read_base);
+    g_mod_overlay.set_base_disc(base, read_base);
   }
   mods::Sha256 identity;
   std::string summary;
   uint32_t layer_index = 0;
+  std::vector<std::string> folder_layer_ids;   // the Mods/Files layer's "dir\t<fingerprint>\n" (replay_layers_from_mods_folder)
   for (const auto& layer : g_mod_layers) {
     const std::string label = "layer " + std::to_string(++layer_index) + " " + layer.path.u8string();
     const bool explicit_layer = std::any_of(g_explicit_mod_layers.begin(), g_explicit_mod_layers.end(),
@@ -812,6 +938,8 @@ void load_mod_overlay() {
     }
     const char* kind = layer.kind == mods::LayerKind::Iso ? "iso" : layer.kind == mods::LayerKind::Dir ? "dir" : "gci";
     identity.update(std::string(kind) + "\t" + fingerprint + "\n");
+    if (layer.kind == mods::LayerKind::Dir && layer.path == g_mod_root)
+      folder_layer_ids.push_back(std::string(kind) + "\t" + fingerprint + "\n");
     const KnownPack* known = nullptr;
     for (const auto& pack : kKnownPacks) if (*pack.fingerprint && fingerprint == pack.fingerprint) known = &pack;
     if (known && std::strncmp(known->name, "20XX TE", 7) == 0) mods::status().te_owned = true;
@@ -830,6 +958,18 @@ void load_mod_overlay() {
     summary += (summary.empty() ? "" : ", ") + (known ? std::string(known->name) : layer.path.filename().u8string());
   }
   g_mod_fingerprint = identity.hex();
+  // A replay recorded with other mods than the Mods folder chose for this session (a match from a
+  // disc's own Play launch, Akaneia say, opened later from the launcher's Replays tab) plays with
+  // the Mods folder disc that recorded it, instead of stopping (player report 11-26).
+  if (g_mod_layers.empty()) g_mod_fingerprint.clear();   // the standard game: no content identity
+  if (replay_layers_from_mods_folder(base_disc, lookup, read_base, folder_layer_ids)) {
+    load_mod_overlay();
+    return;
+  }
+  if (g_mod_layers.empty()) {   // no disc recorded it: the standard game, as before
+    g_mod_overlay = ModOverlay{};
+    return;
+  }
   for (const auto& report : g_mod_overlay.iso_reports()) {
     uint64_t dol_bytes = 0;
     for (const auto& run : report.dol_runs) dol_bytes += run.second;
@@ -1097,6 +1237,36 @@ void load_mod_overlay() {
   // alias table itself is left whole, because its being empty or not is what decides the gameplay
   // profile above and how replays are tagged.
   if (!g_view_alias.empty()) compute_pack_skin_verdicts(base_paths, base_fst);
+  // Skins never block (owner 11-28, again 12-03: a disc with one green Falco skin was told in Direct that
+  // his friend "needs the same ISO"). When every file the mods change passed the look checks above
+  // (costume skeleton, stage gameplay, textures only, or byte-identical), the session is a look, as a
+  // verified Animelee disc is: online plays the standard game with these skins on, and no one needs
+  // the same disc. One changed file that is not proven visual (fighter data, code, an added file)
+  // keeps the mod build and its same-disc rule.
+  if (!g_cosmetic_pack && !g_training_only && !g_view_alias.empty() && !g_mod_overlay.files().empty() &&
+      g_mod_gameplay_profile == slippi::online::NativeGameplayProfile::OtherMod) {
+    size_t looks = 0, other = 0;
+    std::string first_other;
+    for (const auto& file : g_mod_overlay.files()) {
+      const auto it = g_paths.find(file.path);
+      // A menu (a custom stage select, character select, names): online the Slippi menus replace it
+      // (is_archive_file), so it never reaches a match and blocks nothing (player report 12-04: one
+      // custom stage select made a skins disc a mod build, refused in Friends rooms and Triples).
+      const bool served = skins::is_menu_file(file.path) ||
+                          (it != g_paths.end() &&
+                           (g_pack_skin_served.count(it->second) != 0 || g_pack_online_entry.count(it->second) != 0));
+      if (served) ++looks;
+      else { ++other; if (first_other.empty()) first_other = file.path; }
+    }
+    if (looks > 0 && other == 0) {
+      g_cosmetic_pack = true;
+      host::log("mods: every file these mods change is a look (%zu files); online plays the standard game with them on, "
+                "and opponents need no same disc", looks);
+    } else if (looks > 0) {
+      host::log("mods: %zu of %zu changed files are looks; %s is not, so online this is a mod build",
+                looks, looks + other, first_other.c_str());
+    }
+  }
 }
 
 // Serves a read inside the overlay range; false when the offset is ordinary disc.
@@ -1488,6 +1658,14 @@ std::unordered_set<uint64_t> g_squad_test_seen_swaps;
 void h_log(const char* text) {
   std::string line = text ? text : "";
   while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
+  if (line.rfind("css-state: {", 0) == 0) {   // P1's fighter, for the chat line beside the Zelda/Sheik switch
+    int fighter = -1;
+    const size_t p1 = line.find("\"p1\":{");
+    const size_t end = p1 == std::string::npos ? p1 : line.find('}', p1);
+    const size_t at = p1 == std::string::npos ? p1 : line.find("\"fighter\":", p1);
+    if (at != std::string::npos && at < end) fighter = std::atoi(line.c_str() + at + 10);
+    host::g_css_p1_fighter.store(fighter, std::memory_order_relaxed);
+  }
 #if MU_SQUAD
   // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -1579,6 +1757,107 @@ int32_t h_console_has_save() {
   return g_console_boot && yougame::console::console_active() &&
       !yougame::console::console_engine().config().card_digest.empty();
 }
+// Tests only (tools/console_pair.py): MELEE_TEST_CONSOLE_PAIR_LOG=<file> writes one CSV row per
+// session frame, at the boundary the engine digests (before the body): the frame, the scene, the
+// match frame, the engine's state digest and a hash of all game memory (main memory, the image's
+// data and bss) minus the snapshot exclusions, the sound driver's state and the host's own API
+// pointer, which is the set the Friends handoff moves between processes. Two seats of one session
+// must write identical rows. MELEE_TEST_CONSOLE_PAIR_MEM=<n> hashes memory every n-th frame only
+// (0: never). Unset: nothing is read, hashed or written.
+struct ConsolePairLog {
+  FILE* file = nullptr;
+  uint32_t mem_every = 1;
+  std::vector<native_savestate::Span> spans[3];   // main memory, data, bss
+};
+ConsolePairLog g_pair_log;
+void append_sound_driver_exclusions(std::vector<MuStateRegion>& exclusions);
+
+void console_pair_log_begin(const MuStateRegion* regions, uint32_t count, std::vector<MuStateRegion> exclusions,
+                            const MuHostApi* api) {
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  if (!path || !*path || count != 3) return;
+  if (const char* every = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_MEM"); every && *every)
+    g_pair_log.mem_every = (uint32_t)std::strtoul(every, nullptr, 10);
+  append_sound_driver_exclusions(exclusions);
+  const uintptr_t binding = reinterpret_cast<uintptr_t>(api);
+  for (uint32_t j = 0; j < count; ++j) {
+    auto* p = static_cast<uint8_t*>(regions[j].address);
+    for (size_t k = 0; k + sizeof binding <= regions[j].size; k += alignof(uintptr_t))
+      if (!std::memcmp(p + k, &binding, sizeof binding)) exclusions.push_back({p + k, sizeof binding});
+  }
+  // MELEE_TEST_CONSOLE_PAIR_SKIP=<hex lo>-<hex hi>[,...]: more process-local ranges to leave out (the
+  // tool passes the C runtime's own state and other host pointers it finds in the library's symbols).
+  for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_SKIP"); p && *p;) {
+    char* end = nullptr;
+    const unsigned long long lo = std::strtoull(p, &end, 16);
+    if (!end || *end != '-') break;
+    const unsigned long long hi = std::strtoull(end + 1, &end, 16);
+    if (hi > lo) exclusions.push_back(MuStateRegion{(void*)(uintptr_t)lo, (uint32_t)(hi - lo)});
+    p = end;
+    while (*p == ',') ++p;
+  }
+  for (uint32_t j = 0; j < count; ++j)
+    g_pair_log.spans[j] = native_savestate::subtract(std::vector<MuStateRegion>(regions + j, regions + j + 1), exclusions);
+  g_pair_log.file = std::fopen(path, "w");
+  if (!g_pair_log.file) { host::log("console: pair log: cannot open %s", path); return; }
+  std::fprintf(g_pair_log.file, "frame,scene_major,scene,match_frame,rng,stage,digest,mem1,data,bss\n");
+  std::fflush(g_pair_log.file);
+  host::log("console: pair log %s (memory every %u frames)", path, g_pair_log.mem_every);
+}
+
+void console_pair_log_row(uint32_t frame, const MuStatePod& state) {
+  char mem[3][17] = {"-", "-", "-"};
+  if (g_pair_log.mem_every && frame % g_pair_log.mem_every == 0)
+    for (int j = 0; j < 3; ++j)
+      std::snprintf(mem[j], sizeof mem[j], "%016llx", (unsigned long long)native_savestate::hash_spans(g_pair_log.spans[j]));
+  std::fprintf(g_pair_log.file, "%u,%u,%u,%u,%08x,%d,%016llx,%s,%s,%s\n", frame, state.scene_major, state.scene,
+               state.match_frame, state.rng, state.console_valid ? (int)state.console_stage : -1,
+               (unsigned long long)yougame::console::Engine::state_digest(state), mem[0], mem[1], mem[2]);
+  std::fflush(g_pair_log.file);   // the process ends with ExitProcess, which keeps no stdio buffer
+  // MELEE_TEST_CONSOLE_PAIR_DUMP=<frame>[,<frame>...]: at those frames, <log>.<frame>.blocks gets
+  // one hash per block of the same memory (4 KB of main memory, 256 bytes of data and bss), so two
+  // seats' files show where they differ.
+  static const std::vector<uint32_t> dumps = [] {
+    std::vector<uint32_t> out;
+    for (const char* p = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_DUMP"); p && *p;) {
+      char* end = nullptr;
+      out.push_back((uint32_t)std::strtoul(p, &end, 10));
+      if (end == p) break;
+      p = *end == ',' ? end + 1 : end;
+    }
+    return out;
+  }();
+  if (std::find(dumps.begin(), dumps.end(), frame) == dumps.end()) return;
+  const char* path = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG");
+  FILE* out = std::fopen((std::string(path) + "." + std::to_string(frame) + ".blocks").c_str(), "w");
+  if (!out) return;
+  static const char* const names[3] = {"mem1", "data", "bss"};
+  for (int j = 0; j < 3; ++j)
+    for (const auto& span : g_pair_log.spans[j]) {
+      const uint32_t block = j == 0 ? 4096 : 256;
+      for (uint32_t at = 0; at < span.size; at += block) {
+        const native_savestate::Span part{span.address + at, std::min(block, span.size - at)};
+        std::fprintf(out, "%s %llx %u %016llx\n", names[j], (unsigned long long)(uintptr_t)part.address, part.size,
+                     (unsigned long long)native_savestate::hash_spans({part}));
+      }
+    }
+  std::fclose(out);
+  // MELEE_TEST_CONSOLE_PAIR_RAW=<hex address>:<bytes>: the bytes themselves, beside the blocks.
+  if (const char* raw = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_RAW"); raw && *raw) {
+    char* end = nullptr;
+    const uintptr_t at = (uintptr_t)std::strtoull(raw, &end, 16);
+    const size_t size = end && *end == ':' ? (size_t)std::strtoul(end + 1, nullptr, 10) : 0;
+    bool inside = false;
+    for (const auto& spans : g_pair_log.spans)
+      for (const auto& span : spans)
+        inside |= at >= (uintptr_t)span.address && at + size <= (uintptr_t)span.address + span.size;
+    if (FILE* bin = inside ? std::fopen((std::string(path) + "." + std::to_string(frame) + ".raw").c_str(), "wb") : nullptr) {
+      std::fwrite(reinterpret_cast<const void*>(at), 1, size, bin);
+      std::fclose(bin);
+    }
+  }
+}
+
 int32_t h_console_frame_begin() {
   try {
 #ifdef MELEE_DOUBLES
@@ -1658,6 +1937,7 @@ void h_poll() {
   }
   // A re-simulated frame never waits on the machine; count it if something does.
   if (g_resim) { ++g_resim_polls; rollback_frame_callback(); return; }
+  if (host::tick_redo_active()) return;   // a tick being run again: no time passes, nothing is due
   guarded([] {
     take_console_catch_up();
     host::advance_time(2048);   // time flows in busy waits, as it does for the recompiled build
@@ -1669,7 +1949,10 @@ void h_poll() {
       else g_game.fire_alarms(engine.clock_ticks());
       return;
     }
-    if (host::retrace_due()) host::retrace();
+    if (host::retrace_due()) {
+      if (!host::tick_redo_presleep()) return;   // the controller changed: back to the game's gate, the retrace comes after
+      host::retrace();
+    }
     else g_game.fire_alarms(host::cpu->tb);
   });
 }
@@ -1678,6 +1961,62 @@ static int (*g_update_ranked_busy)() = nullptr;
 static void (*g_look_snapshot)(MuLookSnapshot*) = nullptr;
 static void (*g_look_items)(MuLookItems*) = nullptr;
 static void (*g_look_extras)(MuLookExtras*) = nullptr;
+// Redesigned UI feeds (DIRECTION.md 6.4, 6.12, 6.15), four times a second on the game thread while
+// the Redesigned UI is on. Display only: nothing here reads or writes game memory.
+//   Net telemetry: the last second of the online session trace (ping, deepest rollback, waits, the
+//   stability word) and the Slippi input delay setting, for the player card and the match's net line.
+//   Replay Coach: the frame data the game measured, counted per port, for the Results ADVANCED tab.
+static void publish_redesigned_ui_feeds() {
+  if (!(gx::redesigned_ui::flags() & MU_RUI_FLAG_ENABLED)) return;
+  static double last = 0.0;
+  const double now = host::now_seconds();
+  if (now - last < 0.25) return;
+  last = now;
+
+  gx::redesigned_ui::NetTelemetry t = gx::redesigned_ui::net_telemetry();   // keeps what others set
+  const net_overlay::Summary s = net_overlay::summary();
+  const bool online = slippi::online::is_online_match();
+  const bool was_valid = t.valid;
+  t.valid = online || s.live;
+  if (t.valid) {
+    t.ping_ms = s.live ? s.ping_ms : slippi::online::ping_ms();
+    // The setting; with auto delay on the match may pick another from the ping (no live figure yet).
+    t.input_delay_frames = slippi::online::config().delay;
+    t.rollback_frames = s.deepest;
+    t.stability = (gx::redesigned_ui::NetStability)std::clamp(s.stability, 0, 2);
+    const std::vector<int> remote = slippi::online::remote_pings_ms();
+    t.opp_ping_ms = remote.empty() ? -1 : remote.front();
+  }
+  if (t.valid || was_valid) gx::redesigned_ui::set_net_telemetry(t);
+
+  // Game thread: a lock-free revision check first, so the events are copied (and the moments rebuilt)
+  // only after they changed, not every quarter second. The size alone missed a replaced event.
+  static uint64_t coach_seen = ~uint64_t{0};
+  const uint64_t coach_rev = replay_coach::revision();
+  if (coach_rev == coach_seen) return;
+  coach_seen = coach_rev;
+  const std::vector<replay_coach::Event> events = replay_coach::events();
+  gx::redesigned_ui::CoachStats c;
+  c.valid = !events.empty();
+  for (const replay_coach::Event& e : events) {
+    if (e.actor < 0 || e.actor > 3) continue;
+    if (e.kind == replay_coach::Kind::Landing && e.lcancel != 0) {
+      ++c.lcancel_total[e.actor];
+      if (e.lcancel == 1) ++c.lcancel_hit[e.actor];
+    } else if (e.kind == replay_coach::Kind::Tech) {
+      ++c.tech_total[e.actor];
+      if (e.advantage) ++c.tech_hit[e.actor];
+    }
+  }
+  for (int port = 0; port < 4 && c.valid; ++port)
+    for (const replay_coach::Moment& m : replay_coach::moments(events, port))
+      if (m.type == replay_coach::Moment::Unsafe) { ++c.unsafe[port]; if (m.punished) ++c.punished[port]; }
+  gx::redesigned_ui::set_coach_stats(c);
+}
+
+// A saved replay shows no toast (owner 2026-12-05: it was seen after every game, at the end and
+// again on the next screen). The log line is the record; the online results say REPLAY SAVED.
+
 void native_retrace() {
   ConsoleServiceScope service;
   struct ConsoleRetraceScope {
@@ -1695,6 +2034,7 @@ void native_retrace() {
     g_game.fire_alarms(engine.alarm_ticks());
   } else g_game.fire_alarms(host::cpu->tb);
   g_game.retrace();
+  publish_redesigned_ui_feeds();
   if (g_look_snapshot && lab::active()) {
     MuLookSnapshot snapshot{};
     g_look_snapshot(&snapshot);
@@ -1736,9 +2076,18 @@ static_assert(gx::kArcadeHitboxes == MU_DISPLAY_OPTION_HITBOXES &&
               gx::kArcadeHitboxesBehind == MU_DISPLAY_OPTION_HITBOXES_BEHIND && gx::kArcadeGrid == MU_DISPLAY_OPTION_GRID,
               "Arcade look bits");
 // "Show Training mode's HUD" off. MELEE_TEST_TRAINING_HUD=0|1 (tests) overrides the setting.
+// A Pro AI played a frame lately (CMD_GHOST_AI): Training's panels are put away while it fights (owner 12-01:
+// "make training HUD hide when fighting Pro AI").
+std::atomic<uint64_t> g_pro_ai_frame_ms{0};
+bool pro_ai_fighting() {
+  const uint64_t pro = g_pro_ai_frame_ms.load(std::memory_order_relaxed);
+  return pro && GetTickCount64() - pro < 750;
+}
 bool training_hud_hidden() {
   static const int env = [] { const char* v = host::test_env::getenv("MELEE_TEST_TRAINING_HUD"); return v && *v ? (*v == '0' ? 0 : 1) : -1; }();
-  return env >= 0 ? env == 0 : !gx::RenderOptions::live_training_hud();
+  if (env >= 0) return env == 0;
+  if (pro_ai_fighting()) return true;
+  return !gx::RenderOptions::live_training_hud();
 }
 // Display-only options (MU_DISPLAY_OPTION_*), read live by the native game's draw code. Never part
 // of a replay or of the match the opponent plays: the viewer's own, as the HUD sizes are.
@@ -1747,7 +2096,8 @@ uint32_t h_display_options() {
   return (gx::low_poly_fighters_active() ? MU_DISPLAY_OPTION_LOW_POLY : 0u) |
          (training_hud_hidden() ? MU_DISPLAY_OPTION_NO_TRAINING_HUD : 0u) |
          (slippi::online::port_colour_bits() & MU_DISPLAY_OPTION_PORT_COLOURS) |   // online 1v1 port colours
-         (gx::player_tags_always_active() ? MU_DISPLAY_OPTION_PLAYER_TAGS : 0u) |
+         // A Pro AI's tag (its name and robot) stays up the whole fight (owner 12-01: "hidden most of the time").
+         (gx::player_tags_always_active() || pro_ai_fighting() ? MU_DISPLAY_OPTION_PLAYER_TAGS : 0u) |
          (gx::fod_reflections_active() ? MU_DISPLAY_OPTION_FOD_REFLECTIONS : 0u) |
          (gx::css_background_free_active() ? MU_DISPLAY_OPTION_CSS_BACKGROUND_FREE : 0u) |
          (gx::RenderOptions::live_freeze_fd() ? MU_DISPLAY_OPTION_FREEZE_FD : 0u) |
@@ -1774,6 +2124,29 @@ void h_hud_combo(int32_t slot, int32_t link_slot, float percent, int32_t stunned
 }
 void h_hud_extras(int32_t slot, int32_t nana_damage, int32_t team) { gx::set_native_hud_extras(slot, nana_damage, team); }
 void h_hud_pro_tag(int32_t slot, float dx, float width) { gx::set_native_hud_pro_tag(slot, dx, width); }
+// MeleeVS Tag Bind. The sim reads it, so both machines must see the same value for each port. A
+// Friends/console session uses the binds its seats exchanged before frame 0 (SessionConfig::tag_binds);
+// other network matches have none agreed yet and play with D-pad down alone; offline it is the setting.
+int32_t h_meleevs_tag_bind(int32_t port) {
+  if (port < 0 || port > 3) return 0;
+  auto& console = yougame::console::console_engine();
+  if (console.active()) return console.config().tag_binds[port];
+#ifndef MELEE_NO_SLIPPI
+  if (slippi::online::session_mode() >= 0 || source_p2p::requested()) return 0;
+#endif
+  return host::g_tag_bind[port].load(std::memory_order_relaxed);
+}
+int32_t h_meleevs_lobby() {
+#ifndef MELEE_NO_SLIPPI
+  return slippi::online::meleevs_lobby_match() ? 1 : 0;
+#else
+  return 0;
+#endif
+}
+void h_meleevs_battle(int32_t on) {
+  host::g_meleevs_battle.store(on != 0, std::memory_order_relaxed);
+  host::log("meleevs: Tag Battle %s", on ? "on" : "off");
+}
 void h_hud_player(int32_t slot, int32_t present, int32_t damage, int32_t stocks, float tag_x, float tag_y,
                   int32_t tag_visible) {
   gx::set_native_hud_player(slot, present != 0, damage, stocks, tag_x, tag_y, tag_visible != 0);
@@ -2363,6 +2736,7 @@ constexpr uint8_t CMD_VS_PRO = 0xC8;   // VS Mode: the pro each port's CPU plays
 constexpr uint8_t CMD_FRAME_EVENT = 0xE8;   // replay frame data for the coach (shim/mu_framedata.c, host/replay_coach.h)
 constexpr uint8_t CMD_REPLAY_DEFENSE = 0xE9;   // a takeover's opponents once the game leaves the replay (shim/mu_replay_defend.c)
 constexpr uint8_t CMD_ZELDA_AS_SHEIK = 0xDE;  // a human's Zelda starts as Sheik (shim/mu_slippi_css.c): offline only; upstream 0xE6, CMD_YOUGAME_FRIENDS_MENU in this build
+constexpr uint8_t CMD_CONTROLS = 0xC9;   // tap jump off and tilt stick: the character select's line and its answers (controls.h)
 constexpr uint8_t CMD_CSS_FRAME = 0xDA;  // every character select frame (shim/mu_slippi_css.c): the easter egg; upstream 0xEC, MU_SQUAD_COMMAND in this build
 constexpr uint8_t CMD_ARENA_HAND = 0xDB;  // the online CSS hand (shim/mu_slippi_css.c): an arena room's side panels; upstream 0xEF, CMD_YOUGAME_MENU in this build
 constexpr uint8_t CMD_ARENA_PICK = 0xDC;  // the online CSS pick (shim/mu_slippi_sss.c): an arena room's portraits; upstream 0xEE, MU_MAKER_COMMAND in this build
@@ -2376,6 +2750,57 @@ constexpr int32_t kLabFrame = -1000000;
 // payload s32 next replay frame (BE), u8 0 ask / 1 restore now. Defined with the replay host below.
 constexpr uint8_t CMD_REPLAY_GATE = 0xFA;
 uint8_t replay_gate(int32_t frame, uint8_t phase);
+// Tick re-run (host.h tick_redo_*, shim/mu_redo.c): op 1 after a drawn frame (keep the state, arm when a
+// match is running), 0 not possible now, 2 the gate's question, 3 go back to the state the current tick
+// started from. Two states matter: the one taken after the previous tick's frame (what the current tick
+// started from, the target of a re-run) and the one taken after the current tick's frame (the next
+// tick's start). Going back drops the second: the re-run's own frame replaces it.
+constexpr uint8_t CMD_TICK_REDO = 0xC7;
+constexpr int32_t kRedoBase = -900000;   // above the Lab's state, below any match frame
+uint8_t tick_redo(uint8_t op) {
+  static int32_t next_id = kRedoBase, start_id = 0, end_id = 0;   // 0: none kept
+  static bool have_start = false, have_end = false;
+  if (!host::tick_redo_enabled()) return 0;
+  if (op == 2) return host::tick_redo_wanted() && have_start ? 1 : 0;
+  if (op == 3) {
+    if (!have_start || !g_savestates.active() || !g_savestates.load_keep(start_id)) {
+      host::log("tick re-run: the tick's starting state is gone; this body runs as a new tick");
+      have_start = have_end = false;
+      host::tick_redo_arm(false);
+      return 0;
+    }
+    have_end = false;   // dropped by the load
+    gx::mark_discontinuity();
+    host::tick_redo_begin();
+    return 1;
+  }
+  if (op == 1) {
+    uint32_t major = 0, minor = 0, match_frame = 0;
+    host::current_scene(&major, &minor, &match_frame);
+    static uint32_t last_match_frame = 0;
+    const bool rerun = host::tick_redo_active();   // this frame is a tick drawn a second time
+    // Not while the match is being recorded or streamed to spectators: a tick run twice would be written twice.
+    static const bool recording = std::getenv("MELEE_SOURCE_RECORD") != nullptr;
+    const bool playing = !recording && major == 2 && minor == 2 && match_frame > 60 && (rerun || match_frame != last_match_frame);
+    last_match_frame = match_frame;
+    if (!playing) { have_start = have_end = false; host::tick_redo_arm(false); return 0; }
+    if (!g_savestates.active()) begin_native_savestates();
+    if (next_id >= -1000) next_id = kRedoBase;   // hours of ticks later
+    // A new tick's frame: its start is what the last frame ended with. A re-run's frame: the start stays.
+    if (!rerun) { have_start = have_end; start_id = end_id; }
+    end_id = next_id++;
+    g_savestates.capture(end_id);
+    have_end = true;
+    static uint64_t captures = 0;
+    if (++captures % 3600 == 1)
+      host::log("tick re-run: state kept each tick, %.2f ms on average, %.2f at most", g_savestates.stats().capture_ms_total / std::max<uint64_t>(1, g_savestates.stats().captures), g_savestates.stats().capture_ms_max);
+    host::tick_redo_arm(have_start);
+    return have_start ? 1 : 0;
+  }
+  have_start = have_end = false;
+  host::tick_redo_arm(false);
+  return 0;
+}
 void lab_save() {
   if (!g_savestates.active()) begin_native_savestates();
   g_savestates.capture(kLabFrame);
@@ -2892,6 +3317,7 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
         if (c == slippi::online::CMD_FIND_OPPONENT) g_online_games = 0;   // replay game numbers restart
         if (c == slippi::online::CMD_LOAD_SAVESTATE) { native_load((int32_t)read_be32(p), p); return true; }
         if (c == CMD_SELFTEST_KEEP && n == 4) { g_savestates.keep_reference((int32_t)read_be32(p)); return true; }
+        if (c == CMD_TICK_REDO && n == 1) { reply.push_back(tick_redo(p[0])); return true; }
         if (c == CMD_LAB_SAVE) { lab_save(); return true; }
         if (c == CMD_LAB_LOAD) { lab_load(); return true; }
         if (c == CMD_REPLAY_GATE && n == 5) { reply.push_back(replay_gate((int32_t)read_be32(p), p[4])); return true; }
@@ -2920,8 +3346,15 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
             cfg.tech_odds[MU_PC_TECH_MISS] = 100;
           }
           cfg.enabled = 1;
-          host::log("replay: the opponent defends (setting %d, aggression %d, techs %d %d %d %d)", defense, cfg.aggression,
-                    cfg.tech_odds[0], cfg.tech_odds[1], cfg.tech_odds[2], cfg.tech_odds[3]);
+          {   // asked every frame: logged when it changes (a session logged it 10,338 times, 11-24)
+            static int last[6] = {-1, -1, -1, -1, -1, -1};
+            const int now[6] = {defense, cfg.aggression, cfg.tech_odds[0], cfg.tech_odds[1], cfg.tech_odds[2], cfg.tech_odds[3]};
+            if (!std::equal(now, now + 6, last)) {
+              std::copy(now, now + 6, last);
+              host::log("replay: the opponent defends (setting %d, aggression %d, techs %d %d %d %d)", defense, cfg.aggression,
+                        cfg.tech_odds[0], cfg.tech_odds[1], cfg.tech_odds[2], cfg.tech_odds[3]);
+            }
+          }
           const auto* bytes = reinterpret_cast<const uint8_t*>(&cfg);
           reply.assign(bytes, bytes + sizeof cfg);
           return true;
@@ -2949,6 +3382,7 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
           MuGhostObs obs;
           std::memcpy(&obs, p, sizeof obs);
           MuGhostAct act;
+          g_pro_ai_frame_ms.store(GetTickCount64(), std::memory_order_relaxed);
           if (ghost_ai::act(obs, act)) {
             const auto* bytes = reinterpret_cast<const uint8_t*>(&act);
             reply.assign(bytes, bytes + sizeof act);
@@ -2956,6 +3390,16 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
           return true;
         }
         if (c == CMD_CSS_FRAME) slippi::online::gecko_pump();   // Gecko codes for the match (gecko_session.h)
+        if (c == CMD_CONTROLS && n == 2) {
+          // Tap jump off and tilt stick on the online character select (shim/mu_slippi_css.c): p[0] 0 asks for
+          // the checklist line, 1 allows port p[1]'s options, 2 declines them, 3 asks for defaults this match.
+          if (p[0] == 1 || p[0] == 2) controls::answer(p[1], p[0] == 1);
+          else if (p[0] == 3) controls::decline_this_match(p[1]);
+          const controls::CssLine line = controls::css_line();
+          reply = {(uint8_t)line.state, (uint8_t)(line.port < 0 ? 0xFF : line.port), (uint8_t)line.seconds,
+                   (uint8_t)line.theirs, (uint8_t)line.mine, 0, 0, 0};
+          return true;
+        }
         if (c == CMD_CSS_FRAME && n == 0) { walter_egg::set_camera(nullptr); reply.push_back(walter_egg::css_frame()); return true; }
         if (c == CMD_CSS_FRAME && n == 13 * sizeof(float)) {   // with the menu camera (shim mu_menu_camera): the C-stick's turn
           float camera[13];
@@ -2983,9 +3427,10 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
             for (const char* q = name; *q; ++q) reply.push_back((uint8_t)*q);
           return true;
         }
-        if (c == CMD_ARENA_HAND && (n == 4 || n == 5)) {   // shim/mu_slippi_css.c: the CSS hand, in tenths, and the select's mode
+        if (c == CMD_ARENA_HAND && (n == 4 || n == 5 || n == 6)) {   // shim/mu_slippi_css.c: the CSS hand, in tenths, the select's mode, its controller
           slippi::arena::set_css_hand((int16_t)(p[0] << 8 | p[1]), (int16_t)(p[2] << 8 | p[3]));
-          slippi::arena::set_css_mode(n == 5 ? p[4] : -1);
+          slippi::arena::set_css_mode(n >= 5 ? p[4] : -1);
+          if (n == 6) slippi::arena::set_css_port(p[5]);
           return true;
         }
         if (c == CMD_ARENA_PICK && n == 3) {   // shim/mu_slippi_sss.c: the character select's pick
@@ -2994,13 +3439,20 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
         }
         if (c == CMD_ARENA_PAIRING && n == 0) {   // shim/mu_slippi_css.c: an arena room's new pairing
           append_be32(reply, slippi::online::arena_pairing());
-          // bit 0: the room locks in a random stage itself (tests); bit 1: this player is in a room now
-          reply.push_back((slippi::arena::locks_in_itself() ? 1 : 0) | (slippi::arena::in_room() ? 2 : 0));
+          // bit 0: the room locks in a random stage itself (tests); bit 1: this player is in a room now;
+          // bit 2: the room's next game is a free-for-all (no team toggle, Start locks in a random stage)
+          reply.push_back((slippi::arena::locks_in_itself() ? 1 : 0) | (slippi::arena::in_room() ? 2 : 0) |
+                          (slippi::arena::css_ffa() ? 4 : 0));
           return true;
         }
         if (c == CMD_VS_PRO) {   // shim/mu_practice_cpu.c: one byte per port, 0xFF for the game's own CPU
           // Never in an online match or a replay, whatever the game library asks.
           const bool offline = !g_replaying && !slippi::online::is_online_match();
+          if (offline && n == 2 && p[0] < 4 &&
+              (p[1] == 0 || p[1] == 1 || p[1] == 3 || p[1] == 4 || p[1] >= 0xFE)) {
+            practice_cpu::set_vs_pro(p[0], p[1] >= 0xFE ? -1 : p[1]);
+            if (p[1] == 0xFE) gx::RenderOptions::live_cpu_20xx() = true;
+          }
           for (int port = 0; port < 4; ++port) {
             const int pro = offline ? practice_cpu::vs_pro(port) : -1;
             reply.push_back(pro < 0 ? 0xFF : (uint8_t)pro);
@@ -3075,9 +3527,11 @@ int32_t h_slippi_command(uint8_t command, const uint8_t* payload, uint32_t paylo
           if (!tried && maker::loaded()) {
             tried = true;
             constexpr uintptr_t base = MEM1_BASE + (64u << 20);
-            if (VirtualAlloc((void*)base, 32u << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) == (void*)base) {
+            // Already mapped when skins drawn online took their area after it first (h_costume_visual).
+            if (host::ram_size >= (96u << 20) ||
+                VirtualAlloc((void*)base, 32u << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) == (void*)base) {
               cache_size = 32u << 20;
-              host::ram_size = (64u << 20) + cache_size;
+              host::ram_size = std::max<uint32_t>(host::ram_size, (64u << 20) + cache_size);
               host::log("mods: Melee Maker cache, %u MB at %08llX", cache_size >> 20, (unsigned long long)base);
             } else {
               host::log("mods: Melee Maker cache could not be mapped; its moves load into the match heap");
@@ -3408,6 +3862,7 @@ void h_vi_wait_retrace() {
 // MELEE_AUDIO_PACING=0 turns it off for comparisons.
 int32_t h_vi_idle_step() {
   if (yougame::console::console_active()) return 0; // wall-time audio pacing cannot schedule game work
+  if (host::tick_redo_active() || host::tick_redo_wanted()) return 0;   // the gate comes first
   take_console_catch_up();
   static const bool enabled = [] { const char* v = std::getenv("MELEE_AUDIO_PACING"); return !(v && *v == '0'); }();
   // MELEE_AUDIO_PACING_TRACE=1: why the idle loop stops, counted and logged every 600 calls.
@@ -3502,6 +3957,7 @@ void h_pad_read(MuPadStatus out[4]) {
 #ifndef MELEE_NO_SLIPPI
   if (!g_resim && !g_replaying) slippi::arena::tick();   // an arena room, once a frame (nothing without one)
 #endif
+  if (!g_resim && !g_replaying) mu_plugin::tick();   // a plugin's frame (nothing without one)
   host::PadState pads[4];
 #ifdef YOUGAME_AGENT_TEST_HOOK
   using namespace yougame::agent_test;
@@ -3526,6 +3982,43 @@ void h_pad_read(MuPadStatus out[4]) {
 #ifdef YOUGAME_AGENT_TEST_HOOK
   current_fight_sample = {};
 #endif
+  // Proximity voice chat (YouGame matches only): D-pad Down held on a controller is push to talk, and the
+  // fighters' positions place the other players' voices. Read before anything below changes the pads.
+  if (host::voice::session_active()) {
+    bool talk = false;
+    // Not in a MeleeVS Tag Battle: D-pad Down tags there (the keyboard push to talk still works).
+    if (!host::g_meleevs_battle.load(std::memory_order_relaxed))
+      for (int p = 0; p < 4; ++p) if (pads[p].err == 0 && (pads[p].button & 0x0004)) talk = true;   // PAD_BUTTON_DOWN
+    host::voice::set_push_to_talk(talk);
+    float at[4][2];
+    const bool match = !g_replaying && slippi::online::is_online_match();
+    const unsigned present = match && g_voice_positions ? g_voice_positions(at) : 0u;
+    host::voice::Vec2 positions[4];
+    for (int p = 0; p < 4; ++p) positions[p] = present ? host::voice::Vec2{at[p][0], at[p][1]} : host::voice::Vec2{};
+    host::voice::set_scene(present != 0, positions, present, slippi::online::local_player_slot());
+    // Tests: MELEE_TEST_VOICE_TRACE=<csv> writes, each frame of the match, every other fighter's position
+    // against this player's, the volume and pan voice_scene gives it, and whether its voice plays now.
+    static FILE* voice_trace = nullptr;
+    static bool voice_trace_checked = false;
+    if (!voice_trace_checked) {
+      voice_trace_checked = true;
+      if (const char* path = host::test_env::getenv("MELEE_TEST_VOICE_TRACE"))
+        if ((voice_trace = std::fopen(path, "w")) != nullptr) std::fputs("frame,me,other,my_x,my_y,x,y,volume,pan,talking\n", voice_trace);
+    }
+    const int me = slippi::online::local_player_slot();
+    if (voice_trace && present && me >= 0 && me < 4 && (present & (1u << me))) {
+      static uint32_t voice_frame = 0;
+      ++voice_frame;
+      const float range = (float)host::voice::settings().range;
+      for (int p = 0; p < 4; ++p) {
+        if (p == me || !(present & (1u << p))) continue;
+        const host::voice::Placement place = host::voice::place(positions[me], positions[p], range);
+        std::fprintf(voice_trace, "%u,%d,%d,%.2f,%.2f,%.2f,%.2f,%.4f,%.4f,%d\n", voice_frame, me, p, positions[me].x, positions[me].y,
+                     positions[p].x, positions[p].y, place.volume, place.pan, host::voice::talking(p) ? 1 : 0);
+      }
+      if (voice_frame % 60 == 0) std::fflush(voice_trace);
+    }
+  }
   lcancel::apply(pads, !yougame::tournament_active()); // Ranked brackets keep display-only feedback
   if (!yougame::tournament_active())
     slippi::native_practice::apply_pads(pads);   // Training after an online session, the requeue prompt
@@ -4403,6 +4896,10 @@ int css_origin_tick() {
       run.restore_clock = host::capture_native_boot_clock();
       host::log("css-origin snapshot_bytes=%zu capture_ms=%.3f excluded_bytes=%zu aram_bytes=%zu allocation_bytes=%zu",
           run.boot.bytes(), run.boot.capture_ms(), run.excluded.bytes(), run.aram.bytes(),run.allocations.bytes());
+      host::log("css-origin: checkpoint holds %zu of %zu bytes (the rest was zero); capture %.1f ms",
+          run.boot.stored_bytes() + run.excluded.stored_bytes() + run.aram.stored_bytes() + run.allocations.stored_bytes(),
+          run.boot.bytes() + run.excluded.bytes() + run.aram.bytes() + run.allocations.bytes(),
+          run.boot.capture_ms() + run.excluded.capture_ms() + run.aram.capture_ms() + run.allocations.capture_ms());
     } catch (...) {
       // Optional checkpoint failure is nonfatal; disarming prevents retries and logs once.
       host::log("css-origin: capture failed; reset disabled");
@@ -4903,6 +5400,56 @@ void* launch_arena_viewer(const std::string& path) {
   host::log("arena: viewer pid %lu", pi.dwProcessId);
   return pi.hProcess;
 }
+#elif !defined(MELEE_NO_SLIPPI) && defined(__linux__)
+// The same viewer on Linux (it was a stub: "viewer did not open", Linux report 11-24): this program again,
+// its path from /proc/self/exe and its arguments from /proc/self/cmdline, started through the compat
+// CreateProcessA (posix_spawn), whose handle the room's viewer_running / close_viewer already read.
+void* launch_arena_viewer(const std::string& path) {
+  std::error_code ec;
+  const std::string exe = std::filesystem::read_symlink("/proc/self/exe", ec).string();
+  if (ec || exe.empty()) { host::log("arena: viewer did not start (no /proc/self/exe)"); return nullptr; }
+  std::vector<std::string> argv;
+  {
+    std::ifstream f("/proc/self/cmdline", std::ios::binary);
+    std::string a;
+    while (std::getline(f, a, '\0')) argv.push_back(a);
+  }
+  auto quote = [](const std::string& a) {
+    std::string q = "\"";
+    for (char c : a) { if (c == '"') q += '\\'; q += c; }
+    return q + "\"";
+  };
+  std::string cmd = quote(exe);
+  bool hidden = false;
+  // Kept and dropped as on Windows: how it looks and runs, never online, a script or the room.
+  static const char* const with_value[] = {"--iso", "--sys-dir", "--settings-path", "--shader-cache", "--backend",
+                                           "--volume", "--mod-base-iso", "--look-iso", "--user-dir"};
+  static const char* const flags[] = {"--load-settings", "--hidden", "--headless", "--no-music"};
+  for (size_t i = 1; i < argv.size(); ++i) {
+    const std::string& a = argv[i];
+    bool kept = false;
+    for (const char* f : flags) if (a == f) { cmd += " " + a; kept = true; if (a != "--load-settings" && a != "--no-music") hidden = true; }
+    for (const char* w : with_value)
+      if (!kept && a == w && i + 1 < argv.size()) { cmd += " " + a + " " + quote(argv[++i]); kept = true; }
+  }
+  const std::filesystem::path live = std::filesystem::u8path(path);
+  cmd += " --replay " + quote(live.u8string());
+  cmd += " --spectate-view " + std::to_string(std::clamp(gx::RenderOptions::live_spectate_view(), 0, 2));
+  cmd += " --replay-dir " + quote((live.parent_path() / "viewer").u8string());
+  if (hidden) cmd += " --log-file " + quote((live.parent_path() / (live.stem().u8string() + ".log")).u8string());
+  STARTUPINFOA si{};
+  si.cb = sizeof si;
+  PROCESS_INFORMATION pi{};
+  std::vector<char> line(cmd.begin(), cmd.end());
+  line.push_back(0);
+  if (!CreateProcessA(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+    host::log("arena: viewer did not start (error %lu)", (unsigned long)GetLastError());
+    return nullptr;
+  }
+  if (pi.hThread) CloseHandle(pi.hThread);
+  host::log("arena: viewer pid %lu", (unsigned long)pi.dwProcessId);
+  return pi.hProcess;
+}
 #elif !defined(MELEE_NO_SLIPPI)
 void* launch_arena_viewer(const std::string&) { return nullptr; }
 #endif
@@ -4931,7 +5478,147 @@ MuReplayStart g_replay_start{};
 std::vector<uint8_t> g_replay_game_start;   // the original Game Start payload (command 0x36), reused
 std::vector<uint8_t> g_replay_game_end;
 slippi::NativeReplayStream g_replay_stream;
+// Tap jump off and tilt stick (controls.h, MuHostApi.control_flags): the game asks once as each match
+// starts. Playback plays what the replay recorded ("muControls"); otherwise this PC's choice offline or
+// the online agreement. Whatever the match plays goes into its recording.
+uint64_t g_replay_controls = 0;
+// Skins online (MuHostApi.costume_visual, shim/mu_skin_visual.c): the skin files the game draws over
+// the disc's costumes while online play runs those. They live in a 32 MB area of their own after the
+// 64 MB GX can address and Melee Maker's 32 MB cache: outside every game heap (the fighters' heap has
+// no room for a second costume per fighter) and outside every snapshot (written only while the game
+// loads its costumes, before a match). host::ram_size grows to cover it so the GX decoder draws from it.
+namespace skin_visual {
+constexpr uintptr_t kMakerBase = MEM1_BASE + (64u << 20), kArenaBase = MEM1_BASE + (96u << 20);
+constexpr uint32_t kArenaSize = 32u << 20;
+uint32_t g_used = 0;
+bool g_mapped = false, g_tried = false, g_maker_mapped_here = false;
+bool map() {
+  if (g_mapped) { host::ram_size = std::max<uint32_t>(host::ram_size, 128u << 20); return true; }
+  if (g_tried) return false;
+  g_tried = true;
+  // The 32 MB before it (Melee Maker's cache) is mapped too when Maker has not: under the grown
+  // ram_size the GX decoder would otherwise accept a stray address there and fault on it.
+  if (host::ram_size < (96u << 20)) {
+    if (VirtualAlloc((void*)kMakerBase, 32u << 20, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != (void*)kMakerBase) {
+      host::log("skins: the area for skins drawn online could not be mapped; online the standard costumes show");
+      return false;
+    }
+    g_maker_mapped_here = true;
+  }
+  if (VirtualAlloc((void*)kArenaBase, kArenaSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) != (void*)kArenaBase) {
+    host::log("skins: the area for skins drawn online could not be mapped; online the standard costumes show");
+    return false;
+  }
+  host::ram_size = 128u << 20;
+  g_mapped = true;
+  return true;
+}
+}  // namespace skin_visual
+// Version 37: the developer's badge on a name tag (owner 11-29: "dev tag above my player instead of P1, shown to
+// everyone", "only for me, nobody can spoof my username"). Only the developer's own accounts, by the connect code
+// the matchmaking server's ticket names for that port (Slippi HERO#984, YouGame HERO#461): a display name, or
+// anything a peer says of itself, never counts. Tests: MELEE_TEST_DEV_TAG=<slot 0-3>.
+// Version 38: who is talking in voice chat, for the speaker above their tag (owner 11-29 voice spec, 1b). Tests:
+// MELEE_TEST_VOICE_TALKING=<slots, e.g. 0,2> shows it without a session.
+int32_t h_player_voice(int32_t slot) {
+  if (slot < 0 || slot > 3) return 0;
+  if (const char* t = host::test_env::getenv("MELEE_TEST_VOICE_TALKING"); t && *t)
+    return std::string(t).find(char('0' + slot)) != std::string::npos ? 1 : 0;
+  if (!host::voice::session_active()) return 0;
+  // Settings > Voice > "Voice icon over a talking player" (owner 12-04: always, unless they turn it off)
+  if (!host::voice::settings().talk_icons) return 0;
+  if (slot == host::voice::local_player()) return host::voice::sending() ? 1 : 0;
+  return host::voice::talking(slot) ? 1 : 0;
+}
+int32_t h_player_badge(int32_t slot) {
+  if (slot < 0 || slot > 3) return 0;
+  if (const char* t = host::test_env::getenv("MELEE_TEST_DEV_TAG"); t && *t) return std::atoi(t) == slot ? 1 : 0;
+  if (!slippi::online::is_online_match()) return 0;
+  static uint64_t asked = 0;
+  static std::array<std::string, 4> codes;
+  const uint64_t now = GetTickCount64();
+  if (now - asked > 1000) { asked = now; codes = slippi::online::player_codes_from_server(); }   // once a second
+  std::string c = codes[(size_t)slot];
+  for (auto& ch : c) ch = (char)std::toupper((unsigned char)ch);
+  return c == "HERO#984" || c == "HERO#461" ? 1 : 0;
+}
+
+int32_t h_player_tag(int32_t slot, char* out, int32_t cap) {
+  if (out && cap > 0) out[0] = 0;
+  std::string text;
+  int kind = gx::code_tag_for_slot(slot, &text);
+  // Tests only: MELEE_TEST_OWN_TAG=<slot>:<name|heart|arrow>[,<slot>:...] shows a code's tag offline.
+  if (const char* t = host::test_env::getenv("MELEE_TEST_OWN_TAG"); t && *t) {
+    kind = 0;
+    const std::string all = t;
+    for (size_t at = 0; at < all.size();) {
+      const size_t end = std::min(all.find(',', at), all.size());
+      const std::string one = all.substr(at, end - at);
+      at = end + 1;
+      if (one.size() < 3 || one[1] != ':' || one[0] - '0' != slot) continue;
+      text = one.substr(2);
+      kind = text == "heart" ? 2 : text == "arrow" ? 3 : 1;
+    }
+  }
+  if (kind == 1 && out && cap > 0) {
+    const size_t n = std::min(text.size(), (size_t)cap - 1);
+    std::memcpy(out, text.data(), n);
+    out[n] = 0;
+  }
+  return kind;
+}
+
+uint32_t h_costume_visual(const char* dat_name, uint32_t* size) {
+  if (size) *size = 0;
+  if (!dat_name || !size) return 0;
+  auto bytes = host::cosmetics::costume_visual(std::string(dat_name, strnlen(dat_name, 64)));
+  // A mod disc's own costume, while the online view plays the disc's standard one (g_pack_costume_visual).
+  if (!bytes && mods::status().retail_view) {
+    std::string key(dat_name, strnlen(dat_name, 64));
+    for (char& c : key) c = (char)std::tolower((unsigned char)c);
+    if (const auto it = g_pack_costume_visual.find(key); it != g_pack_costume_visual.end()) bytes = it->second;
+  }
+  if (!bytes || bytes->size() < 0x20 || bytes->size() > skin_visual::kArenaSize) return 0;
+  const uint32_t at = (skin_visual::g_used + 31u) & ~31u;
+  if (!skin_visual::map() || (uint64_t)at + bytes->size() > skin_visual::kArenaSize) {
+    host::log("skins: no room to draw the skin of %s online; it shows the standard costume", dat_name);
+    return 0;
+  }
+  std::memcpy((void*)(skin_visual::kArenaBase + at), bytes->data(), bytes->size());
+  skin_visual::g_used = at + (uint32_t)bytes->size();
+  *size = (uint32_t)bytes->size();
+  host::log("skins: %s drawn from its skin%s (%zu bytes)", dat_name, host::cosmetics::online_active() ? " online" : "", bytes->size());
+  return (uint32_t)(skin_visual::kArenaBase + at);
+}
+void h_costume_visual_reset() { skin_visual::g_used = 0; }
+uint64_t h_control_flags64() {
+  uint64_t word = 0;
+  if (g_replaying) word = g_replay_controls;
+  else if (!yougame::console::console_active() && !yougame::tournament_active()) word = controls::match_word64();
+  g_replay_stream.set_controls64(word);
+  return word;
+}
+uint32_t h_control_flags() { return (uint32_t)h_control_flags64(); }
 bool g_replay_written = false;
+// Triples (MuHostApi version 35): the five- and six-player options (VIDEO > "Five and six players"), and
+// pads 5 and 6 from the same poll as ports 1-4. MELEE_TEST_TRIPLES_FLAGS=<n> (tests) replaces the options.
+uint32_t h_triples_flags() {
+  static const int test = [] { const char* v = host::test_env::getenv("MELEE_TEST_TRIPLES_FLAGS"); return v && *v ? std::atoi(v) & 7 : -1; }();
+  return test >= 0 ? (uint32_t)test : gx::triples_flags_active();
+}
+void h_pad_read_extra(MuPadStatus out[2]) {
+  host::PadState pads[2];
+  host::input_poll_extra(pads);
+  host::offline_delay::apply_extra(pads);   // the offline input delay, as ports 1-4 have it
+  for (int i = 0; i < 2; ++i) {
+    out[i].button = pads[i].button;
+    out[i].stick_x = pads[i].stick_x; out[i].stick_y = pads[i].stick_y;
+    out[i].sub_x = pads[i].sub_x; out[i].sub_y = pads[i].sub_y;
+    out[i].trigger_l = pads[i].trig_l; out[i].trigger_r = pads[i].trig_r;
+    out[i].analog_a = pads[i].analog_a; out[i].analog_b = pads[i].analog_b;
+    out[i].err = pads[i].err;
+  }
+}
 #if MU_SQUAD
 // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
 // Applies only to the recording begun by the last Game Start.
@@ -4975,26 +5662,52 @@ uint8_t replay_gate(int32_t frame, uint8_t phase) {
   if (!g_replay) return 0;
   if (phase == 0) {
     replay_hold_for_live_frame(frame);
+    // slp2mp4 (--cout): the last frame once, then each frame as it plays, as Slippi Dolphin prints them.
+    if (render_dump::g_cout.load()) {
+      static bool told_end = false;
+      if (!told_end && g_replay->IsProcessingComplete()) { told_end = true; std::printf("[GAME_END_FRAME] %d\n", (int)g_replay->GetLatestIndex()); }
+      std::printf("[CURRENT_FRAME] %d\n", (int)frame);
+      std::fflush(stdout);
+    }
     // A recording still being written plays as close to live as it can: a viewer that opened late
     // (an arena watcher's window starts after the game does) runs unpaced and unheard until it is
     // within a frame of the newest one, then plays at normal speed again.
     static bool catching_up = false;
+    static const void* joined_replay = nullptr;   // the recording this window has joined live (#142)
+    static bool nudging = false;                   // a little faster, to stay within a few frames of live
     if (!g_replay->IsProcessingComplete() && !replay_control::status().seeking) {
       const int32_t behind = g_replay->GetLatestIndex() - frame;
       // On the clock the players' games log their frames with ("online frame N wall T"): a test
       // compares the two to see how far behind the match a watcher's window shows it.
       if (frame % 30 == 0 && !catching_up) host::log("replay: live frame %d wall %.3f s", frame, host::now_seconds());
+      // The live feed comes in bursts (GitHub #142: the watcher's screen flashed "Joining the match live..." several
+      // times a second). The card, the silence and the unpaced run are for joining: the first catch-up of this
+      // recording, or falling more than a second behind. Short of that the window keeps a few frames in hand and
+      // only plays a little faster, seen and heard, above 12 frames behind until it is within 4.
+      const bool joined = joined_replay == g_replay.get();
       const bool was = catching_up;
-      if (behind > 3) catching_up = true;
-      else if (behind <= 1) catching_up = false;
+      if (!joined || behind > 60) {
+        if (behind > 3) catching_up = true;
+        else if (behind <= 1) catching_up = false;
+      } else if (catching_up && behind <= 1) {
+        catching_up = false;
+      }
       if (catching_up != was) {
         host::options.fast = catching_up;
         host::audio_set_muted(catching_up);
         replay_control::set_catching_up(catching_up);   // the way there is not drawn: the window joins live
-        if (!catching_up) host::log("replay: caught up with the live game at frame %d", frame);
+        if (!catching_up) { host::log("replay: caught up with the live game at frame %d", frame); joined_replay = g_replay.get(); nudging = false; }
       }
+      if (!catching_up && joined) {
+        const bool want = nudging ? behind > 4 : behind > 12;
+        if (want != nudging) { nudging = want; host::options.fast = want; if (!want) host::log("replay: back within 4 frames of live at frame %d", frame); }
+      }
+    } else if (nudging && !catching_up) {
+      nudging = false;
+      host::options.fast = false;
     } else if (catching_up) {
       catching_up = false;
+      nudging = false;
       host::options.fast = false;
       host::audio_set_muted(false);
       replay_control::set_catching_up(false);
@@ -5152,7 +5865,10 @@ void write_replay_recording(bool in_background) {
   if (g_replay_written || !g_replay_stream.active() || g_replay_spectator_only) return;
   // The replay viewer saves only a game the player took part in (a takeover); a replay only watched is
   // already on disk, and saving it again left a copy per watch (replay_control::took_over).
-  if (g_replaying && !replay_control::took_over()) {
+  // MELEE_TEST_REPLAY_SAVE (hidden test runs only): the watched replay is recorded again, so
+  // tools/replay_compare.py can check every frame of the playback against the original recording.
+  static const bool test_save = host::test_env::getenv("MELEE_TEST_REPLAY_SAVE") && std::getenv("MELEE_NO_GC_ADAPTER");
+  if (g_replaying && !replay_control::took_over() && !test_save) {
     g_replay_written = true;
     host::log("replay: watched only, no copy saved");
     return;
@@ -5192,7 +5908,7 @@ void write_replay_recording(bool in_background) {
   std::strftime(name, sizeof name, "Game_%Y%m%dT%H%M%S.slp", &tm);
   // This recording is taken from here: a later call (the menu, quitting) does not write it again.
   g_replay_written = true;
-  auto write = [file = std::move(file), dir = host::options.replay_dir, name = std::string(name)]() {
+  auto write = [file = std::move(file), voice = host::voice::replay::record_take(), dir = host::options.replay_dir, name = std::string(name)]() {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     // Exclusive creation prevents quick successive matches (or two clients) from
@@ -5216,6 +5932,7 @@ void write_replay_recording(bool in_background) {
       host::log("replay: %s %s (%zu bytes, %.0f ms)", ok && closed ? "recording written to" : "write failed for",
                 out.string().c_str(), file.size(), ms);
       if (ok && closed) net_trace::replay_saved(out.string().c_str());
+      if (ok && closed) host::voice::replay::save(out.u8string(), voice);
     } else {
       host::log("replay: cannot write %s (error %lu)", out.string().c_str(), GetLastError());
     }
@@ -5453,14 +6170,33 @@ void h_replay_event(uint8_t command, const uint8_t* payload, uint32_t size) {
 #endif
       slippi::spectate::end_game();
     }
-    else if (online)
-      host::log("replay: recording online game %u", g_online_games);
+    else {
+      host::voice::replay::record_begin(std::string());   // the match's voice chat, saved beside the replay when it is written
+      if (online) host::log("replay: recording online game %u", g_online_games);
+    }
+    return;
+  }
+  // Triples (5 or 6 players online) is not recorded yet: its Game End record comes alone, with six
+  // placements (mu_replay.c mu_replay_triples_game_end), for the Friends lobby's result. Eight bytes is
+  // that record alone (a recorded match's has six): an earlier match's stream stays active, ended, for the
+  // rest of the session, and testing it here dropped the result of every Triples match after a recorded
+  // one, leaving the room's match open (Rooms then refuses each new start: pick match_active, 12-04).
+  if (!g_replay && command == 0x39 && size == 8) {
+    int winner = -1;
+    if (payload[0] == 2)
+      for (int slot = 0; slot < 6; ++slot) if (payload[2 + slot] == 0) {
+        if (winner >= 0) { winner = -1; break; }
+        winner = slot;
+      }
+    host::publish_lobby_result(winner, payload[0], (int)(int8_t)payload[1], payload + 2, 6);
+    slippi::arena::triples_ended(payload, size);   // an Arena room's match of five or six: its result (owner 11-28)
     return;
   }
   // Dolphin closes the file at the Game End event; what the game still sends is not recorded.
   if (!g_replay && (!g_replay_stream.active() || g_replay_stream.ended())) return;
   if (!g_replay_stream.append(command, payload, size))
     host::log("replay: cannot record event %02X: %s", command, g_replay_stream.error().c_str());
+  host::voice::replay::record_frame(g_replay_stream.last_frame());
   if (!g_replay && command == 0x39) {
 #if MU_SQUAD
     // Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026)
@@ -5500,6 +6236,7 @@ void h_replay_finished() {
     h_replay_event(0x39, g_replay_game_end.data(), (uint32_t)g_replay_game_end.size());
   write_replay_recording();
   host::set_replay_viewing(false);   // played to its end: the launcher may start the next queued replay
+  render_dump::finish();   // slp2mp4: framedump0.avi complete (its index and counts) before the game exits
   host::request_exit(0);
 }
 #endif
@@ -5518,11 +6255,22 @@ int32_t h_card_boot_confirm(uint32_t channel, uint32_t decision) {
   return yougame::memcard::confirm(yougame::active(), channel, decision);
 }
 
+// A console session's game reads no diagnostic switch (the same input on every machine), except in
+// the loopback test session (MELEE_TEST_CONSOLE_LOOPBACK, tools/console_pair.py): there it reads the
+// two log switches the pair's checks read back, and the negative check's switch.
+const char* console_test_getenv(const char* name) {
+  static const bool loopback = [] { const char* v = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); return v && *v; }();
+  if (!loopback) return nullptr;
+  for (const char* allowed : {"MELEE_TEST_RUI_BOUNDS_LOG", "MELEE_TEST_LIVE3D_LOG", "MELEE_TEST_RUI_IGNORE_SESSION"})
+    if (!std::strcmp(name, allowed)) return host::test_env::getenv(name);
+  return nullptr;
+}
+
 MuHostApi make_host() {
   MuHostApi h{};
   h.version = MU_HOST_API_VERSION;
   h.test_getenv = [](const char* name) -> const char* {
-    return yougame::console::console_active() ? nullptr : host::test_env::getenv(name);
+    return yougame::console::console_active() ? console_test_getenv(name) : host::test_env::getenv(name);
   };
   h.console_frame_begin = h_console_frame_begin;
   h.console_seed = h_console_seed;
@@ -5578,11 +6326,29 @@ MuHostApi make_host() {
   h.picture_widen = h_picture_widen;
   h.hud_combo = h_hud_combo;
   h.shield_color = h_shield_color;
+  h.control_flags = h_control_flags;   // version 34: tap jump off and tilt stick
+  h.triples_flags = h_triples_flags;   // version 35: five and six players
+  h.pad_read_extra = h_pad_read_extra;
+  h.costume_visual = h_costume_visual; h.costume_visual_reset = h_costume_visual_reset;   // version 36: skins drawn online
+  h.player_badge = h_player_badge;   // version 37: the developer's DEV tag
+  h.player_voice = h_player_voice;   // version 38: the speaker over a talking player's tag
+  h.control_flags64 = h_control_flags64;   // version 39: six-port Triples control options
+  h.player_tag = h_player_tag;   // version 40: the player tag code's name as the game's own name tag
+  controls::set_engine_supported(true);   // the Source Port runs them (the Static Recomp never sets this)
   h.grid_color = h_grid_color;
   h.screen_shake_scale = h_screen_shake_scale;
   h.hud_extras = h_hud_extras;
   h.native_rtx_semantics = h_native_rtx_semantics;
   h.hud_pro_tag = h_hud_pro_tag;
+  h.meleevs_tag_bind = h_meleevs_tag_bind;
+  h.meleevs_battle = h_meleevs_battle;
+  h.meleevs_lobby = h_meleevs_lobby;
+  // version 42: optional Redesigned UI refresh (mu_redesigned_ui.h)
+  h.redesigned_ui_flags = []() -> uint32_t { return gx::redesigned_ui::game_flags(); };
+  h.redesigned_ui_snapshot = [](const MuRedesignedUiSnapshot* snap) {
+    host::flow_trace::snapshot(snap);
+    gx::redesigned_ui::publish_snapshot(snap);
+  };
   return h;
 }
 
@@ -5756,6 +6522,18 @@ bool begin_console(std::unique_ptr<yougame::console::SessionLink> link,
     host::window_pump(); // same message pump as host::retrace, without time, alarms, or game callbacks
     if (host::exit_requested()) yougame::console::console_engine().end("window closed");
   };
+  // Tests only: the loopback session (tools/console_pair.py) plays this seat's --script and can log
+  // every frame's state and memory hash (console_pair_log_begin).
+  if (const char* loop = host::test_env::getenv("MELEE_TEST_CONSOLE_LOOPBACK"); loop && *loop) {
+    hooks.local_sample = [](MuPadStatus& pad) {
+      host::PadState p{};
+      if (!host::input_script_seat_pad(p)) return;
+      pad.button = p.button; pad.stick_x = p.stick_x; pad.stick_y = p.stick_y; pad.sub_x = p.sub_x; pad.sub_y = p.sub_y;
+      pad.trigger_l = p.trig_l; pad.trigger_r = p.trig_r; pad.analog_a = p.analog_a; pad.analog_b = p.analog_b; pad.err = p.err;
+    };
+    if (const char* log = host::test_env::getenv("MELEE_TEST_CONSOLE_PAIR_LOG"); log && *log)
+      hooks.admitted = [](uint32_t frame, const MuStatePod& state) { if (g_pair_log.file) console_pair_log_row(frame, state); };
+  }
   const bool rollback = yougame::console::rollback_setting(std::getenv("MELEE_CONSOLE_ROLLBACK"));
   if (!yougame::console::console_engine().begin(std::move(link), config, std::move(hooks), rollback)) return false;
   // Friends (2 seats) whose host couldn't share its save: same fresh card on every seat, say so.
@@ -5910,18 +6688,31 @@ bool set_replay(const char*) { return false; }   // main refuses --replay before
 // The "modProfile" metadata a native recording made with mod layers carries (see
 // NativeReplayStream::set_mod_profile); empty for the retail game and for other recorders.
 std::string g_replay_mod_profile;
-uint32_t read_replay_feature_options(const char* path, int word = 0) {   // 0 "muOptions", 1 "muOptions2", 2 "muOptions3"
+uint32_t read_replay_feature_options(const char* path, int word = 0) {   // 0 "muOptions", 1 "muOptions2", 2 "muOptions3", 3 "muControls"
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
   std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   static const char key1[] = "U\x09muOptionsl";
   static const char key2[] = "U\x0AmuOptions2l";
   static const char key3[] = "U\x0AmuOptions3l";
-  const char* key = word == 2 ? key3 : word == 1 ? key2 : key1;
-  const size_t key_len = word == 2 ? sizeof key3 - 1 : word == 1 ? sizeof key2 - 1 : sizeof key1 - 1;
+  static const char key4[] = "U\x0AmuControlsl";
+  const char* key = word == 3 ? key4 : word == 2 ? key3 : word == 1 ? key2 : key1;
+  const size_t key_len = word == 3 ? sizeof key4 - 1 : word == 2 ? sizeof key3 - 1 : word == 1 ? sizeof key2 - 1 : sizeof key1 - 1;
   const auto at = std::search(bytes.begin(), bytes.end(), key, key + key_len);
   if (at == bytes.end() || bytes.end() - at < (std::ptrdiff_t)(key_len + 4)) return 0;
   const uint8_t* p = (const uint8_t*)&*(at + key_len);
   return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+uint64_t read_replay_controls64(const char* path) {
+  std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
+  std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  static const char key[] = "U\x0cmuControls64L";
+  const auto at = std::search(bytes.begin(), bytes.end(), key, key + sizeof key - 1);
+  if (at == bytes.end() || bytes.end() - at < (std::ptrdiff_t)(sizeof key - 1 + 8))
+    return read_replay_feature_options(path, 3);
+  const auto* p = (const uint8_t*)&*(at + sizeof key - 1);
+  uint64_t word = 0;
+  for (int i = 0; i < 8; ++i) word = (word << 8) | p[i];
+  return word;
 }
 std::string read_replay_mod_profile(const char* path) {
   std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
@@ -5947,9 +6738,14 @@ void check_replay_content() {
 
 bool set_replay(const char* path) {
   g_replay_mod_profile = read_replay_mod_profile(path);
+  g_replay_no_mods = g_replay_mod_profile.empty();
+  g_replay_recorded_mods = g_replay_mod_profile;
   g_replay_feature_options = read_replay_feature_options(path);
   g_replay_feature_options2 = read_replay_feature_options(path, 1);
   g_replay_feature_options3 = read_replay_feature_options(path, 2);
+  g_replay_controls = read_replay_controls64(path);
+  if (g_replay_controls) host::log("replay: recorded with control options %012llX (tap jump, tilt stick)",
+                                   (unsigned long long)g_replay_controls);
   if (host::gameplay::vanilla_only() &&
       (!g_replay_mod_profile.empty() || g_replay_feature_options || g_replay_feature_options2 ||
        (g_replay_feature_options3 & MU_GAME_OPTION3_CPU_ALL))) {
@@ -6289,6 +7085,133 @@ int run(void (*shutdown)(int)) {
     host::log(g_slippi_menus ? "resume: online (existing boot-to-Online menu; no search)"
                             : "resume: online ignored (Online boot menu unavailable)");
   apply_content_mode(-1);   // offline: the mod's files, if a profile is loaded
+  {
+    struct RuiFileEntry {
+      uint32_t offset = 0;
+      uint32_t length = 0;
+      uint32_t vanilla_start = 0;
+      bool is_cosmetic = false;
+    };
+    std::unordered_map<std::string, RuiFileEntry> ui_files;
+    ui_files.reserve(g_paths.size());
+    for (const auto& kv : g_paths) {
+      const int32_t entry = resolve_disc_entrynum(kv.first);
+      if (entry <= 0 || entry >= (int32_t)g_fst.size() || g_fst[(size_t)entry].dir) continue;
+      const FstFile& f = g_fst[(size_t)entry];
+      RuiFileEntry rec{f.offset, f.length, 0, false};
+      if (f.offset >= kCosmeticBase && !g_cosmetic_files.empty()) {
+        const auto upper = std::upper_bound(
+            g_cosmetic_files.begin(), g_cosmetic_files.end(), f.offset,
+            [](uint32_t addr, const CosmeticFile& cf) { return addr < cf.start; });
+        if (upper != g_cosmetic_files.begin()) {
+          const CosmeticFile& cf = *std::prev(upper);
+          if (f.offset >= cf.start && f.offset < cf.start + cf.length) {
+            rec.vanilla_start = cf.vanilla_start;
+            rec.is_cosmetic = true;
+          }
+        }
+      }
+      ui_files[kv.first] = rec;
+    }
+    host::log("redesigned ui: disc assets ready (%zu files)", ui_files.size());
+    auto read_mu = std::make_shared<std::mutex>();
+    // Shared, not copied: every HD asset job holds a copy of this reader (assets.inl HdAssetJob).
+    auto files = std::make_shared<const std::unordered_map<std::string, RuiFileEntry>>(std::move(ui_files));
+    gx::redesigned_ui::set_disc_reader([files = std::move(files), read_mu = std::move(read_mu)](const char* filename) -> std::vector<uint8_t> {
+      if (!filename || !*filename) return {};
+      // Virtual query: "@texpack:<base_name>" -> packed RGBA8 ("MURB" + u32 w + u32 h + pixels)
+      if (std::strncmp(filename, "@texpack:", 9) == 0) {
+        const std::string base(filename + 9);
+        if (base.empty() || (!gx::texpack::enabled() && !gx::texpack::cosmetics_enabled())) return {};
+        if (!gx::texpack::has(base)) return {};
+        auto rep = gx::texpack::load(base, 64ull * 1024 * 1024);
+        if (!rep || rep->width == 0 || rep->height == 0 || rep->width > 4096 || rep->height > 4096) return {};
+        const size_t level0 = (size_t)rep->width * (size_t)rep->height * 4u;
+        if (rep->pixels.size() < level0) return {};
+        std::vector<uint8_t> packed(12u + level0);
+        packed[0] = 'M'; packed[1] = 'U'; packed[2] = 'R'; packed[3] = 'B';
+        std::memcpy(packed.data() + 4, &rep->width, 4);
+        std::memcpy(packed.data() + 8, &rep->height, 4);
+        std::memcpy(packed.data() + 12, rep->pixels.data(), level0);
+        return packed;
+      }
+      // Virtual query: "@override:<rel_path>" -> raw PNG bytes from <exe_dir>/TexturePacks/RedesignedUI/<rel_path>
+      if (std::strncmp(filename, "@override:", 10) == 0) {
+        const char* rel = filename + 10;
+        if (!*rel || std::strstr(rel, "..") != nullptr || rel[0] == '/' || rel[0] == '\\') return {};
+#ifdef _WIN32
+        wchar_t mod_buf[32768];
+        const DWORD mn = GetModuleFileNameW(nullptr, mod_buf, (DWORD)_countof(mod_buf));
+        if (!mn || mn >= _countof(mod_buf)) return {};
+        const std::filesystem::path p =
+            std::filesystem::path(std::wstring(mod_buf, mn)).parent_path() / L"TexturePacks" / L"RedesignedUI" /
+            std::filesystem::u8path(rel);
+#else
+        const std::filesystem::path p = std::filesystem::path("TexturePacks") / "RedesignedUI" / std::filesystem::u8path(rel);
+#endif
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec)) return {};
+        std::ifstream f(p, std::ios::binary | std::ios::ate);
+        if (!f) return {};
+        const auto sz = f.tellg();
+        if (sz <= 0 || sz > 32 * 1024 * 1024) return {};
+        std::vector<uint8_t> png((size_t)sz);
+        f.seekg(0);
+        if (!f.read((char*)png.data(), (std::streamsize)sz)) return {};
+        return png;
+      }
+      // Virtual query: "@companion:<kind>:<target_path>" -> raw PNG bytes of active cosmetic companion
+      if (std::strncmp(filename, "@companion:", 11) == 0) {
+        const char* rest = filename + 11;
+        const char* colon = std::strchr(rest, ':');
+        if (!colon || colon == rest || !colon[1]) return {};
+        std::string kind(rest, (size_t)(colon - rest));
+        std::string target(colon + 1);
+        for (char& c : kind) c = (char)std::tolower((unsigned char)c);
+        for (char& c : target) c = (char)std::tolower((unsigned char)c);
+        for (const auto& item : host::cosmetics::active_companions()) {
+          std::string ik = item.kind, it = item.target_path;
+          for (char& c : ik) c = (char)std::tolower((unsigned char)c);
+          for (char& c : it) c = (char)std::tolower((unsigned char)c);
+          if (ik == kind && it == target && !item.path.empty()) {
+            std::ifstream f(std::filesystem::u8path(item.path), std::ios::binary | std::ios::ate);
+            if (!f) return {};
+            const auto sz = f.tellg();
+            if (sz <= 0 || sz > 32 * 1024 * 1024) return {};
+            std::vector<uint8_t> png((size_t)sz);
+            f.seekg(0);
+            if (!f.read((char*)png.data(), (std::streamsize)sz)) return {};
+            return png;
+          }
+        }
+        return {};
+      }
+      // Full FST lookup (case-insensitive, with or without leading '/') for UI, fighter, and stage DATs.
+      std::string key;
+      key.reserve(std::strlen(filename) + 2);
+      if (filename[0] != '/') key.push_back('/');
+      for (const char* p = filename; *p; ++p) key.push_back((char)std::tolower((unsigned char)*p));
+      const auto it = files->find(key);
+      if (it == files->end()) return {};
+      const RuiFileEntry& rec = it->second;
+      if (rec.length < 0x20 || rec.length > 64u * 1024 * 1024) return {};
+      std::vector<uint8_t> out(rec.length);
+      if (rec.is_cosmetic) {
+        // No read_mu: cosmetics::read is safe on any thread (an atomic snapshot of the runtime state,
+        // its own lock for stage pins, host::disc_read's lock), as the game's DVD worker relies on.
+        if (host::cosmetics::read(rec.vanilla_start, 0, out.data(), rec.length) !=
+            host::cosmetics::OverrideRead::Success) {
+          return {};
+        }
+        return out;
+      }
+      {
+        std::lock_guard<std::mutex> lock(*read_mu);
+        if (!jukebox_disc_read(rec.offset, out.data(), rec.length)) return {};
+      }
+      return out;
+    });
+  }
 #ifndef MELEE_NO_SLIPPI
   // A YouGame start boots on the main menu unless the app asked for Online (build 103).
   if (g_resume_online) slippi::online::request_boot_online();
@@ -6316,13 +7239,14 @@ int run(void (*shutdown)(int)) {
   if (yougame::mode_policy::mod_sources(yougame::active()).folders)
     if (const char* dll = std::getenv("MELEE_GAME_DLL")) g_dll = dll;
 #ifndef MELEE_NO_SLIPPI
-  // With the spectator server on, offline matches are recorded too, for the broadcast only (no .slp
-  // unless --record-native asked for one): Slippi Dolphin sends every game it records, offline ones
-  // included. Set before the game library loads, so its C runtime sees it.
-  if (!std::getenv("MELEE_SOURCE_RECORD") &&
-      yougame::mode_policy::spectator_allowed(yougame::active(), gx::RenderOptions::live_slippi_spectator())) {
-    _putenv_s("MELEE_SOURCE_RECORD", "2");
-    SetEnvironmentVariableA("MELEE_SOURCE_RECORD", "2");
+  // Offline VS matches are recorded and saved as .slp like online ones, as Slippi Dolphin saves every game it
+  // records (carboncitylights 11-24: "replays from vs mode aren't appearing in the replays list"); the
+  // spectator server broadcasts them as before. Set before the game library loads, so its C runtime sees it.
+  // Not with the experimental tick re-run (off unless MELEE_TICK_REDO=1): it never runs while a match is
+  // recorded, so it would never run.
+  if (!std::getenv("MELEE_SOURCE_RECORD") && !host::tick_redo_enabled()) {
+    _putenv_s("MELEE_SOURCE_RECORD", "1");
+    SetEnvironmentVariableA("MELEE_SOURCE_RECORD", "1");
   }
 #endif
   ghost_ai::enable();   // the pro AI needs the game library's fighters: Source Port only
@@ -6372,7 +7296,16 @@ int run(void (*shutdown)(int)) {
   std::string map_error;
   HMODULE module = sandboxed ? map_game_image(g_dll, &map_error) : LoadLibraryA(g_dll.c_str());
   if (!module && sandboxed) host::die("cannot map %s: %s", g_dll.c_str(), map_error.c_str());
-  if (!module) host::die("cannot load %s (error %lu)", g_dll.c_str(), GetLastError());
+  if (!module) {
+    const DWORD error = GetLastError();
+    // 4551 (ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION): Windows' app control (Smart App Control on Windows 11)
+    // refused the game library itself (two 1.0.22 reports, 11-24). Say what it is and where it is decided.
+    if (error == 4551)
+      host::die("Windows blocked %s (Smart App Control or an app control policy, error 4551), so the game cannot "
+                "start. Windows Security > App & browser control > Smart App Control decides this; on a managed "
+                "PC your administrator does.", g_dll.c_str());
+    host::die("cannot load %s (error %lu)", g_dll.c_str(), error);
+  }
   if (sandboxed) host::log("source port: %s mapped at its base by the host (sandboxed)", g_dll.c_str());
   // Windows can put the library somewhere else although its range is free: Exploit protection's
   // "Force randomization for images" (Mandatory ASLR) relocates every image, and it landed at a new
@@ -6406,6 +7339,7 @@ int run(void (*shutdown)(int)) {
   auto entry = (MuGameEntry)game_proc("mu_game_entry");
   g_handoff_callbacks_pending = (unsigned (*)())game_proc("mu_handoff_callbacks_pending_v1");
   g_cpu_pads = (int (*)(int[4][8]))game_proc("mu_cpu_pads_v1");
+  g_voice_positions = (unsigned (*)(float[4][2]))game_proc("mu_voice_positions_v1");
 #ifdef __APPLE__
   g_loaded_game_path = g_dll; // The custom ELF mapper owns this exact resources path.
 #else
@@ -6502,6 +7436,7 @@ int run(void (*shutdown)(int)) {
 #endif
   host::native_retrace = native_retrace;
   publish_handoff_join_info(game_regions,region_count,exclusions,&api);
+  if (g_console_boot) console_pair_log_begin(game_regions, region_count, exclusions, &api);   // tests only
 #ifdef YOUGAME_AGENT_TEST_HOOK
   handoff_start(game_regions, region_count, exclusions, &api);
 #endif
@@ -6520,6 +7455,12 @@ int run(void (*shutdown)(int)) {
   slippi::spectate::start();   // Slippi Dolphin's spectator server (settings: Spectator server)
   slippi::arena::set_recording_codes(std::vector<uint8_t>(std::begin(native_online_recording_codes), std::end(native_online_recording_codes)));
   slippi::arena::set_viewer_launcher(launch_arena_viewer);
+  // Tests only (hidden runs): MELEE_TEST_ARENA_VIEWER=<live .slp> opens the room's viewer on it at start,
+  // so the viewer launch is proven on each platform without a room (Linux had a stub, report 11-24).
+  if (const char* v = host::test_env::getenv("MELEE_TEST_ARENA_VIEWER"); v && *v) {
+    void* viewer = launch_arena_viewer(v);
+    host::log("arena test: viewer launch on %s %s", v, viewer ? "started" : "failed");
+  }
   slippi::arena::set_friends_exit([] { slippi::native_practice::submit_arena_from_friends(); });
 #endif
 #ifdef __APPLE__

@@ -424,11 +424,30 @@ bool resolve_music_pack_path(const std::string& disc_path, std::filesystem::path
     // A stage's alternate song with no music of its own plays from its main song's music, so a
     // folder made for a stage covers the whole stage.
     std::string main;
+    bool stage_song = false;
     { const std::string stem = lower(disc.stem().u8string());
       std::lock_guard<std::mutex> lock(g_alternates_mutex);
-      for (const auto& a : g_alternates) if (a.first == stem) { main = a.second; break; } }
-    if (main.empty()) return false;
-    return resolve_music_pack_path((disc.parent_path() / std::filesystem::u8path(main + ".hps")).generic_u8string(), out);
+      for (const auto& a : g_alternates) {
+        if (a.first == stem) { main = a.second; stage_song = true; break; }
+        if (a.second == stem) stage_song = true;
+      } }
+    if (!main.empty())
+      return resolve_music_pack_path((disc.parent_path() / std::filesystem::u8path(main + ".hps")).generic_u8string(), out);
+    // A pack's songs for every stage (MusicPacks/audio/@stages, the 20XX Hack Pack's own music: Zion 12-03): any
+    // stage song with no music of its own plays one of them at random. Menus and jingles keep their own.
+    if (!stage_song) return false;
+    std::filesystem::directory_iterator any(root / "audio" / "@stages", std::filesystem::directory_options::skip_permission_denied, ec);
+    for (std::filesystem::directory_iterator end; !ec && any != end; any.increment(ec)) {
+      std::error_code item_ec;
+      if (!any->is_regular_file(item_ec) || item_ec) continue;
+      const std::string ext = any->path().extension().string();
+      if (_stricmp(ext.c_str(), ".hps") == 0 || _stricmp(ext.c_str(), ".wav") == 0 ||
+          _stricmp(ext.c_str(), ".mp3") == 0 || _stricmp(ext.c_str(), ".m4a") == 0 ||
+          _stricmp(ext.c_str(), ".flac") == 0 || _stricmp(ext.c_str(), ".ogg") == 0)
+        tracks.push_back(any->path());
+    }
+    ec.clear();
+    if (tracks.empty()) return false;
   }
   std::sort(tracks.begin(), tracks.end());
   static std::atomic<uint32_t> seed{(uint32_t)GetTickCount() ^ 0x9E3779B9u};
@@ -618,6 +637,9 @@ void set_output_rate(uint32_t rate) {
   if (g_fading) g_fading->filter.build(rate, g_fading->rate);
 }
 
+std::atomic<float> g_music_duck{1.0f};
+void set_music_duck(float gain) { g_music_duck.store(std::clamp(gain, 0.0f, 1.0f), std::memory_order_relaxed); }
+
 void mix(float* out, size_t frames, double master, double output_rate, uint32_t device_rate) {
   output_rate = std::max(1.0, output_rate);
   if (!device_rate) device_rate = (uint32_t)std::lround(output_rate);
@@ -626,7 +648,8 @@ void mix(float* out, size_t frames, double master, double output_rate, uint32_t 
   std::shared_ptr<Song> song, fading;
   { std::lock_guard<std::mutex> lk(g_mutex); song = g_song; fading = g_fading; }
   if (!song && !fading) { g_gain_now = -1.0; return; }
-  const double target = (g_melee_volume.load() / 254.0) * (g_user_volume.load() / 100.0) * master;
+  double target = (g_melee_volume.load() / 254.0) * (g_user_volume.load() / 100.0) * master;
+  if (const float duck = g_music_duck.load(std::memory_order_relaxed); duck != 1.0f) target *= duck;   // a plugin's (set_music_duck)
   const double step = (double)OUTPUT_RATE / output_rate;
   if (g_gain_now < 0.0) g_gain_now = target;
   static thread_local std::vector<double> gains;

@@ -227,6 +227,8 @@ class Screen(unittest.TestCase):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
         self.assertIn('"Inviting..." : "Invite"', texts)
         self.assertIn('"CPU Lv %u"', texts)
+        # The beta (owner's pick KP2, 12-04): a person's door says Message (X opens its menu); else 1.0.59's link.
+        self.assertIn('else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', texts)
         self.assertIn('else if (s->route != MU_LOBBY_ROUTE_NONE)', texts)
         # Build 95: Doubles draws no door labels (build 96: its Slippi panel says it); every other select keeps them.
         self.assertIn('if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {', texts)
@@ -235,16 +237,16 @@ class Screen(unittest.TestCase):
         self.assertIn('mu_f4.view.seats[i].kind != MU_LOBBY_KIND_OPEN', invite)
         self.assertIn('else if (mu_f4.view.flags & MU_LOBBY_F_STARTED) why = "a match is being set up";', invite)
         self.assertIn('else if (mu_f4.view.flags & MU_LOBBY_F_INVITING) why = "the invite picker is already open";', invite)
-        self.assertIn('for (i = 0; why == NULL && i < MU_LOBBY_SEATS; ++i) {', invite)
+        self.assertIn('for (i = 0; why == NULL && i < mu_f4_doors_open(); ++i) {', invite)
         # Only the door whose card opened the picker says "Inviting..."; the other open doors keep "Invite".
         self.assertIn('mu_f4.invite_door = (unsigned char) (i + 1);', invite)
         self.assertIn('i == mu_f4_inviting_door(v, mine) ? "Inviting..." : "Invite"', texts)
         door = body(self.inc, 'static int mu_f4_inviting_door(const MuLobbyView* v, int mine)')
         self.assertIn('if (!v || !(v->flags & MU_LOBBY_F_INVITING)) return -1;', door)
-        self.assertIn("if (d >= 0 && d < 4 && d != mine && v->seats[d].kind == MU_LOBBY_KIND_OPEN) return d;", door)
+        self.assertIn("if (d >= 0 && d < mu_f4_doors_open() && d != mine && v->seats[d].kind == MU_LOBBY_KIND_OPEN) return d;", door)
 
     def test_a_started_match_is_never_followed_back_to_the_stage_select(self):
-        self.assertIn('!(mu_f4.view.flags & (MU_LOBBY_F_HOST | MU_LOBBY_F_STARTED)) && mu_f4.view.my_seat < MU_LOBBY_SEATS', self.inc)
+        self.assertIn('!(mu_f4.view.flags & (MU_LOBBY_F_HOST | MU_LOBBY_F_STARTED)) && mu_f4.view.my_seat < mu_f4_doors_built()', self.inc)
 
     def test_lock_in_after_the_frozen_setup_then_the_splash(self):
         lock = body(self.inc, 'static void mu_f4_lock_in(int mine)')
@@ -257,14 +259,16 @@ class Screen(unittest.TestCase):
     def test_own_door_is_drawn_hmn_once_it_can_be(self):
         # The host's own door turned HMN before the screen could draw it and kept Melee's N/A.
         own = body(self.inc, 'static void mu_f4_own_drawn(int mine)')
-        self.assertIn('if (mu_friends_css_frames < 2 || mine < 0 || mine > 3 || mu_f4.own_drawn == mine + 1 ||', own)
+        self.assertIn('if (mu_friends_css_frames < 2 || mine < 0 || mine >= mu_f4_doors_built() || mu_f4.own_drawn == mine + 1 ||', own)
         self.assertIn('mnCharSel_8025DB34((u8) mine);', own)
         frame = self.inc[self.inc.index('mu_f4_own_drawn(mine);\n'):]
         self.assertLess(frame.index('mu_f4_own_drawn(mine);'), frame.index('mu_f4_texts(mine);'))
 
     def test_labels_stay_in_the_menu_font(self):
         line = body(self.inc, 'static void mu_f4_line(int line, const char* s)')
-        self.assertIn("c == '.' || (((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO) &&", line)
+        # the apostrophe always (the title's "<host>'s room", owner's pick C2); brackets and the slash for Squad Strike's notes
+        self.assertIn(r"c == '.' || c == '\'' ||", line)
+        self.assertIn("(((mu_f4.view.mode & MU_LOBBY_M_SQUAD) || mu_f4.note >= MU_LOBBY_HINT_SQUAD_TWO) && (c == '(' || c == ')' || c == '/'))", line)
         self.assertNotIn('snprintf', self.inc)   # not in the decomp's MSL
 
 
@@ -285,14 +289,15 @@ class ReviewFixes(unittest.TestCase):
         self.assertIn('g->stock_time_limit = room->minutes;   /* 0: no timer */', rules)
         self.assertLess(rules.index('if (room->time)'), rules.index('g->time_limit = room->minutes;'))
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
-        self.assertIn('} else if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) {', texts)
+        # 52327c24: the note takes its turn on the title line (top[]), still only for the host's Coin or Bonus rules
+        self.assertIn('if (mu_f4_host() && gmMainLib_GetGameRules()->mode >= 2) top[n++] = "Coin and Bonus play as Stock";', texts)
         self.assertIn('"Coin and Bonus play as Stock"', texts)
 
     def test_select_from_another_arming_never_sends_leave(self):
         self.assertIn('lobby.arm = v.arm;', body(self.menu, 'static void lobby_open(void)'))
         close = body(self.menu, 'static void lobby_close(void)')
-        self.assertIn('if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm == lobby.arm)', close)
-        self.assertLess(close.index('now.arm == lobby.arm'), close.index('mu_slippi_cmd(MU_LOBBY_COMMAND, &op'))
+        self.assertIn('if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm != lobby.arm)', close)
+        self.assertLess(close.index('now.arm != lobby.arm'), close.index('mu_slippi_cmd(MU_LOBBY_COMMAND, &op'))
         self.assertIn('*gmMainLib_GetGameRules() = lobby.rules;', close)   # restored either way
         practice = read('port/runtime/hle/native_practice.cpp')
         one = practice[practice.index('slippi::online::squad_friend_room(room, picked);'):]
@@ -303,7 +308,7 @@ class ReviewFixes(unittest.TestCase):
         for step in ('lobby.invite_stop->store(true);', 'lobby = FriendsLobby{};', '++g_lobby_arm;'):
             self.assertIn(step, disarm)
         # The one-argument arm is the Friends profile of the profiled one, which bumps the arm.
-        self.assertIn('arm_friends_lobby(room, yougame::lobby::Profile::Friends4);',
+        self.assertIn('arm_friends_lobby(room, yougame::lobby::Profile::FriendsV2);',
                       body(self.online, 'void arm_friends_lobby(const std::string& room)'))
         self.assertIn('++g_lobby_arm;', body(self.online, 'void arm_friends_lobby(const std::string& room, yougame::lobby::Profile profile, bool ranked)'))
         command = body(self.online, 'static bool lobby_command(')
@@ -404,8 +409,9 @@ class ReviewFixes(unittest.TestCase):
                       'yougame::friends::events.join_doubles());', practice)
         self.assertLess(practice.index('const int kind = room.empty() ? -1 : yougame::friends::events.room_kind(room);'),
                         practice.index('const bool doubles_guest = !room.empty()'))
-        self.assertIn('const bool lobby_guest = !doubles_guest && !room.empty() && (kind >= 0 ? kind == 1 : '
-                      'yougame::friends::events.join_players() == 4);', practice)
+        # A Friends invite of either seat count (4 or the v2 room's 6) is a Friends lobby guest.
+        self.assertIn('const bool lobby_guest = !doubles_guest && !room.empty() &&', practice)
+        self.assertIn('(kind >= 0 ? kind == 1 : ::yougame::friends_room_contract::friends_lobby_seats(', practice)
         self.assertNotIn('join_players() != 2', practice)
 
     def test_control_reset_is_gone(self):
@@ -729,8 +735,8 @@ class MenuFlow(unittest.TestCase):
 
     def test_only_this_players_pad_on_its_own_door(self):
         pads = body(self.menu, 'void mu_lobby_pads(PADStatus* status)')
-        self.assertIn('status[i].err = person ? 0 : PAD_ERR_NO_CONTROLLER;', pads)
-        self.assertIn('status[seat] = mine;', pads)
+        self.assertIn('pad->err = person ? 0 : PAD_ERR_NO_CONTROLLER;', pads)
+        self.assertIn('*pad = mine;', pads)
         read_ = body(read('sourceport/game/shim/mu_pad.c'), 'PADRead(')
         hook = read_[read_.index('if (mu_lobby_css()) {'):]
         self.assertIn('mu_lobby_pads(status);', hook)
@@ -747,8 +753,9 @@ class LocalPartnerRouting(unittest.TestCase):
 using u16 = uint16_t;
 struct PADStatus { u16 button = 0; int stickX = 0; int err = 0; };
 constexpr int PAD_ERR_NO_CONTROLLER = -1, PAD_BUTTON_START = 0x1000, PAD_BUTTON_B = 0x200, PAD_BUTTON_A = 0x100;
-constexpr int MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_P2 = 2;
-struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0; MuLobbyView view{}; } lobby;
+constexpr int MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_PROAI = 4;
+struct { int view_ok = 1, partner_source = -1, partner_b_held = 0, partner_want = 0, curtain = 0, cancel_held = 0, cancel_mask = 0, menu_door = 0; unsigned short join_held[4]{}; MuLobbyView view{}; PADStatus extra[2]{}; } lobby;
+void mu_lobby_menu_think(PADStatus*) {}   // KP2's door menu: not open in these samples
 int screen = 1, requests = 0, op = -1, arg = -1;
 int mu_lobby_css() { return screen; }
 int gm_801677F0() { return 2; }
@@ -763,10 +770,13 @@ void sample(PADStatus* pads, int second_button) {
 int main() {
     PADStatus pads[4];
     auto& v = lobby.view;
-    v.flags = MU_LOBBY_F_ARMED | MU_LOBBY_F_KNOWN | MU_LOBBY_F_HOST;
+    v.flags = MU_LOBBY_F_ARMED | MU_LOBBY_F_KNOWN | MU_LOBBY_F_HOST; v.seat_count = MU_LOBBY_SEATS_V1;
     v.my_seat = 0; v.mode = MU_LOBBY_M_DOUBLES; v.seats[0].kind = MU_LOBBY_KIND_HUMAN;
-    // Build 96: the tab claims Player 2's seat (mu_f4_p2_claim); controller 2's START never does, on any tab.
-    sample(pads, PAD_BUTTON_START); assert(requests == 0 && lobby.partner_source == -1);
+    // 11-28: on Find online another controller's first START takes Player 2's door (LOCAL_SEAT {1}), as a
+    // second controller joins Melee's own select; on any other tab (the tab claims, mu_f4_p2_claim) it never does.
+    sample(pads, PAD_BUTTON_START);
+    assert(requests == 1 && op == MU_LOBBY_OP_LOCAL_SEAT && arg == 1 && lobby.partner_source == 3);
+    sample(pads, 0); requests = 0; lobby.partner_source = -1; lobby.partner_b_held = 0;
     lobby.partner_want = MU_LOBBY_WANT_P2; sample(pads, 0); sample(pads, PAD_BUTTON_START);
     assert(requests == 0 && lobby.partner_source == -1);
     assert(pads[0].stickX == 10 && pads[1].err == PAD_ERR_NO_CONTROLLER);
@@ -794,6 +804,12 @@ int main() {
     v.mode = MU_LOBBY_M_DOUBLES | MU_LOBBY_M_SEARCHING; v.my_seat = 0; v.seats[1].kind = MU_LOBBY_KIND_OPEN;
     lobby.partner_want = MU_LOBBY_WANT_P2;
     sample(pads,PAD_BUTTON_START); assert(requests == 1 && pads[1].err == PAD_ERR_NO_CONTROLLER);
+    // 11-23: a Pro AI partner's door takes no controller: a still, connected pad, controller 4 left alone.
+    v.mode = MU_LOBBY_M_DOUBLES | MU_LOBBY_M_LOCAL_OWNER; v.seats[1].kind = MU_LOBBY_KIND_LOCAL; v.seats[1].flags = 0;
+    lobby.partner_want = MU_LOBBY_WANT_PROAI; lobby.partner_source = 3;
+    sample(pads,PAD_BUTTON_START | PAD_BUTTON_A | PAD_BUTTON_B);
+    assert(requests == 1 && lobby.partner_source == -1 && pads[1].err == 0 && pads[1].button == 0 && pads[1].stickX == 0);
+    assert(lobby.partner_want == MU_LOBBY_WANT_PROAI && pads[0].stickX == 10);
     screen = 0; sample(pads,PAD_BUTTON_A); assert(pads[3].stickX == 47 && requests == 1);
 }
 '''.replace('ROUTER', router)
@@ -821,6 +837,13 @@ struct {
     int player_predicting[3]{}, player_savestate_frame[3]{}, savestate_predicting = 0, savestate_frame = 0, finalized = 0;
 } mu_online;
 uint32_t be32(const u8* p) { return slippi::PortInputs::u32(p); }
+// mu_online.c's reply readers as a four-port match has them (Triples adds remotes 4 and 5 after Slippi's layout).
+static int online_ports() { return 4; }
+static int online_remotes() { return online_ports() - 1; }
+static const u8* rx_part(int c, unsigned base, unsigned stride) { return mu_online.rxb + base + stride * (unsigned) c; }
+#define RX_FRAME_NUM(c) rx_part((c), RXB_OPNT_FRAME_NUMS, 4)
+#define RX_INPUTS(c) rx_part((c), RXB_OPNT_INPUTS, PAD_SIZE * RXB_INPUTS_COUNT)
+#define RX_PREDICTED(c) rx_part((c), RXB_OPNT_PREDICTED_INPUTS, PAD_SIZE * RXB_INPUTS_COUNT)
 int early_calls[3]{};
 const u8* early_pad(int port, int, int) { ++early_calls[port]; return nullptr; }
 void wire_to_pad(PADStatus* p, const u8* b) { std::memcpy(p->wire,b,12); p->analogA = b[8]; }
@@ -866,7 +889,7 @@ int main() {
         self.assertIn('s->kind == MU_LOBBY_KIND_LOCAL) continue;', body(inc, 'static void mu_f4_host_doors('))
         self.assertIn('mu_f4_p2_claim("tab");', body(inc, 'static int mu_friends4_partner_cycle(u8 door)'))
         self.assertIn('strcpy(p->line[2], "Partner: Player 2");', body(inc, 'static void mu_f4_panel_text('))
-        self.assertIn('const int partner_source = mu_lobby_partner_source();', online)
+        self.assertIn('const int partner_source = couch_partner >= 0 ? couch_partner : mu_lobby_partner_source();', online)
         # Slippi 3.7.0: after the 27-byte TXB, the partner's inputs; its RNG bits byte stays zero.
         self.assertIn('memcpy(tx + TXB_SIZE, mu_online.last_partner, PAD_RNG_BITS);', online)
         self.assertIn('memset(tx + TXB_SIZE, 0, TXB_PARTNER_PAD_SIZE);', online)
@@ -881,7 +904,9 @@ int main() {
         self.assertIn('setup_hash_gate(bounded_remote_machine_count()', runtime)
         self.assertIn('lobby_plan->machines != remote_count + 1', runtime)
         self.assertIn('if (g_netplay->IsLocalVirtualPort(i)) continue;', runtime)
-        self.assertIn('lobby_session->owns_local() ? 1 : party.humans', read('port/runtime/hle/yougame_link.cpp'))
+        link = read('port/runtime/hle/yougame_link.cpp')
+        self.assertIn('const bool couch = lobby_session->owns_local();', link)
+        self.assertIn('couch ? 1 : party.humans', link)
         self.assertIn('player_idx = uint8_t(port_inputs_->owner[player_idx]);', net)
 
 

@@ -188,6 +188,7 @@ struct Engine {
 };
 Engine* g = nullptr;
 
+std::string g_last_sign_in_load;   // last_sign_in_load
 std::string current_origin() {
   if (!g->view) return {};
   LPWSTR source = nullptr;
@@ -251,6 +252,14 @@ void finish_sign_in(bool ok, const std::string& why) {
 void check_sign_in() {
   if (!g->signin || !g->view || g->signin_check || current_origin() != g->signin->site) return;
   if (!g->signin->script.empty()) g->view->ExecuteScript(wide(g->signin->script).c_str(), nullptr);
+  // Tests only (MELEE_LAUNCHER_TEST_WEB_DUMP): what the sign-in page says, as text (never a field's value).
+  if (std::getenv("MELEE_LAUNCHER_TEST") && std::getenv("MELEE_LAUNCHER_TEST_WEB_DUMP"))
+    g->view->ExecuteScript(L"location.pathname+' | '+(document.body?document.body.innerText:'').replace(/\\s+/g,' ').slice(0,500)",
+        Callback<ICoreWebView2ExecuteScriptCompletedHandler>([](HRESULT, LPCWSTR result) {
+          std::printf("PAGE %s\n", result ? narrow(result).c_str() : "(none)");
+          std::fflush(stdout);
+          return S_OK;
+        }).Get());
   g->signin_check = g->next_id++;
   g->last_check = GetTickCount64();
   ask(g->signin_check, "GET", g->signin->path, "");
@@ -315,6 +324,11 @@ void on_view(ICoreWebView2Controller* controller) {
         args->get_IsSuccess(&ok);
         g->navigating = false;
         if (g->signin) {
+          COREWEBVIEW2_WEB_ERROR_STATUS status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+          args->get_WebErrorStatus(&status);
+          const std::string origin = current_origin();
+          g_last_sign_in_load = ok ? "loaded " + (origin.empty() ? std::string("a page") : origin)
+                                   : "did not load (web error " + std::to_string((int)status) + ")";
           // The page (or the view's own page saying it could not load) is drawn now: show it.
           if (!current_origin().empty()) show_page(true);
           check_sign_in();
@@ -712,6 +726,10 @@ void raise_sign_in() {
   { std::lock_guard<std::mutex> lock(g_mutex); if (!g_thread_started) return; }
   if (const HWND w = g_window.load()) PostMessageW(w, WM_RAISE, 0, 0);
 }
+void close_sign_in() {
+  { std::lock_guard<std::mutex> lock(g_mutex); if (!g_thread_started) return; }
+  if (const HWND w = g_window.load(); w && IsWindowVisible(w)) PostMessageW(w, WM_CLOSE, 0, 0);   // the window's own close
+}
 
 Reply request(const std::string& site, const std::string& method, const std::string& path, const std::string& body,
               int timeout_ms) {
@@ -752,5 +770,6 @@ void sign_out() {
   }
 }
 
+std::string last_sign_in_load() { return g_last_sign_in_load; }
 }  // namespace launcher::yougame::web
 #endif
