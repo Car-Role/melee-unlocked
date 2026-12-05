@@ -424,14 +424,14 @@ Layout (16:9 targets; the published rects are the truth, expect a few percent of
   - Rules: a blade holding `label` "RULES" and the values in `title` 34u separated by 1u rules, with "L R Adjust" at the right. Values swap on frame 0.
   - Back: a 170u blade, "B BACK".
 - Roster y 140 to 544: tiles 180 x 128u, 10u gaps, third row inset 95u. A tile is a blade in `ink-800` with a 1u `ink-500` border, the disc icon unslanted inside, and a 30u name bar (`void` 82%, `title` 19u, `mist`).
-- Seam y 544 to 600: `mono` status line ("02 / 03 LOCKED IN", "WAITING FOR P2") on a hairline.
+- Seam y 544 to 600: one `mono` status on a hairline, right-aligned: "WAITING FOR P2", or how to add a player when the match cannot start. No counter.
 - Doors y 600 to 1004: four doors of 410u with 20u gaps (two wider doors or one, per `css_door_count`). A door is:
   - Top bar 46u, `ink-900`: port chip, kind (HMN / CPU / N/A, with a caret because it is a control), costume pips right (`costume_count` blades, current one `paper`).
   - Field 304u: port gradient (bright to deep, 168 degrees), halftone, ghost port numeral at 300u, the fighter at right (live-3d round 1, below; its fallback is the portrait, 232 x 304u with a slanted left edge), series in `label` and character name in `display-m` 78u at bottom left with a (5, 5) shadow.
   - Bottom bar 54u, `ink-900`, 3u port-colour top edge: name tag in `title` 28u with a caret; state at right in `mono`.
 - Coins: 52u discs in port colour, `void` label, 4u `void` ring, 3u inner `paper` ring at 55%. Drawn at the snapshot's puck position.
 - Cursors: an original arrow in `paper` with a `void` outline and a slanted port chip at its tail. Drawn at the snapshot's hand position, tip on the hotspot. No glove. The chip sits beside the tail, its top left corner (40, 32)u from the tip, not under it: under the tail it covered the name bar of the tile being pointed at (mockup round 1).
-- Footer prompts: A pick up / place, B take back, X Y costume, Z name; right side shows what the screen is waiting for, or "START Fight".
+- Footer prompts: A pick up / place, B take back, X Y costume, Z name. Nothing on the right: the seam and the READY TO FIGHT band carry the status.
 
 **The fighter in the door** (live-3d round 1; frames updated; build spec in `live-3d.md` section 3).
 

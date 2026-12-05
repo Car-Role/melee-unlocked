@@ -3515,12 +3515,10 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
   }
 
   // ---- LAYER 3: Seam Status Line OR Signal Yellow READY TO FIGHT Band (y 544..600) ----
-  int active_cnt = 0, locked_cnt = 0, first_waiting = -1, open_cnt = 0;
+  int first_waiting = -1, open_cnt = 0;
   for (int p = 0; p < doors; ++p) {
     if (snap.css_ports[p].kind == 3) { ++open_cnt; continue; }
-    ++active_cnt;
-    if (snap.css_ports[p].locked) ++locked_cnt;
-    else if (first_waiting < 0) first_waiting = p;
+    if (!snap.css_ports[p].locked && first_waiting < 0) first_waiting = p;
   }
 
   if (is_ready) {
@@ -3567,29 +3565,22 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     theme::draw_glyph(dl, fonts, theme::Glyph::Start, ImVec2(x_right - st_w, rmid), u, 1.0f,
                       nullptr, tok::signal_ink());
   } else {
-    // Seam status line at y 562..582
+    // Seam status line at y 562..582 (6.5): one status on a hairline, right-aligned. No counter.
+    // A player still choosing; else, when the match cannot start for want of players, how to add one;
+    // else nothing and the hairline runs the full width.
     const float smid = g.uy(572.0f);
     const theme::Type mt = theme::role(fonts, theme::Role::Mono, u);
     theme::TextOpts mo_o; mo_o.tracking = mt.tracking; mo_o.upper = true; mo_o.tabular = true;
     const float mcap = theme::cap_height(mt.font, mt.px);
-    char lcnt[20];
-    std::snprintf(lcnt, sizeof lcnt, "%02d / %02d", locked_cnt, std::max(1, active_cnt));
-    float lx = x_left;
-    lx += theme::draw_text(dl, mt, ImVec2(std::round(lx), std::round(smid + mcap * 0.5f)), tok::paper(), lcnt, mo_o);
-    lx += theme::draw_text(dl, mt, ImVec2(std::round(lx + 10.0f * u), std::round(smid + mcap * 0.5f)),
-                           tok::haze(), "LOCKED IN", mo_o) + 24.0f * u;
-
-    char rmsg[48];
+    char rmsg[48] = {};
     if (first_waiting >= 0) std::snprintf(rmsg, sizeof rmsg, "WAITING FOR P%d", first_waiting + 1);
     else if (open_cnt > 0 && !snap.css_is_online) std::snprintf(rmsg, sizeof rmsg, "SELECT N/A TO ADD A PLAYER OR A CPU");
-    else std::snprintf(rmsg, sizeof rmsg, "SELECT FIGHTER");
-    const float rw = ms::measure_type(mt, rmsg, mo_o);
-    const float rx = x_right - rw;
-    if (rx - 18.0f * u > lx + 20.0f * u) {
-      dl->AddRectFilled(ImVec2(lx, std::round(smid)), ImVec2(rx - 18.0f * u, std::round(smid + g.stroke(1.0f))),
+    const float rx = rmsg[0] ? x_right - ms::measure_type(mt, rmsg, mo_o) : x_right + 18.0f * u;
+    if (rx - 18.0f * u > x_left + 20.0f * u) {
+      dl->AddRectFilled(ImVec2(x_left, std::round(smid)), ImVec2(rx - 18.0f * u, std::round(smid + g.stroke(1.0f))),
                         tok::paper(0.14f));
     }
-    theme::draw_text(dl, mt, ImVec2(std::round(rx), std::round(smid + mcap * 0.5f)), tok::haze(), rmsg, mo_o);
+    if (rmsg[0]) theme::draw_text(dl, mt, ImVec2(std::round(rx), std::round(smid + mcap * 0.5f)), tok::haze(), rmsg, mo_o);
   }
 
   // ---- LAYER 4: Production Port Doors + Online CSS Console / 1-P Panel (y 600..1004) ----
@@ -3829,23 +3820,7 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     hint(theme::Glyph::B, false, theme::Glyph::A, "TAKE BACK");
     hint(theme::Glyph::X, true, theme::Glyph::Y, "COSTUME");
     hint(theme::Glyph::Z, false, theme::Glyph::A, "NAME");
-
-    // Right side: "[START] FIGHT" when ready, else "WAITING FOR Pn"
-    if (is_ready) {
-      const float fw = ms::measure_type(lt, "FIGHT", lo);
-      const float sw = theme::glyph_width(fonts, theme::Glyph::Start, u);
-      const float sx = x_right - fw - 10.0f * u - sw;
-      theme::draw_glyph(dl, fonts, theme::Glyph::Start, ImVec2(sx, cy), u);
-      theme::draw_text(dl, lt, ImVec2(std::round(sx + sw + 10.0f * u), std::round(cy + lcap * 0.5f)),
-                       tok::paper(), "FIGHT", lo);
-    } else {
-      char rmsg[32];
-      if (first_waiting >= 0) std::snprintf(rmsg, sizeof rmsg, "WAITING FOR P%d", first_waiting + 1);
-      else std::snprintf(rmsg, sizeof rmsg, "SELECT FIGHTER");
-      const float rw = ms::measure_type(lt, rmsg, lo);
-      theme::draw_text(dl, lt, ImVec2(std::round(x_right - rw), std::round(cy + lcap * 0.5f)),
-                       tok::haze(), rmsg, lo);
-    }
+    // Nothing on the right: the seam and the READY TO FIGHT band carry the status (6.5).
   }
 
   // Test matte hook (MELEE_TEST_RUI_LIVE3D_MATTE=1)
