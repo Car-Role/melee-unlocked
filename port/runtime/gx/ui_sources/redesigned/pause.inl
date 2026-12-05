@@ -110,17 +110,6 @@ inline void draw_scrim(ImDrawList* dl, const PauseState& st, const theme::SwissG
   dl->AddRectFilled(g.pic_min, g.pic_max, tok::void_(tok::kScrimOverGame * a));
 }
 
-inline void pauser_name(char* out, size_t n, const MuRedesignedUiSnapshot& s, int pauser) {
-  if (pauser < 0 || pauser > 3) { std::snprintf(out, n, "GAME PAUSED"); return; }
-  const auto& hp = s.hud_players[pauser];
-  char name[32];
-  // The tag when there is one, else the character: the chip beside it already says the port (P9).
-  if (hp.name[0] && !hp.is_cpu) hud::upper_ascii(name, sizeof name, hp.name);
-  else if (hp.char_kind < 26) std::snprintf(name, sizeof name, "%s", theme::fighter_info(hp.char_kind).upper_name);
-  else std::snprintf(name, sizeof name, "PLAYER %d", pauser + 1);
-  std::snprintf(out, n, "%s PAUSED", name);
-}
-
 // Groups digits in threes with a space: 24102 -> "24 102".
 inline void group_digits(char* out, size_t n, uint32_t v) {
   char raw[16];
@@ -216,21 +205,19 @@ inline void draw_blade(ImDrawList* dl, const theme::SwissGrid& g, const Sheet& K
                           0.5f * vis, B);
 }
 
-// Pauser chip, "FOX PAUSED" and the display word, all at full opacity from frame 0 (P11).
+// Pauser chip and the display word, all at full opacity from frame 0 (P11).
 inline void draw_heading(ImDrawList* dl, const theme::Fonts& f, const MuRedesignedUiSnapshot& snap, const theme::SwissGrid& g,
                          const Sheet& K, float cx, float vis, ImU32 pc, int pauser, const char* word) {
   const float u = g.u, su = u * K.s;
   const auto* php = pauser >= 0 ? &snap.hud_players[pauser] : nullptr;
-  char chip_label[8];
-  if (php && php->is_cpu) std::snprintf(chip_label, sizeof chip_label, "CPU");
-  else std::snprintf(chip_label, sizeof chip_label, "%s", php ? theme::port_label(pauser, false) : "--");
-  const float cw = theme::draw_chip(dl, f, chip_label, ImVec2(cx, g.uy(K.chip_y)), su, theme::mul_alpha(pc, vis), tok::void_(vis));
-  char who[48];
-  pauser_name(who, sizeof who, snap, pauser);
-  Type lt = theme::role(f, Role::LabelL, su);
-  const float cap = theme::cap_height(lt.font, lt.px);
-  theme::draw_text(dl, lt, ImVec2(std::round(cx + cw + 14.0f * su), std::round(g.uy(K.chip_y - 14.0f * K.s) + cap * 0.5f)),
-                   tok::mist(vis), who);
+  // The chip alone: it reads with the title as "P1 PAUSED", and the HUD tag below maps the port
+  // to the name. No chip when the pauser is unknown.
+  if (php) {
+    char chip_label[8];
+    if (php->is_cpu) std::snprintf(chip_label, sizeof chip_label, "CPU");
+    else std::snprintf(chip_label, sizeof chip_label, "%s", theme::port_label(pauser, false));
+    theme::draw_chip(dl, f, chip_label, ImVec2(cx, g.uy(K.chip_y)), su, theme::mul_alpha(pc, vis), tok::void_(vis));
+  }
   Type t = theme::role(f, Role::DisplayXL, u, K.title_u);
   TextOpts o;
   o.kern = true;
@@ -533,7 +520,7 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
     bracket(ImVec2(f0.x, bottom_y), 1, -1);
     bracket(ImVec2(f1.x, bottom_y), -1, -1);
 
-    // Top right: two pause bars and "PAUSED · FRAME n", with a 2u void outline: they sit on the
+    // Top right: two pause bars and "FRAME n", with a 2u void outline: they sit on the
     // frozen picture beyond the blade (P10). A value: at full strength from frame 0 in every mode.
     const ImU32 rcol = tok::paper(vis);
     Type mt = theme::role(f, Role::MonoL, u);
@@ -541,18 +528,16 @@ inline void draw(ImDrawList* dl, const theme::Fonts& f, PauseState& st, const th
     char frame_txt[40];
     char grouped[24];
     group_digits(grouped, sizeof grouped, snap.match_frame);
-    std::snprintf(frame_txt, sizeof frame_txt, " \xC2\xB7 FRAME %s", grouped);
-    const float w1 = theme::text_width(mt.font, mt.px, "PAUSED", TextOpts{});
+    std::snprintf(frame_txt, sizeof frame_txt, "FRAME %s", grouped);
     const float w2 = theme::text_width(mt.font, mt.px, frame_txt, TextOpts{});
     const float right = g.pic_max.x - 84.0f * u;
     const float mid = g.uy(81.0f);
     const float cap = theme::cap_height(mt.font, mt.px);
-    const float tx = std::round(right - w1 - w2);
+    const float tx = std::round(right - w2);
     const float base = std::round(mid + cap * 0.5f);
     theme::Ink ink = theme::ink_over_game(std::max(1.0f, 2.0f * u), 0.0f);
     ink.shadow_col = 0;
-    theme::draw_text(dl, mt, ImVec2(tx, base), rcol, "PAUSED", TextOpts{}, Affine{}, &ink);
-    theme::draw_text(dl, mt, ImVec2(tx + w1, base), tok::mist(vis), frame_txt, TextOpts{}, Affine{}, &ink);
+    theme::draw_text(dl, mt, ImVec2(tx, base), rcol, frame_txt, TextOpts{}, Affine{}, &ink);
     const float bw = std::round(7.0f * u), bh = std::round(22.0f * u), gap = std::round(5.0f * u);
     const float o = std::max(1.0f, std::round(2.0f * u));
     const float bx = std::round(tx - 14.0f * u - bw * 2 - gap), by = std::round(mid - bh * 0.5f);

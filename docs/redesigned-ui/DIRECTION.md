@@ -596,9 +596,9 @@ Frame: `mockups/pause.html`. Shown when `match_paused`; hidden while `match_paus
 **Melee's pause is not a menu.** There is no cursor: START continues, L R A START ends the match, the stick moves the camera, Z hides the HUD or retries. Round 1 showed that a highlighted row over three rows that cannot be reached is a lie, so the pause is a **command sheet**: every row is an action with its own buttons printed beside it. Nothing on it looks selectable.
 
 - Scrim: `void` 58%, in over `fast`. The HUD and the timer are drawn above the scrim and above the blade at full strength, frozen.
-- Viewfinder: four 64u corner brackets, 4u `paper`, inset 44u, scaling from 1.05 to 1 with `snap` over `base`. Top right: two pause bars and `mono-l` "PAUSED · FRAME n". This is the signature; it says what Melee's pause is, a camera.
+- Viewfinder: four 64u corner brackets, 4u `paper`, inset 44u, scaling from 1.05 to 1 with `snap` over `base`. Top right: two pause bars and `mono-l` "FRAME n". This is the signature; it says what Melee's pause is, a camera.
 - Blade: from the left edge, 760u wide at mid-height (about 665u at the bottom edge, 855u at the top), `ink-900` 95%, with a 14u edge in the pauser's port colour and the blueprint grid at 50%. Slides in from the left (`base`, `snap`). Round 2: the slide starts 40% in, and everything on the blade is clipped to the blade's current shape on every frame of the open and the close, so no word is ever drawn on the bare picture; the title and the Continue plate are at full opacity from frame 0.
-- On the blade from (110, 150): the pauser's chip and "NAME PAUSED" in `label-l`; "PAUSED" in `display-xl` 150u.
+- On the blade from (110, 150): the pauser's chip (none when the pauser is unknown); "PAUSED" in `display-xl` 150u.
 - Rows of 84u from y 362. Each row is an action name at x 110 and its buttons right-aligned at x 630. There are no index numbers. Only rows the game allows are drawn; the rest are left out and the rows below move up.
   1. **Continue**: the primary action. A plate in the pauser's port colour with a (8, 8) deep-colour shadow, name in BC 800 68u `void`, the START capsule at the right in `void`. The plate never moves.
   2. **Camera** (pause flag 4): BC 700 56u `mist`; the C glyph and "ROTATE" in `label`.
