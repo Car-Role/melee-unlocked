@@ -657,18 +657,22 @@ inline void draw_ghost_word(ImDrawList* dl, const theme::SwissGrid& g, const cha
 // ============================================================================================
 // Menu Metadata: Short Ghost Words
 // ============================================================================================
+// The selected row's own word, never the name of the menu it stands in (6.3): the real word when it
+// has five glyphs or fewer, else its first three or four letters; a consonant skeleton only where
+// players already use it (HRC, MMM, HP). One code never stands for two words. Out of range: nothing.
+// ghost_glyph draws A-I, L-P, R-V, X, Y, 0 1 3, dot and dash only (no J K Q W Z).
 inline const char* ghost_word_for(int menu_kind, int item_idx) {
   switch (menu_kind) {
-    case 0: { static const char* k[] = {"1-P", "VS.", "TOY", "OPT", "DATA"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : "MENU"; }
-    case 1: { static const char* k[] = {"1-P", "EVT", "NET", "STD", "TRN"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : "1-P"; }
-    case 2: { static const char* k[] = {"VS.", "TRN", "SPC", "RUL", "TAG"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : "VS."; }
-    case 3: { static const char* k[] = {"GAL", "LOT", "TOY", "COL"}; return (item_idx >= 0 && item_idx < 4) ? k[item_idx] : "TOY"; }
-    case 4: { static const char* k[] = {"RMB", "SFX", "SCR", "PC", "LNG", "DEL"}; return (item_idx >= 0 && item_idx < 6) ? k[item_idx] : "OPT"; }
-    case 5: { static const char* k[] = {"SNP", "ARC", "SND", "REC", "MOV"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : "DATA"; }
-    case 6: { static const char* k[] = {"CLS", "ADV", "ALL"}; return (item_idx >= 0 && item_idx < 3) ? k[item_idx] : "1-P"; }
-    case 9: { static const char* k[] = {"TGT", "HRC", "MMM"}; return (item_idx >= 0 && item_idx < 3) ? k[item_idx] : "STD"; }
-    case 12: { static const char* k[] = {"CAM", "HP", "300", "BIG", "TNY", "INV", "FIX", "1-B"}; return (item_idx >= 0 && item_idx < 8) ? k[item_idx] : "SPC"; }
-    default: return "MENU";
+    case 0: { static const char* k[] = {"1-P", "VS.", "TROP", "OPT", "DATA"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : ""; }
+    case 1: { static const char* k[] = {"REG", "EVENT", "NET", "STAD", "TRAIN"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : ""; }
+    case 2: { static const char* k[] = {"MELEE", "TOUR", "SPC", "RULES", "TAG"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : ""; }
+    case 3: { static const char* k[] = {"GAL", "LOT", "", "COL"}; return (item_idx >= 0 && item_idx < 4) ? k[item_idx] : ""; }
+    case 4: { static const char* k[] = {"RUMB", "SOUND", "SCR", "PC", "LANG", "ERASE"}; return (item_idx >= 0 && item_idx < 6) ? k[item_idx] : ""; }
+    case 5: { static const char* k[] = {"SNAP", "ARC", "SOUND", "REC", "MOVIE"}; return (item_idx >= 0 && item_idx < 5) ? k[item_idx] : ""; }
+    case 6: { static const char* k[] = {"CLS", "ADV", "ALL"}; return (item_idx >= 0 && item_idx < 3) ? k[item_idx] : ""; }
+    case 9: { static const char* k[] = {"TGT", "HRC", "MMM"}; return (item_idx >= 0 && item_idx < 3) ? k[item_idx] : ""; }
+    case 12: { static const char* k[] = {"CAM", "HP", "300", "BIG", "TINY", "INV", "FIX", "1-B"}; return (item_idx >= 0 && item_idx < 8) ? k[item_idx] : ""; }
+    default: return "";
   }
 }
 
@@ -2641,12 +2645,11 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
 
   // ---- LAYER 1: Top Chrome (Breadcrumb + Status) — Frame 0, never animates ----
   char crumb[96];
+  // The trail behind you (6.3): parents only, never this menu's own name (the eyebrow says it).
   if (snap.menu_breadcrumb[0] != '\0') {
     std::snprintf(crumb, sizeof crumb, "%s", snap.menu_breadcrumb);
-  } else if (snap.menu_kind == 0) {
-    std::snprintf(crumb, sizeof crumb, "MAIN MENU");
   } else {
-    std::snprintf(crumb, sizeof crumb, "MAIN MENU / %s", def->heading);
+    std::snprintf(crumb, sizeof crumb, "%s", snap.menu_kind == 0 ? "" : "MAIN MENU");
   }
   // The online menu shows no tag in the status: its card does (6.3).
   ms::draw_top_chrome(dl, fonts, g, snap, crumb, nullptr, true, is_online_menu);

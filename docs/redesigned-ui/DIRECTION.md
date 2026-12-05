@@ -203,7 +203,7 @@ Rules:
 - **Stage mark** (retired 2026-12-05): the rotating wireframe ring under the main menu's preview. It went with the preview (6.3).
 - **Halftone**: `void` dots at 55%, 10u pitch, dot radius 28% of pitch, masked by a gradient. Only on port-colour fields. It adds print texture and hides the softness of upscaled disc portraits.
 - **Hatch**: 6u `void` stripes on a 13u pitch, leaning with the slant. Means "limited": last stock, locked, empty slot.
-- **Ghost type**: a word or numeral at 300 to 1200u, outlined 2u in `blueprint` at 16 to 24%, or filled `void` at 16 to 20% on a port field. Ghost type never sits behind body text or a table (mockup round 1).
+- **Ghost type**: a word or numeral at 240 to 1200u, outlined 2u in `blueprint` at 16 to 24%, or filled `void` at 16 to 20% on a port field. Ghost type never sits behind body text or a table (mockup round 1).
 
 ### 3.7 Glyphs
 
@@ -369,13 +369,13 @@ Frame: `mockups/main-menu.html`. Applies to Main, 1-P, VS, Regular Match, Stadiu
 
 Layout:
 
-- Breadcrumb `mono` at (64, 44): root in `paper`, path in `haze`, 18u rules between. Status `mono` top right: online diamond, tag, version. The online menu shows no tag in the status: its card does.
+- Breadcrumb `mono` at (64, 44): root in `paper`, then the menus above this one in `haze`, 18u rules between. Never this menu's own name: the eyebrow says it. Status `mono` top right: online diamond, tag, version. The online menu shows no tag in the status: its card does.
 - Eyebrow at (64, 196): 56u `signal` rule and the menu's name in `label-l`.
 - List from y 240, rows 112u (100u when the menu has more than six rows, 84u for eight). Each row: `mono` index at x 64, name at x 132.
 - Selection plate: one `signal` blade, 900u wide from x -80, row height, with a (10, 10) `signal-deep` shadow and two `signal-ink` bars (10u and 4u) near its right end.
 - Caption (option C1, menu-preview round 2, 2026-12-05): the selected row's description beside the row, and nothing else. x 980, 330u wide, `body` 20/28 in `paper`, up to three lines, centred on the selected row. A 56u x 2u `signal` lead rule at x 908 to 964 sits on the centre of its first line (the same mark as the eyebrow rule). No title (the row is the title), no "02 / 05" counter (the list index already numbers the row), no list of the destination's rows (the description names them).
 - No preview. The next-screen wireframe and its "FIG. 02 ... PREVIEW" caption were removed: with the peek panel's child list it showed the next menu twice beside the menu itself (Carl: "menu-ception, 3 levels of UI showing"). The stage mark went with it.
-- Ghost word: the selected item's short name (`ghost_word_for`) outlined in 2u `blueprint` at 24%, standing on the floor: right edge x 1790, bottom on y 952, fitted to a 480u box (about 460u type for "1-P", smaller for longer words). It is the only thing on the right that changes with the row besides the caption, and it never meets the caption (caption ends at x 1310).
+- Ghost word: the selected row's own word (`ghost_word_for`), five glyphs at most, never the name of the menu it stands in, outlined in 2u `blueprint` at 24%, standing on the floor: right edge x 1790, bottom on y 952, fitted to a 480u box (about 460u type for "1-P", about 250u for a five-glyph word). It is the only thing on the right that changes with the row besides the caption, and it never meets the caption (caption ends at x 1310).
 - Footer: prompts left, current rules summary in `mono` right.
 
 Hierarchy: selected row, then the caption, then other rows, then the ghost word, then everything else.

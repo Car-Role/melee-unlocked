@@ -246,23 +246,21 @@ static int rui_is_supported_menu(int kind)
     }
 }
 
-static const char* rui_menu_breadcrumb(int kind, int online_page, int has_online_pages)
+/* The path to this menu's parent (DIRECTION 6.3): never the menu's own name, which the eyebrow says,
+ * and never the online service, which the tab says. */
+static const char* rui_menu_breadcrumb(int kind)
 {
     switch (kind) {
     case MENU_KIND_MAIN:     return "";
-    case MENU_KIND_1P:       return "MAIN MENU / 1-P MODE";
-    case MENU_KIND_REG:      return "1-P MODE / REGULAR MATCH";
-    case MENU_KIND_STADIUM:  return "1-P MODE / STADIUM";
-    case MENU_KIND_8:
-        if (has_online_pages) {
-            return online_page ? "ONLINE PLAY / SLIPPI" : "ONLINE PLAY / YOUGAME";
-        }
-        return "1-P MODE / ONLINE PLAY";
-    case MENU_KIND_VS:       return "MAIN MENU / VS. MODE";
-    case MENU_KIND_SPECIAL:  return "VS. MODE / SPECIAL MELEE";
-    case MENU_KIND_TOY:      return "MAIN MENU / TROPHIES";
-    case MENU_KIND_SETTINGS: return "MAIN MENU / OPTIONS";
-    case MENU_KIND_DATA:     return "MAIN MENU / DATA";
+    case MENU_KIND_1P:
+    case MENU_KIND_VS:
+    case MENU_KIND_TOY:
+    case MENU_KIND_SETTINGS:
+    case MENU_KIND_DATA:     return "MAIN MENU";
+    case MENU_KIND_REG:
+    case MENU_KIND_STADIUM:
+    case MENU_KIND_8:        return "MAIN MENU / 1-P MODE";
+    case MENU_KIND_SPECIAL:  return "MAIN MENU / VS. MODE";
     default:                 return "";
     }
 }
@@ -2088,8 +2086,7 @@ void mu_rui_publish_frame(void)
         snap.menu_online_sub = g_rui.menu_online_sub;
         snap.menu_supported = (uint8_t) rui_is_supported_menu((int) snap.menu_kind);
         rui_copy_ascii(snap.menu_breadcrumb, sizeof(snap.menu_breadcrumb),
-                       rui_menu_breadcrumb((int) snap.menu_kind, (int) snap.menu_online_page,
-                                           (int) snap.menu_online_sub));
+                       rui_menu_breadcrumb((int) snap.menu_kind));
 
         has_online = mu_slippi_rui_menu_info(&omi);
         if (has_online) {

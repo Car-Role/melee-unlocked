@@ -769,7 +769,7 @@ typedef struct MuRedesignedUiSnapshot {
     char menu_row_labels[8][32];     /* dynamic row titles (e.g. live YouGame/Slippi rows) */
     char menu_row_descs[8][96];      /* dynamic row descriptions */
     char menu_row_slider_text[8][36];/* live slider label (e.g. "YouGame | Both | Slippi") */
-    char menu_breadcrumb[64];        /* true multi-level path (e.g. "1-P MODE / REGULAR MATCH") */
+    char menu_breadcrumb[64];        /* path to this menu's parent (e.g. "MAIN MENU / 1-P MODE") */
     char menu_notice[128];           /* live online/sign-in notice (e.g. pages_notice) */
 
     /* Character Select Screen (CSS) */
