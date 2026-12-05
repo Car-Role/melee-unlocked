@@ -429,6 +429,29 @@ def picks_are(expect):
     return Check("picks logged: %s" % ", ".join(expect), fn)
 
 
+@flow("css_rules_bar", "Character select: P1's hand on the Rules bar (0, 23.5), A opens Custom Rules over the select "
+      "(the same scene), B comes back. Redesigned UI: the screen must turn to Rules (11) and back to the select (3)", ctest=True)
+def f_css_rules_bar(mode):
+    s = rc.Script()
+    css_entry(s)
+    s.press("css", 120, A)
+    s.press("css", 260, B, hold=10)
+
+    def screens(ctx):
+        tr = ctx["trace"]
+        c0 = first_rt(tr, lambda ln: ln["sc"] == "02:00")
+        a = [r for r in presses(tr, 1, A) if c0 and r >= c0 + 100]
+        if not a:
+            return False, "A on the select not seen"
+        n, ln = first_change(tr, a[0], key=lambda ln: ln.get("scr"))
+        end = tr[-1].get("scr")
+        ok = ln is not None and ln.get("scr") == 11 and n <= 2 and end == 3
+        return ok, "screen after A: %s (%s frames); at the end, after B: %s" % (ln and ln.get("scr"), n, end)
+    return s, {"MELEE_TEST_CSS_HAND": "0,23.5,30"}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0",
+                                                     "--capture-sim-frame", str(CSS_AT + 200)], CSS_AT + 420, [
+        Check("A on the Rules bar shows Rules; B shows the select again", screens, snap=True), no_stall(100)]
+
+
 @flow("css_slot_types", "Character select: P1 opens door 1's PLAYER TYPE list, picks Human; moves to door 2, "
       "picks CPU; opens it again, holds down 30 frames, B closes. The 'lag, freeze, then cycles' report",
       realtime=True, ctest=True)

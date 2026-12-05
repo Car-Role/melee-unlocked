@@ -180261,7 +180261,7 @@ index cfd3e0527..e6707a8ed 100644
 -#pragma pop
 -#endif
 diff --git a/src/melee/mn/mncharsel.c b/src/melee/mn/mncharsel.c
-index d580c0aa4..b3bcecf87 100644
+index d580c0aa4..27646e6f9 100644
 --- a/src/melee/mn/mncharsel.c
 +++ b/src/melee/mn/mncharsel.c
 @@ -1,4 +1,14 @@
@@ -184596,7 +184596,7 @@ index d580c0aa4..b3bcecf87 100644
              sfxForward();
          }
          break;
-@@ -5466,16 +7949,41 @@ void mnCharSel_Scene_OnFrame(void)
+@@ -5466,16 +7949,45 @@ void mnCharSel_Scene_OnFrame(void)
          sfxForward();
          break;
      }
@@ -184607,7 +184607,11 @@ index d580c0aa4..b3bcecf87 100644
 +    mu_ranked_reveal_frame();
 +#endif
 +#ifdef MU_NATIVE
-+    mu_css_state_frame();
++    /* 5: Custom Rules or Name Entry is open over the select (case 3 and 4 above). The select still
++     * runs, but it does not report itself, so the Redesigned UI shows that screen (rui_rules_live). */
++    if (mnCharSel_804D6CF6 != 5) {
++        mu_css_state_frame();
++    }
 +#endif
  }
  
@@ -184638,7 +184642,7 @@ index d580c0aa4..b3bcecf87 100644
      if (mnCharSel_804D6CD0 != NULL) {
          lbArchive_80016EFC(mnCharSel_804D6CD0);
          mnCharSel_804D6CD0 = NULL;
-@@ -5526,3 +8034,35 @@ void mnCharSel_Scene_OnExit(void* unused)
+@@ -5526,3 +8038,35 @@ void mnCharSel_Scene_OnExit(void* unused)
      lbAudioAx_8002702C(4, tmp);
      lbAudioAx_80027168();
  }

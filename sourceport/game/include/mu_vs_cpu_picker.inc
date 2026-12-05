@@ -186,6 +186,7 @@ static int mu_vs_cpu_hand(struct CSSCursorData* cursor)
             mu_vs_cpu.repeat = 0;
             mu_vs_cpu.box[0] = (door->togglebtn_left + door->togglebtn_right) / 2.0f - 7.0f;
             if (mu_vs_cpu.box[0] > 17.0f) mu_vs_cpu.box[0] = 17.0f;
+            if (mu_vs_cpu.box[0] < -31.5f) mu_vs_cpu.box[0] = -31.5f;   /* door 1: keep it on a 4:3 screen */
             mu_vs_cpu.box[1] = 12.0f;
             mu_vs_cpu.box[2] = mu_vs_cpu.box[0] + 14.5f;
             mu_vs_cpu.box[3] = -2.1f - 1.65f;   /* one row more: CPU */

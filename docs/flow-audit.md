@@ -66,6 +66,8 @@ still run.
 - `probe_*`: one run per menu row (two levels): A, what opened and how fast, a picture, held B back.
 - `stall_*`: the slow openings at 60 Hz.
 - `css_slot_types` (60 Hz): the character select PLAYER TYPE list on doors 1 and 2.
+- `css_rules_bar`: A on the select's Rules bar opens Custom Rules over the select (same scene); with
+  the Redesigned UI the screen must turn to Rules (11), and B must bring back the select (3).
 - `match_full`: select, stage select, match, pause, resume, quit, results. On the Redesigned stage
   select the cursor starts on no stage (index 30), so the flow moves it up first. The results
   screen leaves only when every human pad confirms, so the flow presses on pads 1 and 2.
