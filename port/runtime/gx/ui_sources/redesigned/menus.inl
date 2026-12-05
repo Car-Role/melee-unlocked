@@ -1031,7 +1031,8 @@ inline void draw_online_player_card(ImDrawList* dl, const theme::Fonts& f, const
     if (!net.region.empty()) {
       upper_ascii(val_buf[3], sizeof val_buf[3], net.region.c_str());
     } else {
-      std::snprintf(val_buf[3], sizeof val_buf[3], "%s", snap.menu_online_page == 1 ? "SLIPPI" : "YOUGAME");
+      std::snprintf(val_buf[3], sizeof val_buf[3], "--");
+      vcols[3] = tok::haze(alpha);
     }
   } else {
     char q_val[24];
@@ -2766,7 +2767,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
   }
 
   if (is_online_menu) {
-    // Two-segment blade tab at y = 186u (52u high): YOUGAME | SLIPPI + [L][R] SWITCH SERVICE (6.4)
+    // Two-segment blade tab at y = 186u (52u high): YOUGAME | SLIPPI + [Z] SWITCH SERVICE (6.4)
     const float ty0 = g.uy(186.0f), th = 52.0f * u, ty1 = ty0 + th, tmid = ty0 + th * 0.5f;
     theme::Type st = theme::role(fonts, theme::Role::Title, u, 26.0f);
     st.tracking = 0.06f * st.em;
@@ -2791,10 +2792,10 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
                        active ? tok::void_() : tok::haze(), seg_names[i], so);
       sx += sw;
     }
-    // [L][R] SWITCH SERVICE beside the segment tab
+    // [Z] SWITCH SERVICE beside the segment tab: Z turns the page (mu_slippi_menu.c); L and R step
+    // the selected row's slider.
     float lx = sx + 18.0f * u;
-    lx += theme::draw_glyph(dl, fonts, theme::Glyph::L, ImVec2(lx, tmid), u) + 6.0f * u;
-    lx += theme::draw_glyph(dl, fonts, theme::Glyph::R, ImVec2(lx, tmid), u) + 10.0f * u;
+    lx += theme::draw_glyph(dl, fonts, theme::Glyph::Z, ImVec2(lx, tmid), u) + 10.0f * u;
     const theme::Type lt = theme::role(fonts, theme::Role::Label, u, 14.0f);
     theme::TextOpts lo;
     lo.tracking = lt.tracking;
@@ -2858,6 +2859,14 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
                           (!has_dyn && snap.menu_item_mask != 0u && (((snap.menu_item_mask >> idx) & 1u) == 0u));
     const bool coming_soon = (((snap.menu_row_coming_soon_mask >> idx) & 1u) != 0u);
     const bool has_slider = (snap.menu_row_has_slider[idx] != 0) && (snap.menu_row_slider_text[idx][0] != '\0');
+    // 6.4: the tab names the service, so a row drops its service prefix. "BOTH " goes only when the
+    // row's slider chip carries the value.
+    const char* lbl_show = lbl;
+    if (is_online_menu) {
+      if (std::strncmp(lbl_show, "YOUGAME ", 8) == 0) lbl_show += 8;
+      else if (std::strncmp(lbl_show, "SLIPPI ", 7) == 0) lbl_show += 7;
+      else if (has_slider && std::strncmp(lbl_show, "BOTH ", 5) == 0) lbl_show += 5;
+    }
 
     const mo::Entrance row_e = mo::enter(anim.ms_enter_age, mo::kBase, mo::kSnap, mo::stagger(r));
     // 4.7 round 2: selected row and all rows in Reduced/Off are at full opacity on frame 0.
@@ -2899,7 +2908,7 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     theme::Type nf = nt;
     theme::TextOpts no;
     no.tracking = nt.tracking;
-    nf.px = theme::fit_text(nt, lbl, no, name_max_w, name_fit, sizeof name_fit);
+    nf.px = theme::fit_text(nt, lbl_show, no, name_max_w, name_fit, sizeof name_fit);
     const float ncap = theme::cap_height(nf.font, nf.px);
     const float nbase = std::round(rmid + ncap * 0.5f);
 
@@ -3085,11 +3094,9 @@ inline void draw_main_menu(ImDrawList* dl, const theme::Fonts& fonts, MenuAnimSt
     const bool in_queue = (snap.css_online_searching != 0 || snap.css_online_opp_tag[0] != '\0');
     if (in_queue) {
       prompts[pcount++] = {theme::Glyph::B, false, theme::Glyph::A, nullptr, "CANCEL SEARCH", 1.0f};
-      prompts[pcount++] = {theme::Glyph::L, true, theme::Glyph::R, nullptr, "SERVICE", 0.40f};
     } else {
       prompts[pcount++] = {theme::Glyph::A, false, theme::Glyph::A, nullptr, "SELECT", 1.0f};
       prompts[pcount++] = {theme::Glyph::B, false, theme::Glyph::A, nullptr, "BACK", 1.0f};
-      prompts[pcount++] = {theme::Glyph::L, true, theme::Glyph::R, nullptr, "SERVICE", 1.0f};
       if (snap.menu_row_has_slider[sel_item] && snap.menu_row_slider_text[sel_item][0]) {
         prompts[pcount++] = {theme::Glyph::StickLR, false, theme::Glyph::A, nullptr, "SWITCH", 1.0f};
       }

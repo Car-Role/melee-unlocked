@@ -741,7 +741,7 @@ static const char* rui_online_label_str(int opt, int use_pages)
     if (use_pages) {
         switch (pages_label_of(opt, slippi_submenu)) {
         case MP_L_YG_RANKED:         return "YOUGAME RANKED";
-        case MP_L_YG_DOUBLES_RANKED: return "RANKED DOUBLES";
+        case MP_L_YG_DOUBLES_RANKED: return "YOUGAME RANKED";   /* its slider chip says DOUBLES */
         case MP_L_YG_UNRANKED:       return "YOUGAME UNRANKED";
         case MP_L_BOTH_UNRANKED:     return "BOTH UNRANKED";
         case MP_L_SLP_UNRANKED:      return "SLIPPI UNRANKED";
@@ -857,8 +857,8 @@ int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out)
             } else if (i == ranked_slider_row) {
                 out->has_slider[i] = 1;
                 rui_copy_str(out->slider_text[i], sizeof out->slider_text[i],
-                             doubles_ranked ? "Ranked | [Ranked Doubles]"
-                                            : "[Ranked] | Ranked Doubles");
+                             doubles_ranked ? "Singles | [Doubles]"
+                                            : "[Singles] | Doubles");
             }
         }
     }
