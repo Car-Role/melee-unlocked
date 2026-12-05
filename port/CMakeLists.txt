@@ -525,6 +525,9 @@ add_test(NAME port_controls_wiring COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURR
 add_test(NAME port_stadium_lab_leftover COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/stadium_lab_leftover_test.py")
 add_test(NAME port_shim_reply_capacity COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/shim_reply_capacity_test.py")
 add_test(NAME port_yougame_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_merge_test.py")
+# tools/flow_audit.py (docs/flow-audit.md): the trace parser and checks without a game, then the
+# unattended flows in the real game (port_flow_audit_game, at the end of this file).
+add_test(NAME port_flow_audit_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/flow_audit.py" --self-test)
 add_test(NAME port_yougame_0956_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0956_merge_test.py")
 add_test(NAME port_yougame_0962_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0962_merge_test.py")
 add_test(NAME port_yougame_0963_merge COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/yougame_0963_merge_test.py")
@@ -1717,3 +1720,11 @@ add_test(NAME port_phob_backup COMMAND port_phob_backup_test)
 
 # The local-only NVIDIA integrator (see melee_add_local_nvidia_integrator at the top).
 melee_add_local_nvidia_integrator(runtime melee_port melee_source)
+
+# tools/flow_audit.py --ctest: the unattended flows in the real game, hidden, scripted pads, signed out.
+# It needs melee_game.dll beside melee_source.exe. 77: no game build or no Melee ISO.
+if(TARGET melee_source)
+  add_test(NAME port_flow_audit_game COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/tools/flow_audit.py" --ctest
+           --exe "$<TARGET_FILE:melee_source>" --out "${CMAKE_BINARY_DIR}/flow-audit")
+  set_tests_properties(port_flow_audit_game PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 LABELS "game;slow")
+endif()

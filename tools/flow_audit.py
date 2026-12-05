@@ -128,6 +128,8 @@ class Check:
             ok, detail = self.fn(ctx)
         except Exception as e:   # a check that cannot read its state is a failed check
             return "fail", "check error: %r" % (e,)
+        if ok == "skip":         # the check found it cannot judge this run
+            return "skip", detail
         if self.known:   # a known bug: failing is expected (reported); passing means it is fixed
             return ("xpass" if ok else "known"), "[%s] %s" % (self.known, detail)
         return ("pass" if ok else "fail"), detail
@@ -296,8 +298,25 @@ def nav(s, t, keys, gap=24, port=1):
     return t
 
 
+# Signed in (--signed-in), the Slippi-default boot opens on the online menu; signed out (the default)
+# it opens on the main menu. main() sets this from the flag.
+BOOT_ONLINE = False
+
+
 def to_main(s):
-    return nav(s, 300, [B, B], gap=80)   # online menu -> 1-P menu -> main menu, free from 460
+    """To the main menu; free from retrace 460 either way."""
+    if BOOT_ONLINE:
+        return nav(s, 300, [B, B], gap=80)   # online menu -> 1-P menu -> main menu
+    return T_MAIN
+
+
+def online_entry(s):
+    """To the online menu (on its Unranked row); returns the first free retrace there."""
+    if BOOT_ONLINE:
+        return 200
+    t = open_main_row(s, "1p")               # main -> 1-P
+    t = nav(s, t, [DOWN, DOWN])               # 1-P: Regular, Event, Online
+    return nav(s, t, [A], gap=80)
 
 
 MAIN_ROWS = {"1p": 0, "vs": 1, "toy": 2, "options": 3, "data": 4}
@@ -309,14 +328,16 @@ def open_main_row(s, row, t=None):
     return nav(s, t, [A], gap=60)
 
 
-@flow("boot_menus", "Boot to the online menu, B to the 1-P menu, B to the main menu, then down through every row", ctest=True)
+@flow("boot_menus", "Boot (signed out: the main menu; --signed-in: the online menu, then B, B), then down through "
+      "every main menu row", ctest=True)
 def f_boot(mode):
     s = rc.Script()
     t = to_main(s)
     t = nav(s, t, [DOWN] * 4, gap=24)
     checks = [reaches("01:00"),
-              menu_is("boot opens the online menu", 280, mk=MK["online"]),
-              menu_is("main menu after B, B", T_MAIN, mk=MK["main"]),
+              menu_is("boot opens the %s menu" % ("online" if BOOT_ONLINE else "main"), 280,
+                      mk=MK["online" if BOOT_ONLINE else "main"]),
+              menu_is("main menu at retrace %d" % T_MAIN, T_MAIN - 2, mk=MK["main"]),
               menu_is("main menu row 4 (Data) after 4 downs", t + 10, mk=MK["main"], sel=4),
               no_stall(100)]
     return s, {}, [], t + 60, checks
@@ -423,10 +444,10 @@ def f_css_slot(mode):
               door_sequence("door 2 goes Closed -> CPU; B on the reopened list changes nothing", 2, [3, 1]),
               no_stall(34, scene="02:00")]
     visual = [visible_change("the PLAYER TYPE list shows when A opens it (door 1)", 100,
-                             lambda s: (tap(s, 60, A), 120), lambda s: (None, 120), known="RUI-1" if mode == "rui" else None),
+                             lambda s: (tap(s, 60, A), 120), lambda s: (None, 120)),   # RUI-1, fixed in c24d2d91
               visible_change("P1's hand shows over a Closed door and moves with the stick", 100,
                              lambda s: (s.move("css", 40, 6.0, 0.0), 120), lambda s: (None, 120),
-                             known="RUI-2" if mode == "rui" else None)]
+                             min_fraction=0.001)]   # RUI-2, fixed in c24d2d91 (the hand is small)
     return s, {}, [], CSS_AT + end, checks, visual
 
 
@@ -479,6 +500,8 @@ def probe_flow(path, label, b_hold=40, b_presses=1, wait=50, extra_checks=()):
         def opened(ctx):
             n, ln = first_change(ctx["trace"], a_at)
             if n is None:
+                if not needs_snap(ctx["trace"]):    # vanilla: a submenu is the same scene; only a scene change shows
+                    return "skip", "no scene change, and no Redesigned UI snapshot to see a submenu"
                 return False, "nothing changed after A (scene, screen, menu) - a dead row?"
             ctx["opened"] = ln
             return n <= 2, "%d frames to the first change: now %s" % (n, menu_show(ln))
@@ -564,8 +587,8 @@ def pause_response(label, nth_start, want_paused, limit=2):
     return Check(label, fn, snap=True)
 
 
-@flow("match_full", "VS: both pick (Fox, Falco), START, stage select: A on the hovered stage, match: START pauses, "
-      "START resumes, START + L+R+A+START quits, results: A until the character select", ctest=True)
+@flow("match_full", "VS: both pick (Fox, Falco), START, stage select: up onto a stage (RUI), A, match: START pauses, "
+      "START resumes, START + L+R+A+START quits, results: A and START on pads 1 and 2 until the character select", ctest=True)
 def f_match(mode):
     s = rc.Script()
     css_entry(s)
@@ -574,14 +597,17 @@ def f_match(mode):
         env["MELEE_TEST_VS_STAGE"] = "31"
     rc.css_pick_both(s, mode)
     s.press("css", 170, START)
+    if mode == "rui":                           # the stage cursor starts on no stage (index 30): move it up
+        s.press("css", 280, UP, hold=6)
     s.press("css", 330, A)                      # stage select: the hovered stage
     s.press("match", 300, START)                 # pause
     s.press("match", 360, START)                 # resume
     s.press("match", 420, START)                 # pause again
     s.at("match", 450, "L R A START")            # quit: hold L+R+A+START
     s.at("match", 520, "")
-    for k in range(8):                           # results: A through every page
-        s.press("match", 640 + 50 * k, A)
+    for k in range(7):                           # results: A and START, by turns, on both pads
+        for port in (1, 2):                      # every human port confirms
+            s.press("match", 640 + 50 * k, START if k % 2 else A, port=port, hold=10)
     checks = [scene_order(["02:00", "02:01", "02:02", "02:00"]) if mode == "rui" else scene_order(["02:00", "02:02", "02:00"]),
               pause_response("START pauses on the same or next frame", 1, 1),
               pause_response("START resumes", 2, 0),
@@ -616,38 +642,46 @@ def f_training(mode):
 
 
 # ---- Online pages (signed out by default: never a search) -------------------------------------------
-@flow("online_pages", "Boot on the online menu: Z flips the page (Slippi / YouGame), Z flips back, down walks the rows, "
-      "B leaves to the 1-P menu. Signed out unless --signed-in; A on a search row is never pressed", ctest=True)
+@flow("online_pages", "Online menu (signed out: through 1-P > Online): Z flips the page (Slippi / YouGame), Z flips back, "
+      "down walks the rows, B leaves to the 1-P menu. A on a search row is never pressed", ctest=True)
 def f_online(mode):
     s = rc.Script()
-    s.press("abs", 200, Z)
-    s.press("abs", 260, Z)
-    t = nav(s, 320, [DOWN, DOWN])
+    t0 = online_entry(s)
+    s.press("abs", t0, Z)
+    s.press("abs", t0 + 60, Z)
+    t = nav(s, t0 + 120, [DOWN, DOWN])
     s.press("abs", t + 20, B)
 
     def page_flips(ctx):
         tr = ctx["trace"]
-        a, b, c = (at_rt(tr, r).get("op") for r in (190, 240, 300))
-        frames = first_change(tr, 200, key=lambda ln: ln.get("op"))[0]
+        a, b, c = (at_rt(tr, r).get("op") for r in (t0 - 10, t0 + 40, t0 + 100))
+        frames = first_change(tr, t0, key=lambda ln: ln.get("op"))[0]
         return a != b and a == c, "page %s -> %s -> %s; %s frames to flip" % (a, b, c, frames)
-    checks = [menu_is("boot opens the online menu", 190, mk=MK["online"]),
+    checks = [menu_is("the online menu is open", t0 - 10, mk=MK["online"]),
               Check("Z flips the online page and back", page_flips, snap=True),
               menu_is("B leaves to the 1-P menu", t + 90, mk=MK["1p"]), no_stall(100)]
-    return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", "230"], t + 120, checks
+    return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", str(t0 + 30)], t + 120, checks
 
 
-@flow("online_direct_code", "Online menu: down to Direct, A opens the connect code entry, B backs out (no network: no code is sent)")
-def f_online_direct(mode):
+@flow("online_signed_out_a", "Online menu, signed out: up to Ranked (row 0), A. The panel says 'Sign in to play online' "
+      "and shows a dimmed 'A OPEN SIGN IN'. A must start nothing: same menu, same row, same scene. B backs out")
+def f_online_signed_out(mode):
     s = rc.Script()
-    t = nav(s, 200, [UP])                         # from Unranked (row 1) up to Direct (row 0)
-    s.press("abs", t + 10, A)
+    t = nav(s, online_entry(s), [UP])             # from Unranked (row 1) up to Ranked (row 0)
+    if not BOOT_ONLINE:                           # never press A on a search row while signed in
+        s.press("abs", t + 10, A)
     s.press("abs", t + 120, B, hold=40)
 
-    def opened(ctx):
-        n, ln = first_change(ctx["trace"], t + 10)
-        return n is not None and n <= 2, ("%s frames: now %s" % (n, menu_show(ln))) if ln else "nothing changed"
+    def inert(ctx):
+        tr = ctx["trace"]
+        if BOOT_ONLINE:
+            return True, "signed in: not checked (A on Ranked would start a search)"
+        before, after = at_rt(tr, t + 5), at_rt(tr, t + 100)
+        same = (before["sc"], before.get("mk"), before.get("sel")) == (after["sc"], after.get("mk"), after.get("sel"))
+        return same, "before A: %s; 90 frames after A: %s" % (menu_show(before), menu_show(after))
     return s, {}, ["--capture", "{dir}/cap.ppm", "--capture-frame", "0", "--capture-sim-frame", str(t + 80)], t + 260, [
-        Check("A on Direct opens something within 2 frames", opened), no_stall(100)]
+        Check("signed out, A on Ranked starts nothing", inert, snap=True),
+        menu_is("B leaves to the 1-P menu", t + 230, mk=MK["1p"]), no_stall(100)]
 
 
 # ---- F1 PC Settings pages --------------------------------------------------------------------------
@@ -813,6 +847,37 @@ def write_report(out, runs):
                        out / "shots_sheet.png")
 
 
+SAMPLE = """\
+flow: f=10 rt=11 wall=16.70 sim=12.00 sc=02:00 pad=0000,0000 sf=9 scr=3 mk=0 sel=0 rows=0 op=0 on=0 css=1 p1=3,-1,1,1,0,0,00 p2=3,-1,1,1,0,0,00 p3=3,-1,1,1,0,0,00 p4=3,-1,1,1,0,0,00 sss=0,0,0 mt=0,0,0
+flow: f=11 rt=12 wall=16.60 sim=12.00 sc=02:00 pad=0100,0000 sf=10 scr=3 mk=0 sel=0 rows=0 op=0 on=0 css=1 p1=3,-1,1,1,0,0,00 p2=3,-1,1,1,0,0,00 p3=3,-1,1,1,0,0,00 p4=3,-1,1,1,0,0,00 sss=0,0,0 mt=0,0,0
+flow: f=12 rt=13 wall=90.00 sim=80.00 sc=02:00 pad=0100,0000 sf=11 scr=3 mk=0 sel=0 rows=0 op=0 on=0 css=1 p1=0,-1,0,1,0,0,00 p2=3,-1,1,1,0,0,00 p3=3,-1,1,1,0,0,00 p4=3,-1,1,1,0,0,00 sss=0,0,0 mt=0,0,0
+flow: f=13 rt=14 wall=16.70 sim=12.00 sc=02:00 pad=0000,0000 sf=12 scr=3 mk=0 sel=0 rows=0 op=0 on=0 css=1 p1=0,-1,0,1,0,0,00 p2=3,-1,1,1,0,0,00 p3=3,-1,1,1,0,0,00 p4=3,-1,1,1,0,0,00 sss=0,0,0 mt=0,0,0
+"""
+
+
+def self_test():
+    """The parser, the press finder and three checks on fixed sample lines (no game, for ctest)."""
+    tr = parse_trace(SAMPLE * 1)
+    _, stalls = frame_stats(tr, True)
+    for ln in tr:
+        ln["rt"] += 200   # past the boot window no_stall ignores
+    for s in stalls:
+        s["rt"] += 200
+    ctx = {"trace": tr, "stalls": stalls, "mode": "rui", "log": "[game] vs cpu: P1 selected Human\n"}
+    want = [
+        (len(tr) == 4 and tr[2]["p1"]["kind"] == 0 and tr[0]["mt"] == [0, 0, 0] and tr[1]["pad"] == (0x100, 0), "parse"),
+        (presses(tr, 1, A) == [212], "presses"),
+        (response("r", 1, A, "kind", 1, door=1).run(ctx)[0] == "pass", "response"),
+        (door_sequence("d", 1, [3, 0]).run(ctx)[0] == "pass", "door_sequence"),
+        (no_stall(34, skip_edges=1).run(ctx)[0] == "fail" and no_stall(34).run(ctx)[0] == "pass", "no_stall: finds the 90 ms frame, skips scene edges"),
+        (picks_are(["P1 Human"]).run(ctx)[0] == "pass", "picks_are"),
+        (Check("k", lambda c: (False, ""), known="X").run(ctx)[0] == "known", "known bug status"),
+    ]
+    bad = [name for ok, name in want if not ok]
+    print("flow_audit self-test: %s" % ("ok" if not bad else "FAILED: " + ", ".join(bad)))
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--flows", default="", help="comma-separated flow ids or prefixes")
@@ -828,7 +893,12 @@ def main():
     ap.add_argument("--fast-all", action="store_true", help="run the 60 Hz flows unthrottled too")
     ap.add_argument("--no-visual", action="store_true", help="skip the screenshot-pair checks")
     ap.add_argument("--signed-in", action="store_true", help="let runs use this PC's Slippi sign-in (never searches)")
+    ap.add_argument("--self-test", action="store_true", help="test the trace parser and checks on sample lines (no game)")
     args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    global BOOT_ONLINE
+    BOOT_ONLINE = args.signed_in
     if args.list:
         for f in FLOWS:
             print("%-22s %s%s%s" % (f["id"], f["desc"], " [60 Hz]" if f["realtime"] else "", " [ctest]" if f["ctest"] else ""))
@@ -836,6 +906,9 @@ def main():
     exe = Path(args.exe) if args.exe else next((p for p in rc.EXE_CANDIDATES if p.is_file()), None)
     if not exe or not exe.is_file():
         print("flow_audit: no melee_source.exe (build-host-full/port/Release); pass --exe")
+        return 77 if args.ctest else 2
+    if not (exe.parent / "melee_game.dll").is_file():
+        print("flow_audit: no melee_game.dll beside %s (copy it from build-sourceport-gcc)" % exe)
         return 77 if args.ctest else 2
     iso = args.iso or find_iso()
     if not iso:
