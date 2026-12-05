@@ -756,7 +756,7 @@ SCENE_RE = re.compile(r"scene: major ([0-9A-Fa-f]{2}) minor ([0-9A-Fa-f]{2}) \(f
 # One line per overlay frame with MELEE_TEST_RUI_BUDGET=1 (port/runtime/gx/redesigned_ui.cpp).
 BUDGET_RE = re.compile(r"rui-budget seq=(\d+) screen=(\d+) banner=(\d+) bf=(\d+) paused=(\d+) tp=(\d+) t=(-?\d+) "
                        r"off=(\d+) dmg=(-?\d+),(-?\d+),(-?\d+),(-?\d+) stk=(-?\d+),(-?\d+),(-?\d+),(-?\d+) "
-                       r"us=([\d.]+) vtx=(-?\d+)(?: fd=(\d+))?")
+                       r"us=([\d.]+)(?: \w+=\S+)*? vtx=(-?\d+)(?: fd=(\d+))?")
 
 
 def budget_lines(text):
