@@ -233,8 +233,12 @@ def door_sequence(label, door, expect, after_scene="02:00"):
 def no_stall(limit_ms, scene=None, skip_edges=3):
     """No frame (outside the `skip_edges` frames around a scene change) takes `limit_ms` or more."""
     def fn(ctx):
+        # The tool's own screenshot (--capture-sim-frame) reads the picture back on its frame: 20-40 ms
+        # that a player never pays. That frame and the next are not counted.
+        shots = {int(n) for n in re.findall(r"captured .* \(sim frame (\d+)\)", ctx.get("log", ""))}
+        shots = {n + k for n in shots for k in (2, 3)}   # sim frame N is drawn at retrace N + 2 (sf is 0 in vanilla)
         bad = [s for s in ctx["stalls"] if s["ms"] >= limit_ms and (scene is None or s["sc"] == scene)
-               and s["edge"] > skip_edges and s["rt"] > 120]
+               and s["edge"] > skip_edges and s["rt"] > 120 and s["rt"] not in shots]
         worst = max(bad, key=lambda s: s["ms"]) if bad else None
         return not bad, ("%d frames >= %d ms, worst %.1f ms at rt %d (%s)" % (len(bad), limit_ms, worst["ms"], worst["rt"], worst["sc"])
                          if bad else "none")
@@ -258,7 +262,7 @@ def frame_stats(trace, realtime):
     for i, ln in enumerate(trace[1:], 1):
         if ln["wall"] >= floor:
             edge = min(abs(i - e) for e in edges)
-            stalls.append({"rt": ln["rt"], "f": ln["f"], "sc": ln["sc"], "ms": ln["wall"], "sim": ln["sim"], "edge": edge})
+            stalls.append({"rt": ln["rt"], "f": ln["f"], "sf": ln.get("sf"), "sc": ln["sc"], "ms": ln["wall"], "sim": ln["sim"], "edge": edge})
     q = sorted(walls)
     stats = {"frames": len(walls), "median_ms": round(statistics.median(walls), 2) if walls else 0,
              "p99_ms": round(q[int(len(q) * 0.99) - 1], 2) if len(q) > 100 else (round(q[-1], 2) if q else 0),
@@ -735,6 +739,9 @@ class Runner:
         (d / "script.txt").write_text(s.text())
         env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_")}
         env.update(env_extra)
+        for kv in getattr(self.args, "env", None) or []:   # --env KEY=VALUE: extra switches for every run
+            k, _, v = kv.partition("=")
+            env[k] = v
         env["MELEE_TEST_FLOW_TRACE"] = "1"
         if not getattr(self.args, "signed_in", False):   # a missing sign-in file: signed out, never the player's account
             env["YOUGAME_SLIPPI_USER_JSON"] = str(d / "no-user.json")
@@ -893,6 +900,8 @@ def self_test():
         (response("r", 1, A, "kind", 1, door=1).run(ctx)[0] == "pass", "response"),
         (door_sequence("d", 1, [3, 0]).run(ctx)[0] == "pass", "door_sequence"),
         (no_stall(34, skip_edges=1).run(ctx)[0] == "fail" and no_stall(34).run(ctx)[0] == "pass", "no_stall: finds the 90 ms frame, skips scene edges"),
+        (no_stall(34, skip_edges=1).run(dict(ctx, log="captured x/cap.ppm (sim frame 211)\n"))[0] == "pass",
+         "no_stall: skips the tool's own screenshot frame"),
         (picks_are(["P1 Human"]).run(ctx)[0] == "pass", "picks_are"),
         (Check("k", lambda c: (False, ""), known="X").run(ctx)[0] == "known", "known bug status"),
     ]
@@ -916,6 +925,8 @@ def main():
     ap.add_argument("--fast-all", action="store_true", help="run the 60 Hz flows unthrottled too")
     ap.add_argument("--no-visual", action="store_true", help="skip the screenshot-pair checks")
     ap.add_argument("--signed-in", action="store_true", help="let runs use this PC's Slippi sign-in (never searches)")
+    ap.add_argument("--env", action="append", metavar="KEY=VALUE",
+                    help="an extra environment switch for every run (MELEE_TEST_* too), e.g. MELEE_TEST_SLOW_FRAME_MS=30")
     ap.add_argument("--self-test", action="store_true", help="test the trace parser and checks on sample lines (no game)")
     args = ap.parse_args()
     if args.self_test:

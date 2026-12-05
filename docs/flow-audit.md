@@ -18,7 +18,8 @@ python tools/flow_audit.py --self-test             # the parser and checks on sa
 ```
 
 Options: `--out DIR` (default `captures/flow/<timestamp>/`), `--exe`, `--iso`, `--res`, `--jobs`,
-`--timeout`, `--fast-all` (run the 60 Hz flows unthrottled too), `--no-visual` (skip the picture
+`--timeout`, `--env KEY=VALUE` (an extra switch for every run, `MELEE_TEST_*` too, for example
+`MELEE_TEST_SLOW_FRAME_MS=17` for the renderer's slow-frame report), `--fast-all` (run the 60 Hz flows unthrottled too), `--no-visual` (skip the picture
 pairs), `--signed-in`.
 
 Output: `report.md` and `report.json` (each check with PASS, FAIL, SKIP, KNOWN or XPASS, the frame
@@ -54,6 +55,10 @@ still run.
   in `pad=`) to the first changed state. 0 frames means the same frame.
 - Stalls: `no_stall(ms)` fails on a frame of `ms` or more that is more than 3 frames from a scene
   change and past the boot. 60 Hz flows use 34 ms (two refreshes).
+- The tool's own screenshot (`--capture-sim-frame N`) reads the picture back on its frame. That costs
+  20 to 40 ms, which a player never pays, so `no_stall` skips retraces N + 2 and N + 3.
+- Run flows one at a time (`--jobs 1`) to judge frame times. With 5 or 6 games on one GPU, a
+  screen's first frame (it creates about 80 textures) can take 100 to 300 ms; alone it takes 15 to 25 ms.
 - Pictures: `visible_change` runs the flow twice with `--fast` and `MELEE_TEST_RUI_FIXED_DT=1`,
   with and without one input, and captures the same frame. If too few pixels change, the input
   did nothing a player can see.
