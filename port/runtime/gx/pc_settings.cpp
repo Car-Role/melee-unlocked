@@ -2336,6 +2336,14 @@ static struct {
 } g_display_keys;
 
 static void apply_practice_tools(RenderOptions& options);   // below, with the Practice page
+// The Redesigned UI's side file, next to the settings file ("port-settings.redesigned-ui.ini" beside
+// "port-settings.ini"). It keeps the Redesigned UI choices for when a build without the Redesigned UI
+// rewrites the settings file and drops them (load_pc_settings reads it only then).
+static std::filesystem::path redesigned_side_path(const std::string& settings_path) {
+  std::filesystem::path path = std::filesystem::u8path(settings_path);
+  return path.parent_path() / (path.stem().u8string() + ".redesigned-ui.ini");
+}
+
 void load_pc_settings(RenderOptions& options, int& volume) {
   host::ds4_bindings_defaults();    // before the defaults are captured and the saved buttons read
   capture_default_bindings();   // the built-in buttons, before the saved ones replace them
@@ -2388,6 +2396,30 @@ void load_pc_settings(RenderOptions& options, int& volume) {
   int dlss5_defaults_version = 0;   // 2 from 0.9.60: NVIDIA's own DLSS 5 defaults
   bool saved_true_widescreen = false, truewsfit_seen = false;
   int saved_truewsaspect = -1;
+  // The Redesigned UI keys, also read from the side file (redesigned_side_path).
+  bool redesigned_seen = false;   // the file has "redesigned_ui": a build with the Redesigned UI wrote it
+  auto load_redesigned_key = [&options](const std::string& key, const std::string& value) -> bool {
+    if (key.compare(0, 13, "redesigned_ui") != 0) return false;
+    if (key == "redesigned_ui") options.redesigned_ui = value == "1";
+    else if (key == "redesigned_ui_hud") options.redesigned_ui_hud = value != "0";
+    else if (key == "redesigned_ui_pause") options.redesigned_ui_pause = value != "0";
+    else if (key == "redesigned_ui_menus") options.redesigned_ui_menus = value != "0";
+    else if (key == "redesigned_ui_select") options.redesigned_ui_select = value != "0";
+    else if (key == "redesigned_ui_live3d") options.redesigned_ui_live3d = value != "0";
+    else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 2);
+    else if (key == "redesigned_ui_hud_size") options.redesigned_ui_hud_size = std::clamp(std::atoi(value.c_str()), 0, 1);
+    else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
+    else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
+    else if (key == "redesigned_ui_colorblind") options.redesigned_ui_colorblind = value == "1";
+    else if (key == "redesigned_ui_defaults") options.redesigned_ui_defaults = value == "1";
+    else if (key == "redesigned_ui_prev_style") options.redesigned_ui_prev_style = std::clamp(std::atoi(value.c_str()), -1, 8);
+    else if (key == "redesigned_ui_prev_view") options.redesigned_ui_prev_view = std::clamp(std::atoi(value.c_str()), -1, 63);
+    else if (key == "redesigned_ui_overlaystyle") {   // side file only: the F1 appearance this build saved
+      const int style = std::atoi(value.c_str());
+      if (style >= 0 && style <= 8) options.overlay_style = style;
+    }
+    return true;
+  };
   // Video > Ray tracing and HDR keys, apart from the main chain below (one else-if chain that long
   // exceeds MSVC's nesting limit).
   auto load_rtx_key = [&options](const std::string& key, const std::string& value) -> bool {
@@ -2449,20 +2481,7 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     if (value.empty()) continue;
     if (source_port::mods::parse_choice(key, value, &options.mod_choices)) continue;
     if (load_rtx_key(key, value)) continue;
-    if (key.compare(0, 13, "redesigned_ui") == 0) {
-      if (key == "redesigned_ui") options.redesigned_ui = value == "1";
-      else if (key == "redesigned_ui_hud") options.redesigned_ui_hud = value != "0";
-      else if (key == "redesigned_ui_pause") options.redesigned_ui_pause = value != "0";
-      else if (key == "redesigned_ui_menus") options.redesigned_ui_menus = value != "0";
-      else if (key == "redesigned_ui_select") options.redesigned_ui_select = value != "0";
-      else if (key == "redesigned_ui_live3d") options.redesigned_ui_live3d = value != "0";
-      else if (key == "redesigned_ui_hud_layout") options.redesigned_ui_hud_layout = std::clamp(std::atoi(value.c_str()), 0, 2);
-      else if (key == "redesigned_ui_hud_size") options.redesigned_ui_hud_size = std::clamp(std::atoi(value.c_str()), 0, 1);
-      else if (key == "redesigned_ui_motion") options.redesigned_ui_motion = std::clamp(std::atoi(value.c_str()), 0, 2);
-      else if (key == "redesigned_ui_delta_chip") options.redesigned_ui_delta_chip = value != "0";
-      else if (key == "redesigned_ui_colorblind") options.redesigned_ui_colorblind = value == "1";
-      continue;
-    }
+    if (load_redesigned_key(key, value)) { redesigned_seen = redesigned_seen || key == "redesigned_ui"; continue; }
     try {
       bool matched = true;
       if (key == "fps") { double rate = std::stod(value); if (rate == -1 || rate == 0 || rate >= 30) options.fps_cap = std::min(rate, 2000.0); }
@@ -2949,6 +2968,21 @@ void load_pc_settings(RenderOptions& options, int& volume) {
     options.true_widescreen = true;
     options.true_aspect = TrueAspect::Wide16_9;
   }
+  // A build without the Redesigned UI (1.0.22 and older) saved this file: it dropped every
+  // "redesigned_ui" key and saved the Redesigned F1 theme (style 8, unknown to it) as 0, the pink
+  // Clean side. The side file this build writes beside it still holds both.
+  if (!redesigned_seen) {
+    std::ifstream side(redesigned_side_path(options.settings_path));
+    std::string line;
+    while (std::getline(side, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      const size_t space = line.find(' ');
+      if (space == std::string::npos) continue;
+      load_redesigned_key(line.substr(0, space), line.substr(space + 1));
+    }
+  }
+  // A Redesigned UI turned on before its defaults existed gets them once (a no-op where they are set).
+  if (options.redesigned_ui) apply_redesigned_ui_defaults(options, true);
   migrate_lightweight(options, lowspec_look);   // files from before the "Lightweight" ladder
   set_lightweight_level(options.lightweight);
 #ifdef GX_DLSS5
@@ -5574,6 +5608,9 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
        << "\nredesigned_ui_motion " << options.redesigned_ui_motion
        << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
        << "\nredesigned_ui_colorblind " << (options.redesigned_ui_colorblind ? 1 : 0)
+       << "\nredesigned_ui_defaults " << (options.redesigned_ui_defaults ? 1 : 0)
+       << "\nredesigned_ui_prev_style " << options.redesigned_ui_prev_style
+       << "\nredesigned_ui_prev_view " << options.redesigned_ui_prev_view
        << "\nstockhudscale " << options.stock_hud_scale
        << "\ndamagehudscale " << options.damage_hud_scale
        << "\nplayernicknames " << (options.show_player_nicknames ? 1 : 0)
@@ -5761,6 +5798,25 @@ static bool write_settings_file_impl(const SettingsState& state, const RenderOpt
   file.close();
   const bool saved = file.good() && replace_settings_file(temporary, path);
   host::log(saved ? "settings: file saved" : "settings: file save failed");
+  if (saved) {   // the Redesigned UI's side file (redesigned_side_path); best effort, never fails the save
+    std::ofstream side(redesigned_side_path(options.settings_path), std::ios::trunc);
+    side << "redesigned_ui " << (options.redesigned_ui ? 1 : 0)
+         << "\nredesigned_ui_hud " << (options.redesigned_ui_hud ? 1 : 0)
+         << "\nredesigned_ui_pause " << (options.redesigned_ui_pause ? 1 : 0)
+         << "\nredesigned_ui_menus " << (options.redesigned_ui_menus ? 1 : 0)
+         << "\nredesigned_ui_select " << (options.redesigned_ui_select ? 1 : 0)
+         << "\nredesigned_ui_live3d " << (options.redesigned_ui_live3d ? 1 : 0)
+         << "\nredesigned_ui_hud_layout " << options.redesigned_ui_hud_layout
+         << "\nredesigned_ui_hud_size " << options.redesigned_ui_hud_size
+         << "\nredesigned_ui_motion " << options.redesigned_ui_motion
+         << "\nredesigned_ui_delta_chip " << (options.redesigned_ui_delta_chip ? 1 : 0)
+         << "\nredesigned_ui_colorblind " << (options.redesigned_ui_colorblind ? 1 : 0)
+         << "\nredesigned_ui_defaults " << (options.redesigned_ui_defaults ? 1 : 0)
+         << "\nredesigned_ui_prev_style " << options.redesigned_ui_prev_style
+         << "\nredesigned_ui_prev_view " << options.redesigned_ui_prev_view
+         << "\nredesigned_ui_overlaystyle " << (state.legacy_presentation ? state.legacy_saved_appearance : options.overlay_style)
+         << '\n';
+  }
   return saved;
 }
 
@@ -9869,10 +9925,23 @@ bool settings_frame(SettingsState& state, RenderOptions& options) {
         ImGui::TextDisabled("Choose the menu layout, colors, and transparency.");
         ImGui::Spacing();
         settings_section("Redesigned UI (Optional)");
-        changed |= settings_toggle("Enable Redesigned UI", &options.redesigned_ui);
+        if (settings_toggle("Enable Redesigned UI", &options.redesigned_ui)) {
+          changed = true;
+          // Its matching F1 theme and True widescreen 16:9 come with it (apply_redesigned_ui_defaults).
+          // While the F11 legacy menu shows, the player's own appearance is held in legacy_saved_appearance.
+          const int shown = options.overlay_style;
+          if (state.legacy_presentation) options.overlay_style = state.legacy_saved_appearance;
+          apply_redesigned_ui_defaults(options, options.redesigned_ui);
+          if (state.legacy_presentation) { state.legacy_saved_appearance = options.overlay_style; options.overlay_style = shown; }
+          state.clean_detail_open = state.dashboard_detail_open = false;
+          state.gd_detail_open = state.radial_detail_open = state.wide_detail_open = false;
+          state.content_anim_tab = -1;
+        }
         if (ImGui::IsItemHovered())
           ImGui::SetTooltip("Optional minimalist UI refresh inspired by \"Melee Redesigned\".\n"
-                            "Off by default so classic Melee stays untouched. Display only (safe online and hidden in Clean Replays).");
+                            "Off by default so classic Melee stays untouched. Display only (safe online and hidden in Clean Replays).\n"
+                            "Turning it on also picks the matching Redesigned settings theme and True widescreen 16:9.\n"
+                            "You can change either afterwards; turning it off puts back what you had.");
         ImGui::BeginDisabled(!options.redesigned_ui);
         changed |= settings_toggle("Match HUD, Timer & Banners", &options.redesigned_ui_hud);
         changed |= settings_toggle("Pause Menu", &options.redesigned_ui_pause);
