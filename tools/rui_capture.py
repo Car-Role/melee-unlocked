@@ -593,7 +593,7 @@ SHOTS = [
 # Review round 1 (docs/redesigned-ui/reviews/round1.md section 5).
 SHOTS += [
     # Motion at 60 Hz: every burst starts two frames before its trigger (f0).
-    ("burst_match", "ready", "match", "hud", "ev:banner=3", -2, "burst", "READY in: band wipe and tracking close"),
+    ("burst_match", "ready", "match", "hud", "ev:banner=3", -2, "burst", "READY in: tracking close, ticks riding the word"),
     ("burst_match", "go_out", "match", "hud", "ev:banner=4", 16, "burst", "GO! holding and leaving (f18 to f53 of GO)"),
     ("burst_match", "go_off", "match", "hud+off", "ev:banner=4", -2, "burst", "Ready -> GO with Motion: Off"),
     ("burst_banner", "time", "match", "low_time", "ev:banner=1", -2, "burst", "TIME! in"),

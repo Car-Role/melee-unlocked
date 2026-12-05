@@ -1539,7 +1539,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
     std::printf("redesigned_ui_test: 4-player HUD + 2 lenses + 4 chips vertices %d\n", hud4_worst_vtx);
     expect(hud4_worst_vtx > 0 && hud4_worst_vtx <= 3000, "H28: 4P HUD + 2 lenses + 4 delta chips stays <= 3k vertices");
 
-    // GO!: 1.7x on frame 0, 1x by frame 7, gone by frame 30; Motion Off draws it at rest at once.
+    // GO! (Open Call): 1.5x on frame 0, 1x by frame 7, gone by frame 30; Motion Off draws it at rest at once.
     MuRedesignedUiSnapshot gos = make_v2_snap(MU_RUI_SCREEN_MATCH);
     gos.active_flags = MU_RUI_FLAG_ENABLED | MU_RUI_FLAG_HUD;
     gos.match_active = 1;
@@ -1557,7 +1557,7 @@ void run_headless_render_tests(const std::string& out_dir, const std::string& is
       return w;
     };
     const float go0 = go_width(0), go7 = go_width(7), go30 = go_width(30);
-    expect(go0 > go7 * 1.5f, "GO! lands at 1.7x and settles to 1x by frame 7");
+    expect(go0 > go7 * 1.35f, "GO! lands at 1.5x and settles to 1x by frame 7");
     expect(go30 == 0.0f, "GO! is never on screen past frame 30");
     mo::set_mode(mo::Mode::Off);
     expect(std::fabs(go_width(0) - go7) < 2.0f, "Motion Off: GO! is at rest on frame 0");

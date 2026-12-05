@@ -42,7 +42,7 @@ Why it is right for this game:
 | Surface | Minimal (never negotiable) | Maximal (the one beat) |
 |---|---|---|
 | Match HUD | No panels in the playfield. Digits, stocks, one name tag per player. Nothing moves unless something happened. | Hit reaction on the digits; stock break. |
-| Match intro | Gone within 500 ms of GO. | GO! at 400u in signal yellow. |
+| Match intro | No panel over the playfield: the call stands under the timer, clear of the spawns (banner B, Open Call). Gone within 500 ms of GO. | GO! at 200u in signal yellow (160u at 4:3 and with more than two players). |
 | Pause | One blade, one command sheet, the frozen frame stays visible. | Viewfinder brackets snapping around the frame. |
 | Character select | Vanilla roster geometry, vanilla hit zones, no decoration on tiles. | Port-colour doors with a 300u ghost numeral and the fighter alive in them (live-3d round 1); READY TO FIGHT band. |
 | Stage select | Legal stages first, one block of facts. | Blueprint schematic of the hovered stage, drawn on, beside the stage itself (live-3d round 1). |
@@ -144,7 +144,8 @@ Roles at 1080p (size / line height in u; tracking in em):
 
 | Role | Font | Size / LH | Tracking | Case | Slant | Used for |
 |---|---|---|---|---|---|---|
-| `display-xxl` | BC 900 | 400 / 0.84 | 0 | upper | yes | GO!, GAME! |
+| `display-xxl` | BC 900 | 400 / 0.84 | 0 | upper | yes | Reserved; no surface uses it since the match banners moved under the timer (6.9, Open Call) |
+| `display-call` | BC 900 | 200 / 0.84 | 0 | upper | yes | GO!, GAME!, TIME! (6.9). 160 at 4:3 and with more than two players |
 | `display-xl` | BC 800 | 150 to 300 / 0.82 | -0.01 | upper | yes | Winner name, stage name, PAUSED |
 | `damage` | BC 800 | 140 / 0.84 | cells | n/a | yes | HUD percent (1v1). 4P: 112 |
 | `display-l` | BC 800 | 92 / 0.86 | 0 | upper | yes | Selected menu row |
@@ -343,12 +344,12 @@ Each entry gives layout, hierarchy, states and the signature. Style frames are n
 ### 6.1 Loading and transitions
 
 - Between screens: the `void` blade sweep of 4.4. No logo, no spinner.
-- Stage load after confirm (`sss_loading`). Frame: `mockups/loading.html`. Mockup round 1 moved the band: it used to sit at the chosen card's height and then jump to the READY banner's position; it is now **the READY band itself** (6.9: 200u high at y 440, full width plus bleed, `ink-900` 90%, 2u `paper` edges, the same port-colour end-caps), so from confirm to GO one object stays put and only its words change.
+- Stage load after confirm (`sss_loading`). Frame: `mockups/loading.html`. Mockup round 1 moved the band: it used to sit at the chosen card's height and then jump to the READY banner's position. It is 200u high at y 440, full width plus bleed, `ink-900` 90%, 2u `paper` edges, with port-colour end-caps. It sits over a still picture, not over play, so it keeps its weight. Banner B (Open Call, 6.9) took the band out of the match: when the match starts, the band leaves with the loading screen and READY is called under the timer, without a backing.
   - On confirm the stage-select content (hero block, schematic, cards, tools, footer) leaves in 80 ms; the full-bleed preview of the chosen stage stays, under a `void` 58% scrim and the grid. The band wipes in from the left (`base`, `snap`), its moving edge on the slant.
   - Live-3d round 1: the preview is the chosen stage's **stage picture** (6.7), exactly where stage select was showing it, so the stage itself stands above the band (its ledge line at y 322) and only the scrim arrives. The picture does not breathe here. Without a picture the enlarged disc preview stays, as before.
   - In the band, left at x 196: the stage name in `display-xl` 150u, `paper`, (12, 12) shadow. Right, ending at x 1724: `mono` "LOADING STAGE" with the legality word at the far end of the line, and under it a 320u, 8u-high indeterminate scan bar (`signal`, 26% wide, 1.4 s, `swift`) on an `ink-600` track.
   - Above the band, at the 110u margins: each side's name tag (port chip, tag in `title` 24u, character in `label`), on `ink-900` with a (6, 6) shadow. 1v1 shows P1 left and P2 right; other modes show the tags in port order from the left. Under the band, one `mono` line: mode left, rules right.
-  - When the game reports the stage ready the name and the loader are replaced by "READY" on the same frame; the band does not move, resize or re-wipe.
+  - When the game reports the stage ready the name and the loader are replaced by "READY" on the same frame; the band does not move, resize or re-wipe. In the match itself READY is the outlined word of 6.9.
 - Anything longer than 400 ms must show the scan bar and a noun ("LOADING STAGE", "CONNECTING"). A bare spinner is never enough.
 
 ### 6.2 Title
@@ -523,12 +524,14 @@ These are drawn natively today by `mu_ranked_setup.c`, `mu_ranked_reveal.c`, `mu
 
 Frames: `mockups/hud.html#ready`, `#go`, `#intro`. Driven by `match_banner` and `match_banner_frame`; timings below are in game frames at 60 Hz. Hidden entirely when `MU_RUI_HUD_PREF_NO_GO_TEXT` is set.
 
-- **READY**: a band 200u high at y 440, full width plus bleed, `ink-900` 90% with 2u `paper` edges and a 220u striped end-cap in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). "READY" in BC 800 148u, tracking 0.14em. In: band wipes from the left and the tracking closes from 0.4em, 12 frames. Out: band wipes off to the right in 6 frames as GO lands. The moving edge of every wipe leans 10 degrees like the blades; no wipe cuts on a vertical (round 2).
-- **GO!**: `display-xxl` 400u, `signal`, 14u `void` outline, (14, 14) shadow. The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). Both scale with the type (4:3: 320u type, 11u outline, (11, 11) shadow). Frame 0 at scale 1.7; scale 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant (`exit`). Never on screen past frame 30.
-- **GAME!**: same construction in `paper`, with a 16u underline (13u at the 4:3 size; round 2, was 12u) in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, 16u below the baseline, as wide as the word. Round 2: a tag-style chip, 44u high and outlined, is docked at the underline's left end with the winner's port label ("P1", "CP3", or the team name), because colour alone fails the grayscale test of principle 3. Holds as long as the game holds.
+Banner B, "Open Call" (2026-12-05; Carl: the old 200u band was "too heavy and obstructs people's view"). No backing at all: every banner is outlined type with a hard shadow, built like the damage digits, in the strip between the timer (y 30 to 98) and the fighters, y 112 to 280. Nothing is drawn below y 280 except GAME!'s winner chip once play has stopped. Input is never blocked; every call is at full strength on its frame 0 in every motion mode.
+
+- **READY**: "READY" in BC 800 112u, `paper`, tracking 0.14em, 6u `void` outline, (6, 6) hard shadow, centred, baseline y 212 (cap top y 134). A port tick each side, 44u from the word: cap height, 40u solid, 8u gap, 8u stripe (the stripe nearest the word), 3u `void` outline, (6, 6) shadow, in each side's port colour (1v1: P1 left, P2 right; otherwise `paper`). The ticks are the old band's end-caps, moved to the word. In (Full): the word is at full alpha on frame 0 at tracking 0.40em, closing to 0.14em by frame 11 (`snap`); the ticks ride its ends. Reduced and Off: at rest on frame 0. 4:3: unchanged.
+- **GO!**: BC 900 200u (`display-call`), `signal`, 8u `void` outline, (8, 8) shadow, centred, cap box y 126 to 266. The outline is the visible width outside the glyph and always equals the shadow offset (the same rule as the damage digits: 6u and (6, 6)). 4:3, and any match with more than two players (a fighter can stand on a high platform under the timer): 160u type, 6u outline, (6, 6) shadow, cap box y 126 to 238. On GO's frame 0 the READY word is gone; the ticks travel 60u outward and fade over frames 0 to 6 (`exit`). Full: GO! at scale 1.5, 1.0 by frame 7 (`snap`); holds to frame 22; leaves by frame 30 sliding 60u along the slant, scaling to 1.06 and fading (`exit`). Reduced: GO! at rest on frame 0, the ticks fade in place over 5 frames, GO! fades over frames 25 to 30. Off: GO! at rest on frame 0, no ticks, gone at frame 30. Never on screen past frame 30.
+- **GAME!**: the GO! construction in `paper`, same size and cap box, with a 10u underline (8u at 160u) 10u below the baseline in the winner's port colour (team colour in teams; a CPU winner uses its port colour, never gray) when the winner can be read from the snapshot. The underline is a blade with a 3u `void` outline, as wide as the word. A tag-style chip, 32u high and outlined (26u at 160u), is docked at the underline's left end with the winner's port label ("P1", "CP3", or the team name), because colour alone fails the grayscale test of principle 3. Frame 0 at scale 1.5 in Full, at rest otherwise. Holds as long as the game holds.
 - **TIME!**: as GAME!, without an underline and with nothing beneath it. (Round 1 removed the 96u timer digits: at TIME! they can only read 00:00.00, and the timer at the top already says so.)
-- **SUDDEN DEATH**: the READY band in `danger` with hatch end-caps; text `paper`.
-- **COMPLETE / FAILURE** (1-P): the READY band with `ok` or `danger` end-caps.
+- **SUDDEN DEATH**: the READY construction, "SUDDEN DEATH" (about 980u wide), with `danger` ticks hatched in `void`. A long word never opens its tracking wider than the picture holds (4:3).
+- **COMPLETE / FAILURE** (1-P): the READY construction with `ok` or `danger` ticks.
 - Final five seconds: the timer does its per-second tick (6.10); no giant numerals over the playfield.
 
 ### 6.10 Match HUD
