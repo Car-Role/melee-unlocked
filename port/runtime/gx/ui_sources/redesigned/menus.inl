@@ -1559,6 +1559,8 @@ inline void draw_fighter_animated_shadowed(ImDrawList* dl, assets::DiscAssetBank
   assets::DiscAssetBank::AnimNextFrame next;
   ImTextureData* tex = bank.animated_portrait(ckind, costume, (float)ImGui::GetTime(), &uv0, &uv1,
                                               animate && mo::full(), large, &next);
+  // A big figure whose 3D still is not in yet shows nothing (not the stand-in): it appears as 3D.
+  if (large && !tex && bank.has_source()) return;
   draw_fighter_portrait_shadowed(dl, tex, a, b, u, alpha, shadow_u, rim_col, uv0, uv1);
   if (tex && next.blend > 0.004f && assets::art_fade(tex, nullptr) >= 1.0f) {
     draw_fighter_portrait_shadowed(dl, tex, a, b, u, alpha * next.blend, 0.0f, rim_col, next.uv0, next.uv1);
@@ -1805,7 +1807,10 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
         draw_fighter_animated_shadowed(dl, bank, ckind, show_cost, wa, wb, u, fig_alpha, 8.0f, p_bright,
                                        cp.locked != 0 && live_on, false, port_idx);
         // Locked in: bake the other costumes' portraits and swatches now, so X/Y cycling is instant
-        if (cp.locked) bank.prefetch_fighter_costumes(ckind);
+        if (cp.locked) {
+          bank.prefetch_fighter_costumes(ckind);
+          bank.prefetch_rendered_still(ckind, cp.costume);   // the VS splash's 3D figure, ready on its first frame
+        }
       }
 
       // Series eyebrow + 78u slanted character name IN FRONT of fighter (DIRECTION 6.5)

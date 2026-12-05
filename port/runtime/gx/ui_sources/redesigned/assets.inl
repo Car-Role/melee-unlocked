@@ -1672,6 +1672,28 @@ class DiscAssetBank {
     return e->tex.get();
   }
 
+  // The fighter's 3D posed still (the rendered slot), for the big VS splash figures: nullptr while it
+  // is on its way, so the splash never shows the costume art first (owner 2026-12-05: it flashed the
+  // portrait, then the 3D model). Without HD assets it is the plain portrait.
+  ImTextureData* rendered_still(int ckind, int costume) {
+    if (!hd_assets_enabled()) return csp_portrait(ckind, costume);
+    CachedTex* e = csp_entry(ckind, costume, kQueueHigh, true);
+    if (!e) return nullptr;
+    if (e->promotable && e->hd_job) HdAssetWorker::get().promote(e->hd_job);
+    e->promotable = false;
+    poll_pending(*e);
+    if (e->hd_job != nullptr || e->upscale != nullptr) return nullptr;
+    touch(*e);
+    return e->tex.get();
+  }
+
+  // Queues (ckind, costume)'s 3D posed still in the background (the select, on lock-in), so the VS
+  // splash has it on its first frame. Cached on disk after the first time.
+  void prefetch_rendered_still(int ckind, int costume) {
+    if (!has_source() || !hd_assets_enabled() || hd_assets_sync()) return;
+    csp_entry(ckind, costume, kQueueNormal, true);
+  }
+
   // Host-side live animated 3D fighter loop (0.000 ms sim cost, all 4 doors, all 26 fighters + Sheik + mods):
   // Returns the idle sheet (one whole loop of the fighter's idle at the game's speed) + the (uv0, uv1)
   // of the frame for `time_sec`, falling back seamlessly to the static 512x640 HD portrait (uv0=(0,0),
@@ -1691,7 +1713,8 @@ class DiscAssetBank {
     if (uv1) *uv1 = ImVec2(1.0f, 1.0f);
     if (next) *next = AnimNextFrame{};
     if (!has_source() || ckind < 0 || ckind >= 26) return nullptr;
-    ImTextureData* fallback = csp_portrait(ckind, costume);
+    // The big figures (VS splash) fall back on the 3D posed still, never the costume art.
+    ImTextureData* fallback = large ? rendered_still(ckind, costume) : csp_portrait(ckind, costume);
     if (!animate || !hd_assets_enabled()) return fallback;
 
     const int c = std::clamp(costume, 0, 5);
