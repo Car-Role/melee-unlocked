@@ -15,8 +15,10 @@ class WiringTest(unittest.TestCase):
                 source = path.read_text(encoding='utf-8-sig')
                 for match in re.finditer(r'([\w:]*getenv)\("(MELEE_TEST_[A-Z0-9_]+|MELEE_SNAPSHOT_EXCLUDE)"\)', source):
                     sites += 1
-                    expected = 'host::test_env::getenv' if path.suffix == '.cpp' else 'mu_test_getenv'
-                    self.assertEqual(match[1], expected, f'{path.relative_to(ROOT)}: {match[2]}')
+                    # A header may be C (the game's shims: mu_test_getenv) or C++ (host::test_env::getenv);
+                    # a C header cannot name the C++ policy, so either is the policy.
+                    expected = ('host::test_env::getenv',) if path.suffix == '.cpp' else ('mu_test_getenv', 'host::test_env::getenv')
+                    self.assertIn(match[1], expected, f'{path.relative_to(ROOT)}: {match[2]}')
         self.assertGreaterEqual(sites, 75)
 
     def test_parent_and_host_callback_wiring(self):
