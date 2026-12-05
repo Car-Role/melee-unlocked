@@ -755,7 +755,10 @@ def settings_text(mode, res, aspect, backend="d3d12"):
         "truewsaspect %d" % (3 if aspect == "fit" else 0),
         "overlaystyle %d" % (8 if on else 0),
         "redesigned_ui %d" % on, "redesigned_ui_hud 1", "redesigned_ui_pause 1",
-        "redesigned_ui_menus 1", "redesigned_ui_select 1", ""])
+        "redesigned_ui_menus 1", "redesigned_ui_select 1",
+        # The harness picks its own aspect and theme: the Redesigned UI's one-time defaults
+        # (16:9, its F1 theme; apply_redesigned_ui_defaults) must not replace them.
+        "redesigned_ui_defaults 1", ""])
 
 
 def snapshot_bin(exe, dest):
@@ -894,6 +897,7 @@ class Runner:
             shutil.rmtree(d)
         (d / "user").mkdir(parents=True)
         extra_settings = ["%s %s" % (k[len("RUI_SETTING_"):], v) for k, v in env_extra.items() if k.startswith("RUI_SETTING_")]
+        extra_settings += [kv.replace("=", " ", 1) for kv in self.args.setting]   # --setting, last: it wins
         (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect, self.args.backend) + "\n".join(extra_settings) + "\n")
         (d / "script.txt").write_text(script.text())
         env = os.environ.copy()
@@ -944,7 +948,8 @@ class Runner:
     def settings_window(self, mode, png):
         d = self.work / mode / "settings_window"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect))
+        (d / "settings.ini").write_text(settings_text(mode, self.args.res, self.args.aspect) +
+                                        "".join(kv.replace("=", " ", 1) + "\n" for kv in self.args.setting))
         env = {k: v for k, v in os.environ.items() if not k.startswith("MELEE_TEST_")}
         env["MELEE_TEST_SETTINGS_SHOT"] = str(d / "shot.bmp")
         cmd = [str(self.exe), "--settings-window", "--settings-path", str(d / "settings.ini"),
@@ -1103,6 +1108,8 @@ def main():
     ap.add_argument("--stage", choices=sorted(STAGE_VARIANTS),
                     help="play every match route on this stage instead of Battlefield (e.g. ys, dl, fod)")
     ap.add_argument("--exe", type=Path)
+    ap.add_argument("--setting", action="append", default=[], metavar="KEY=VALUE",
+                    help="add a settings line to every run, after the harness's own (it wins); repeatable")
     ap.add_argument("--package", action="store_true",
                     help="--exe is in a release folder: run from its copy (cwd there) so the package's own assets are used")
     ap.add_argument("--iso", type=Path)
