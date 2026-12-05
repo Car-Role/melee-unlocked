@@ -454,7 +454,7 @@ States:
 - Handicap (`handicap_active`): same control, labelled "HANDICAP", shown in place of the name tag while held.
 - Name tag picker (`tag_dropdown_open`): a plate grows upward from the bottom bar, up to eight rows of `title` 26u, selected row inverted to port colour, a 3u scroll rail at right when the list overflows.
 - Teams (`css_is_teams`): the door palette is the team's colour; the port chip still prints P1 to P4; a 46u team blade in the top bar cycles colour.
-- Door open (N/A): no field colour; `ink-500` outline, hatch at 22%, ghost numeral at 14%, "OPEN SLOT" and how to join.
+- Door open (N/A): no field colour; `ink-500` outline, hatch at 22%, ghost numeral at 14%. No words in the door: the header's N/A control is its label. How to add a player is said once, in the seam, when the match cannot start.
 - Online, 1-P and training variants: `css_door_count` doors at the left; remaining width belongs to the online console (6.6) or, for 1-P modes, a plate with stock and difficulty controls drawn like the rules blade.
 - MEX builds (`css_is_mex`): vanilla, whole screen.
 

@@ -1615,7 +1615,8 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
   // ---- FIELD (304u) ----
   dl->PushClipRect(f0, f1, true);
   if (is_open) {
-    // Open Slot (DIRECTION 6.5): ink-500 outline, diagonal hatch 22%, ghost numeral 14%, OPEN SLOT
+    // Open Slot (DIRECTION 6.5): ink-500 outline, diagonal hatch 22%, ghost numeral 14%. No words: the
+    // header's N/A control is the door's label, and how to add a player is said once, in the seam.
     theme::hatch(dl, f0, f1, 1.5f * u, 23.0f * u, tok::ink500(0.22f * enter_alpha), (f0.y + f1.y) * 0.5f);
     dl->AddRect(f0, f1, tok::ink500(enter_alpha), 0.0f, 0, g.stroke(1.0f));
     char num_s[4];
@@ -1623,23 +1624,6 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
     Type nt = theme::role(f, Role::DisplayXXL, u, 300.0f);
     theme::draw_text(dl, nt, ImVec2(f0.x + 6.0f * u, f0.y + theme::ascent(nt.font, nt.px) - 34.0f * u),
                      tok::haze(0.14f * enter_alpha), num_s);
-    const Type ot = theme::role(f, Role::Title, u, 30.0f);
-    const float ow = measure_type(ot, "OPEN SLOT");
-    const float oy = f0.y + (f1.y - f0.y) * 0.55f;
-    theme::draw_text(dl, ot, ImVec2(std::round((f0.x + f1.x - ow) * 0.5f), std::round(oy)),
-                     tok::mist(enter_alpha), "OPEN SLOT");
-    const Type mt = theme::role(f, Role::Mono, u, 12.0f);
-    TextOpts mo_o; mo_o.tracking = mt.tracking; mo_o.upper = true;
-    const char* j1 = g.is_narrow ? "SELECT N/A TO ADD" : "SELECT N/A TO ADD A PLAYER OR A CPU";
-    const float jw = measure_type(mt, j1, mo_o);
-    theme::draw_text(dl, mt, ImVec2(std::round((f0.x + f1.x - jw) * 0.5f), std::round(oy + 24.0f * u)),
-                     tok::haze(enter_alpha), j1, mo_o);
-    if (g.is_narrow) {
-      const char* j2 = "A PLAYER OR A CPU";
-      const float jw2 = measure_type(mt, j2, mo_o);
-      theme::draw_text(dl, mt, ImVec2(std::round((f0.x + f1.x - jw2) * 0.5f), std::round(oy + 40.0f * u)),
-                       tok::haze(enter_alpha), j2, mo_o);
-    }
   } else {
     // Active Door Field: 1. gradient -> 2. halftone -> 3. ghost numeral -> 4. fighter + shadow -> 5. series+name -> 6. flash
     draw_port_gradient_rect(dl, f0, f1, p_bright, p_deep);
@@ -1754,9 +1738,7 @@ inline void draw_port_door(ImDrawList* dl, const theme::Fonts& f, assets::DiscAs
     const float mcap = theme::cap_height(mt.font, mt.px);
 
     if (is_open) {
-      const float ew = measure_type(mt, "EMPTY", mo_o);
-      theme::draw_text(dl, mt, ImVec2(std::round(d1.x - 16.0f * u - ew), std::round(bmid + mcap * 0.5f)),
-                       tok::haze(enter_alpha), "EMPTY", mo_o);
+      // No words in an open door's bar (6.5). The branch stays so an open door never takes the HMN one.
     } else if ((is_cpu || cp.handicap_active != 0) && !is_ranked_face) {
       const bool is_hc = (cp.handicap_active != 0);
       const int val = std::clamp<int>(is_hc ? cp.handicap_level : cp.cpu_level, 1, 9);
@@ -3533,9 +3515,9 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
   }
 
   // ---- LAYER 3: Seam Status Line OR Signal Yellow READY TO FIGHT Band (y 544..600) ----
-  int active_cnt = 0, locked_cnt = 0, first_waiting = -1;
+  int active_cnt = 0, locked_cnt = 0, first_waiting = -1, open_cnt = 0;
   for (int p = 0; p < doors; ++p) {
-    if (snap.css_ports[p].kind == 3) continue;
+    if (snap.css_ports[p].kind == 3) { ++open_cnt; continue; }
     ++active_cnt;
     if (snap.css_ports[p].locked) ++locked_cnt;
     else if (first_waiting < 0) first_waiting = p;
@@ -3597,8 +3579,9 @@ inline void draw_css(ImDrawList* dl, const theme::Fonts& fonts, assets::DiscAsse
     lx += theme::draw_text(dl, mt, ImVec2(std::round(lx + 10.0f * u), std::round(smid + mcap * 0.5f)),
                            tok::haze(), "LOCKED IN", mo_o) + 24.0f * u;
 
-    char rmsg[32];
+    char rmsg[48];
     if (first_waiting >= 0) std::snprintf(rmsg, sizeof rmsg, "WAITING FOR P%d", first_waiting + 1);
+    else if (open_cnt > 0 && !snap.css_is_online) std::snprintf(rmsg, sizeof rmsg, "SELECT N/A TO ADD A PLAYER OR A CPU");
     else std::snprintf(rmsg, sizeof rmsg, "SELECT FIGHTER");
     const float rw = ms::measure_type(mt, rmsg, mo_o);
     const float rx = x_right - rw;
