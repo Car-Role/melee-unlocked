@@ -50,6 +50,13 @@ int main() {
   CHECK(!plan(setup_of(setup_frame()), "cpu:1").ok);      // a CPU is nobody's seat
   json f = setup_frame(); f["inputDelay"] = 4;
   CHECK(plan(setup_of(f), "human-a").input_delay == 4);
+  json v2frame = setup_frame();
+  v2frame["mode"] = "ffa";
+  Incoming v2incoming = decode(v2frame, Profile::FriendsV2);
+  CHECK(v2incoming.op == Op::Setup && !v2incoming.why && v2incoming.setup.mode == "ffa");
+  CHECK(plan(v2incoming.setup, "human-a", {}, {}, Profile::FriendsV2).ok);
+  v2incoming.setup.mode = "squad";
+  CHECK(!plan(v2incoming.setup, "human-a", {}, {}, Profile::FriendsV2).ok);  // Squad mode needs its frozen rules and two seats
 
   // Refused setups: the game never builds a match the room could not have frozen.
   f = setup_frame(); f["seats"].erase(1); f["seats"].erase(1);
@@ -185,6 +192,16 @@ int main() {
   CHECK(setup_digest(p) != setup_digest(plan(setup_of(f), "human-a")));
   f = setup_frame(); f["seed"] = 8;
   CHECK(setup_digest(p) != setup_digest(plan(setup_of(f), "human-a")));
+  Plan synced_rules = p;
+  synced_rules.rules_x_on = true; synced_rules.rules_x_revision = 1;
+  synced_rules.rules_x = {{0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 10, 0}};
+  CHECK(setup_digest(synced_rules) != setup_digest(p));
+  Plan next_rules_revision = synced_rules; ++next_rules_revision.rules_x_revision;
+  CHECK(setup_digest(next_rules_revision) != setup_digest(synced_rules));
+  Plan changed_items = synced_rules; changed_items.rules_x[1] = 0x01;
+  CHECK(setup_digest(changed_items) != setup_digest(synced_rules));
+  Plan code_rules = synced_rules; code_rules.code_match = true;
+  CHECK(setup_digest(code_rules) == setup_digest(p));    // Arena/Pro-AI code matches keep their existing rules path
   // Key order on the wire never matters (Rooms compares canonically too).
   json shuffled = json::parse(R"({"stage":31,"seed":7,"rules":{"pause":false,"minutes":5,"stocks":3,"mode":"stock","friendlyFire":true,"teams":false},
     "seats":[{"team":0,"color":1,"char":2,"name":"A","id":"human-a","kind":"human","port":0,"seat":2},
@@ -197,6 +214,8 @@ int main() {
   auto make = [](const std::string& v) { return "mu-" + v + "-mod-0123456789abcdef"; };
   std::string c = compatibility("0.9.105", make);
   CHECK(c == "friends-lobby-1:mu-0.9.105-mod-0123456789abcdef");
+  const std::string c2 = compatibility("1.0.57", make, Profile::FriendsV2);
+  CHECK(c2 == "friends-lobby-2:mu-1.0.57-mod-0123456789abcdef");
   const std::string long_a(40, 'a');
   std::string long_b = long_a; long_b.back() = 'b';
   const std::string ca = compatibility(long_a, make), cb = compatibility(long_b, make);
@@ -208,7 +227,7 @@ int main() {
   CHECK(ch.size() <= 64 && ch.rfind("friends-lobby-1:mu-k", 0) == 0);
   CHECK(compatibility("1", huge) != compatibility("2", huge));
   CHECK(compatibility("1", [](const std::string&) { return std::string(); }).empty());
-  for (const std::string& k : {c, ca, cb, ch}) {
+  for (const std::string& k : {c, c2, ca, cb, ch}) {
     CHECK(yougame::friends::lobby_compatibility(k));
   }
 
@@ -308,6 +327,42 @@ int main() {
   CHECK(mu_friends_lobby_verdict(0, 0, 0, 0) == 0);               // still waiting
   CHECK(mu_friends_lobby_verdict(0, 0, 0, 1) == -1);              // never sent one
   CHECK(std::strlen(MU_FRIENDS_LOBBY_OLD_BUILD_TEXT) < 100);
+
+  // ---- six seats (Triples): a six-port plan, its block (players 5 and 6) and its finish ----
+  {
+    json s6 = setup_frame(true);
+    s6["seats"] = json::array();
+    const int chars[6] = {2, 20, 12, 19, 0, 15};
+    for (int k = 0; k < 4; ++k)
+      s6["seats"].push_back({{"seat", k}, {"port", k}, {"kind", "human"}, {"id", "h" + std::to_string(k)}, {"name", "P"},
+                             {"char", chars[k]}, {"color", 0}, {"team", k % 2}});
+    for (int k = 4; k < 6; ++k)
+      s6["seats"].push_back({{"seat", k}, {"port", k}, {"kind", "cpu"}, {"id", "cpu:" + std::to_string(k)}, {"name", "CPU"},
+                             {"char", chars[k]}, {"color", 0}, {"team", k % 2}, {"level", 9}});
+    Plan p6 = plan(setup_of(s6), "h3");
+    CHECK(p6.ok && p6.ports == 6 && p6.humans == 4 && p6.local_port == 3 && p6.port[5].kind == Kind::Cpu);
+    CHECK(!plan(setup_of(s6), "h3", {}, {}, Profile::Doubles).ok);   // Doubles is four
+    std::vector<uint8_t> block(kBlock, 0x5A);
+    CHECK(apply(p6, block.data(), block.size()));
+    CHECK(rec(block, 4)[1] == 1 && rec(block, 5)[1] == 1 && rec(block, 5)[0] == 15 && rec(block, 4)[0xF] == 9);
+    CHECK(rec(block, 4)[0x9] == 0 && rec(block, 5)[0x9] == 1 && rec(block, 3)[1] == 0);
+    std::vector<uint8_t> small(0x60 + 4 * 0x24, 0);
+    CHECK(!apply(p6, small.data(), small.size()));             // six ports need the six records
+    // Then a three-port match on the same block: players 5 and 6 are nobody again.
+    Plan p3 = plan(setup_of(setup_frame()), "human-b");
+    CHECK(apply(p3, block.data(), block.size()) && rec(block, 4)[1] == 3 && rec(block, 5)[1] == 3);
+    // The finish: six placements rank all six; Teams with only a winner put the winner's team first.
+    Outcome o;
+    o.has_placements = true;
+    const int places[6] = {3, 0, 2, 1, 5, 4};
+    for (int k = 0; k < 6; ++k) o.placements[k] = places[k];
+    json fin = finish_report(p6, o);
+    CHECK(!fin.value("void", false) && fin["ranking"] == json({"h1", "h3", "h2", "h0", "cpu:5", "cpu:4"}));
+    Outcome w;
+    w.winner = 3; w.end_method = 2;
+    fin = finish_report(p6, w);
+    CHECK(fin["ranking"] == json({"h1", "h3", "cpu:5", "h0", "h2", "cpu:4"}));
+  }
   std::printf("ok\n");
   return 0;
 }

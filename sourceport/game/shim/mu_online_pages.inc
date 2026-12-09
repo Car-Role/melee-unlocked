@@ -74,9 +74,17 @@ static int pages_start(void)
     return 0;
 }
 
+static int pages_unranked_stepped;   /* the player moved Unranked's slider since the game started */
 static int pages_unranked_value(void)
 {
     if (agent_copy) return 0;
+    /* A remembered YouGame or Both on Slippi's page, while YouGame is not signed in and Slippi is:
+     * Slippi Unranked (player report 11-26: that page showed only "Unranked", refused with "YouGame is
+     * not signed in", and a Slippi-only player could not play Unranked at all). YouGame's page keeps
+     * its own queue. A choice made on the slider this session still stands. */
+    if (slippi_submenu && unranked_val >= 0 && unranked_val < 2 && !pages_unranked_stepped &&
+        !(yg_flags & YG_ROWS_OPEN) && slp.app_state == MU_SLP_APP_LOGGED_IN)
+        return 2;
     return unranked_val >= 0 ? unranked_val : slippi_submenu ? 2 : 0;
 }
 /* The hovered row's service is Slippi's (Unranked follows its slider; Both counts as YouGame's here,
@@ -90,6 +98,10 @@ static int pick_slippi(void)
 
 static int pages_label_of(int option, int page)
 {
+    if (lobby_page) {   /* the Lobbies page: its rows' own labels (mu_lobby_page.inc) */
+        if (option >= MU_SLP_OPT_LOBBY0 && option < MU_SLP_OPT_LOBBY0 + 4) return MP_L_LOBBY0 + (option - MU_SLP_OPT_LOBBY0);
+        if (option == MU_SLP_OPT_FRIENDS) return MP_L_LOBBY_CREATE;
+    }
     switch (option) {
     case MU_SLP_MODE_RANKED:   /* YouGame's only: no Slippi Ranked in this build. Its slider: Ranked | Ranked Doubles */
         return pages_ranked_doubles(option) ? MP_L_YG_DOUBLES_RANKED : MP_L_YG_RANKED;
@@ -258,13 +270,14 @@ static void pages_flip(int to_start)
     slp.force_clear = 1;
 }
 
-/* Left / right on Unranked: one step along YouGame | Both | Slippi (remembered). */
+/* Left / right on Unranked: one step along YouGame | Both | Slippi (remembered), round from either end so both
+ * arrows always mean something (player report 11-29: the lone arrow read as a stray line). */
 static void pages_unranked_step(int dir)
 {
-    const int v = pages_unranked_value() + dir;
+    const int v = (pages_unranked_value() + (dir > 0 ? 1 : 2)) % 3;
     static const char* const names[] = { "YouGame Unranked", "Both Unranked", "Slippi Unranked" };
-    if (v < 0 || v > 2) return;
     unranked_val = v;
+    pages_unranked_stepped = 1;
     pages_save((u8) (0x46 + v));
     OSReport("online menu: Unranked slider: %s\n", names[v]);
     pages_refresh = 1;
@@ -298,11 +311,12 @@ static int pages_ranked_doubles(int option)
 {
     return option == MU_SLP_MODE_RANKED && doubles_ranked && !agent_copy && pages() && !slippi_submenu;
 }
-/* Left / right on Ranked: Ranked | Ranked Doubles (owner 11-23). Every session starts on Ranked. */
+/* Left / right on Ranked: Ranked | Ranked Doubles (owner 11-23), either arrow flips it (a pair of arrows like
+ * Unranked's). Every session starts on Ranked. */
 static void pages_doubles_step(int dir)
 {
-    const int want = dir > 0;   /* right: Ranked Doubles */
-    if (want == doubles_ranked) return;
+    const int want = !doubles_ranked;
+    (void) dir;
     doubles_ranked = want;
     OSReport("online menu: Ranked slider: %s\n", want ? "Ranked Doubles" : "Ranked");
     pages_refresh = 1;
@@ -425,7 +439,7 @@ static void pages_arrows_place(HSD_JObj* j, int v, int last)
         HSD_JObjSetTranslateY(part, PAGES_ARROW_Y + ya + ly - PAGES_ARROW_K * sl);
         HSD_JObjSetTranslateZ(part, PAGES_ARROW_Z);
         HSD_JObjSetScaleX(part, sl); HSD_JObjSetScaleY(part, sl);
-        if (v > 0) HSD_JObjClearFlagsAll(part, JOBJ_HIDDEN); else HSD_JObjSetFlagsAll(part, JOBJ_HIDDEN);
+        HSD_JObjClearFlagsAll(part, JOBJ_HIDDEN);   /* both always: the sliders go round (11-29) */
     }
     part = NULL;
     lb_80011E24(j, &part, 14, -1);                 /* points right */
@@ -434,7 +448,8 @@ static void pages_arrows_place(HSD_JObj* j, int v, int last)
         HSD_JObjSetTranslateY(part, PAGES_ARROW_Y + ya + PAGES_ARROW_K * s);
         HSD_JObjSetTranslateZ(part, PAGES_ARROW_Z);
         HSD_JObjSetScaleX(part, s); HSD_JObjSetScaleY(part, s);
-        if (v < last) HSD_JObjClearFlagsAll(part, JOBJ_HIDDEN); else HSD_JObjSetFlagsAll(part, JOBJ_HIDDEN);
+        HSD_JObjClearFlagsAll(part, JOBJ_HIDDEN);
+        (void) v; (void) last;
     }
 }
 /* data: the menu object running now (its tree is alive). show: the arrows on its Unranked row; any
@@ -462,9 +477,12 @@ static void pages_arrows_show(MainMenuData* data, int show)
         row = mu_online_menu_row(pages(), slippi_submenu, MU_SLP_MODE_UNRANKED);
         /* Hang from joint 1 (the plate group), appended after its own children so the cursor's
          * depth-first part indices (labels, highlight) stay what the menu expects. */
-        plate = pages_row_group(data, row);
+        /* Only on the highlighted row, where Left/Right works (player report 11-29: an arrow at the end of rows
+         * that were not even selected read as a stray line Slippi's menu does not have). */
+        const int hovered = mn_804A04F0.hovered_selection;
+        if (row == hovered) plate = pages_row_group(data, row);
         doubles_row = pages_ranked_row();
-        if (doubles_row >= 0) doubles_plate = pages_row_group(data, doubles_row);
+        if (doubles_row >= 0 && doubles_row == hovered) doubles_plate = pages_row_group(data, doubles_row);
     }
     for (i = 0; i < 10; ++i) {   /* every row slot of this object (its own page's rows) */
         HSD_JObj *slot = data->tree[4 + i], *group = NULL;
@@ -485,6 +503,7 @@ static void pages_arrows_show(MainMenuData* data, int show)
  * YouGame, Doubles' home is the app's, and Squad Strike has no Y friend invite. */
 static const char* pages_row_words(int option)
 {
+    if (lobby_page) return lobby_row_words(option);
     /* UI audit previews (mu_test_ui.h). A1: the Z hint is beside the heading, so each line is short
      * enough for the game's own letter width. A2: the hint stays, each line shortened to fit it. */
     if (mu_ui_fix("A2")) {
@@ -519,7 +538,9 @@ static const char* pages_row_words(int option)
     if (ranked_supported || slippi_submenu) return NULL;
     switch (option) {
     /* Over the local channel (split_friends) Friends is the app's friend flow, with the app's words. */
-    case MU_SLP_OPT_FRIENDS: return split_friends() ? "Invite a friend to play." : "Play a friend by code.";
+
+    /* Under the launcher (owner 12-03, one route): this row opens your own room; friends type your code or name. */
+    case MU_SLP_OPT_FRIENDS: return split_friends() ? "Invite a friend to play." : split_layout() ? "Friends join you by code or name." : "Play a friend by code.";
 #ifdef MELEE_DOUBLES
     case MU_SLP_OPT_DOUBLES: return "Play 2v2, alone or with a friend.";
 #endif
@@ -535,13 +556,14 @@ static const char* pages_line(int row)
     const int brief = mu_ui_fix("A1") || mu_ui_fix("A2");
     if (pages_notice != NULL && row == pages_notice_row)
         return brief && !strcmp(pages_notice, "Sign in to YouGame to play online.") ? "Sign in to YouGame first." : pages_notice;
+    { const char* beta = yg_beta_line(row); if (beta != NULL) return beta; }
     if (mu_slippi_menu_option(row) == MU_SLP_MODE_UNRANKED && pages_unranked_value() == 1)
         return brief ? "Search both services." : "Searching YouGame and Slippi.";
     return NULL;
 }
 static const char* pages_hint(void)
 {
-    if (agent_copy || mu_ui_fix("A1")) return NULL;
+    if (agent_copy || mu_ui_fix("A1") || lobby_page) return NULL;
     return pages_shown() ? "  Z: YouGame" : "  Z: Slippi";
 }
 /* Preview A1: "Z: Slippi" / "Z: YouGame" in the description's own lettering, small, in the free right
@@ -579,6 +601,11 @@ static void pages_describe(HSD_Text* text, int row)
 {
     const char* line = pages_line(row);
     const char* own = line ? NULL : pages_row_words(mu_slippi_menu_option(row));
+    if (lobby_page) {   /* the page draws its own line (mu_lobby_page.inc lobby_desc_frame) */
+        (void) own;
+        pages_desc = text; pages_desc_buffer = text->sis_buffer; pages_desc_line = line;
+        return;
+    }
     if (line) mu_slippi_menu_description(text, line);
     else {
         if (own) mu_slippi_menu_description(text, own);
@@ -612,6 +639,7 @@ static void pages_frame(HSD_GObj* menu, int canvas, int idle)
         pages_flip_pending = 0;
         if (mn_804A04F0.cur_menu != MENU_KIND_8) {
             pages_hint_frame(canvas, 0);
+            lobby_desc_free();
             pages_turn = 0;
             if (pages_turn_text != NULL) { HSD_SisLib_803A5CC4(pages_turn_text); pages_turn_text = NULL; }
         }
@@ -691,6 +719,182 @@ static void pages_frame(HSD_GObj* menu, int canvas, int idle)
     /* The Unranked row's arrows show whichever row is hovered (owner 11-18): they say the row has other
      * values, so they stay on its plate like its label does. */
     (void) row;
-    pages_arrows_show(data, !agent_copy && mn_804A04F0.cur_menu == MENU_KIND_8 &&
+    if (lobby_page || lobby_desc_text != NULL) lobby_desc_frame(data, row);
+    yg_beta_frame(data, idle);   /* the lobby beta's YouGame page (NF4) */
+    pages_arrows_show(data, !agent_copy && !lobby_page && mn_804A04F0.cur_menu == MENU_KIND_8 &&
                             data->state != MENU_STATE_EXIT_FROM && data->state != MENU_STATE_ENTER_FROM);
+}
+
+/* Read-only snapshot helpers for Redesigned UI (shim/mu_redesigned_ui.c). Display only. */
+static void rui_copy_str(char* dst, unsigned int cap, const char* src)
+{
+    unsigned int n = 0;
+    if (dst == NULL || cap == 0) return;
+    if (src == NULL) { dst[0] = '\0'; return; }
+    while (src[n] != '\0' && n + 1 < cap) {
+        dst[n] = src[n];
+        n++;
+    }
+    dst[n] = '\0';
+}
+
+static const char* rui_online_label_str(int opt, int use_pages)
+{
+    if (use_pages) {
+        switch (pages_label_of(opt, slippi_submenu)) {
+        case MP_L_YG_RANKED:         return "YOUGAME RANKED";
+        case MP_L_YG_DOUBLES_RANKED: return "YOUGAME RANKED";   /* its slider chip says DOUBLES */
+        case MP_L_YG_UNRANKED:       return "YOUGAME UNRANKED";
+        case MP_L_BOTH_UNRANKED:     return "BOTH UNRANKED";
+        case MP_L_SLP_UNRANKED:      return "SLIPPI UNRANKED";
+        case MP_L_SLP_DIRECT:        return "SLIPPI DIRECT";
+        case MP_L_SLP_TEAMS:         return "SLIPPI TEAMS";
+        case MP_L_SLP_PARTY:         return "SLIPPI PARTY";
+        case MP_L_YG_FRIENDS:        return "YOUGAME FRIENDS";
+        case MP_L_YG_DOUBLES:        return "YOUGAME DOUBLES";
+        case MP_L_YG_SQUAD:          return "SQUAD STRIKE";
+        case MP_L_TOURNAMENT:        return "TOURNAMENT";
+        default: break;
+        }
+    }
+    switch (opt) {
+    case MU_SLP_MODE_RANKED:    return "RANKED";
+    case MU_SLP_MODE_UNRANKED:  return "UNRANKED";
+    case MU_SLP_MODE_DIRECT:    return "DIRECT";
+    case MU_SLP_MODE_TEAMS:     return "TEAMS";
+    case MU_SLP_MODE_PARTY:     return "PARTY";
+    case MU_SLP_OPT_FRIENDS:    return "FRIENDS";
+#ifdef MELEE_DOUBLES
+    case MU_SLP_OPT_DOUBLES:    return "DOUBLES";
+#endif
+#if MU_SQUAD
+    case MU_SLP_OPT_SQUAD:      return "SQUAD STRIKE";
+#endif
+    case MU_SLP_OPT_TOURNAMENT: return "TOURNAMENT";
+    case MU_SLP_OPT_SLIPPI:     return "SLIPPI";
+    default:                    return "ONLINE";
+    }
+}
+
+static const char* rui_online_desc_str(int opt, int use_pages)
+{
+    const char* w = use_pages ? pages_row_words(opt) : NULL;
+    if (w != NULL) return w;
+    switch (opt) {
+    case MU_SLP_MODE_RANKED:
+        return pages_ranked_doubles(opt) ? "Ranked 2v2, alone or with a friend."
+                                         : "Competitive ranked matchmaking.";
+    case MU_SLP_MODE_UNRANKED:
+        if (use_pages && pages_unranked_value() == 1) return "Search both YouGame and Slippi queues.";
+        return "Quickplay matchmaking without rating.";
+    case MU_SLP_MODE_DIRECT:    return "Play a friend using a connect code.";
+    case MU_SLP_MODE_TEAMS:     return "Play 2v2 doubles using a connect code.";
+    case MU_SLP_MODE_PARTY:     return "Free-for-all matchmaking with items.";
+    case MU_SLP_OPT_FRIENDS:    return "Play with friends on YouGame.";
+#ifdef MELEE_DOUBLES
+    case MU_SLP_OPT_DOUBLES:    return "Play 2v2, alone or with a friend.";
+#endif
+#if MU_SQUAD
+    case MU_SLP_OPT_SQUAD:      return "Play with 4 fighters each.";
+#endif
+    case MU_SLP_OPT_TOURNAMENT: return "Join a live online tournament.";
+    case MU_SLP_OPT_SLIPPI:     return "Switch to Slippi online modes.";
+    default:                    return "";
+    }
+}
+
+int mu_slippi_rui_menu_info(MuRuiOnlineMenuInfo* out)
+{
+    int i, count, use_pages, ranked_slider_row;
+    const char* uname;
+    const char* ucode;
+    if (out == NULL) return 0;
+    memset(out, 0, sizeof *out);
+    if (!mu_slippi_menus_enabled()) return 0;
+
+    use_pages = pages();
+    uname = (const char*) user_name;
+    ucode = (const char*) user_code;
+    if (uname[0] != '\0') {
+        if (ucode[0] != '\0') {
+            snprintf(out->online_tag, sizeof out->online_tag, "%s (%s)", uname, ucode);
+        } else {
+            rui_copy_str(out->online_tag, sizeof out->online_tag, uname);
+        }
+    }
+    if (use_pages) {
+        out->connected = slippi_submenu ? (pages_slippi_open() ? 1 : 0)
+                                        : ((ranked_supported || (yg_flags & YG_ROWS_OPEN) != 0) ? 1 : 0);
+    } else {
+        out->connected = (slp.app_state == MU_SLP_APP_LOGGED_IN || (yg_flags & YG_ROWS_OPEN) != 0) ? 1 : 0;
+    }
+
+    if (mn_804A04F0.cur_menu != MENU_KIND_8) {
+        return 1;
+    }
+
+    count = mu_slippi_menu_count();
+    if (count > 8) count = 8;
+    out->row_count = count;
+    ranked_slider_row = use_pages ? pages_ranked_row() : -1;
+
+    for (i = 0; i < count; ++i) {
+        const int opt = mu_slippi_menu_option(i);
+        rui_copy_str(out->labels[i], sizeof out->labels[i], rui_online_label_str(opt, use_pages));
+        rui_copy_str(out->descs[i], sizeof out->descs[i], rui_online_desc_str(opt, use_pages));
+        if (!mn_80229938(MENU_KIND_8, i)) {
+            out->disabled_mask |= (1u << i);
+        }
+        if (yougame_soon() && !slippi_submenu && opt != MU_SLP_OPT_SLIPPI) {
+            out->coming_soon_mask |= (1u << i);
+        }
+        if (use_pages && !agent_copy) {
+            if (opt == MU_SLP_MODE_UNRANKED) {
+                const int v = pages_unranked_value();
+                out->has_slider[i] = 1;
+                rui_copy_str(out->slider_text[i], sizeof out->slider_text[i],
+                             v == 1 ? "YouGame | [Both] | Slippi"
+                           : v == 2 ? "YouGame | Both | [Slippi]"
+                                    : "[YouGame] | Both | Slippi");
+            } else if (i == ranked_slider_row) {
+                out->has_slider[i] = 1;
+                rui_copy_str(out->slider_text[i], sizeof out->slider_text[i],
+                             doubles_ranked ? "Singles | [Doubles]"
+                                            : "[Singles] | Doubles");
+            }
+        }
+    }
+
+    if (pages_notice != NULL && mn_804A04F0.hovered_selection == pages_notice_row) {
+        rui_copy_str(out->notice, sizeof out->notice, pages_notice);
+    } else if (slippi_link_notice) {
+        rui_copy_str(out->notice, sizeof out->notice, "Sign in to Slippi (press Y to link account).");
+    } else if (tournament_text[0] != '\0' &&
+               mu_slippi_menu_option(mn_804A04F0.hovered_selection) == MU_SLP_OPT_TOURNAMENT) {
+        rui_copy_str(out->notice, sizeof out->notice, tournament_text);
+    }
+    return 1;
+}
+
+void mu_slippi_rui_player_name(int slot, char* out, unsigned int cap)
+{
+    const char* src = NULL;
+    if (out == NULL || cap == 0) return;
+    out[0] = '\0';
+    if (slot < 0 || slot >= 4 || !mu_slippi_menus_enabled() || !mu_slippi_in_online_game()) return;
+    if (last_match.names[slot][0] != '\0') {
+        src = (const char*) last_match.names[slot];
+    } else if (slot == (int) (last_match.local_index & 3) && last_match.local_name[0] != '\0') {
+        src = (const char*) last_match.local_name;
+    } else if (slot == (int) (last_match.remote_index & 3) && last_match.opp_name[0] != '\0') {
+        src = (const char*) last_match.opp_name;
+    }
+    if (src != NULL) {
+        unsigned int n = 0;
+        while (n < 31 && src[n] != '\0' && n + 1 < cap) {
+            out[n] = src[n];
+            n++;
+        }
+        out[n] = '\0';
+    }
 }

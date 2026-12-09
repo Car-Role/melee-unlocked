@@ -3,10 +3,13 @@
 #include "yougame_agent_paths.h"
 #endif
 #include "exi_slippi.h"
+#include "../host/voice.h"
 #include "jukebox.h"
 #include "slippi_spectate.h"
 #include "slippi_playback.h"
 #include "slippi_online.h"
+#include "slippi_arena.h"
+#include "slippi_net.h"
 #include "yougame_link.h"
 #include "native_practice.h"
 #include "gecko_data.h"
@@ -24,6 +27,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <cstdio>
+#include <cmath>
 #include <atomic>
 #include <cstring>
 #include <ctime>
@@ -105,6 +109,7 @@ inline uint32_t be32(const uint8_t* p) { return ((uint32_t)p[0] << 24) | ((uint3
 FILE* g_file = nullptr;
 uint32_t g_written = 0;
 int32_t g_last_frame = -123;
+std::atomic<int> g_live_stocks[4] = {-1, -1, -1, -1};   // live_stocks: the Discord status's stock count
 time_t g_start_time = 0;
 std::map<uint8_t, std::map<uint8_t, uint32_t>> g_char_usage;   // player index -> internal character -> frames
 std::string g_replay_path;
@@ -144,6 +149,7 @@ const char* g_discard_reason = nullptr;   // why, for the log; null is the 20XX 
 void close_file() {
   if (!g_file) return;
   std::fclose(g_file); g_file = nullptr;
+  host::voice::replay::record_end(!g_discard_replay);   // its <replay>.voice goes with it
   if (g_discard_replay) {
     g_discard_replay = false;
     #ifdef YOUGAME_AGENT_TEST_HOOK
@@ -187,6 +193,7 @@ void create_file() {
   g_written = 0;
   g_char_usage.clear();
   g_last_frame = -123;
+  host::voice::replay::record_begin(g_replay_path);
 }
 
 // Diagnostic, off unless MELEE_DUMP_FIGHTERS=<first>:<last> (Slippi frame numbers) and
@@ -303,8 +310,12 @@ void write_to_file(const uint8_t* payload, uint32_t length, const char* option) 
   // What goes into the .slp also goes to the spectator server (Dolphin writes both from the same
   // bytes), whether or not a replay file is being saved.
   const bool file = g_file != nullptr;
+  if (length > 0x21 && payload[0] == CMD_RECEIVE_POST_FRAME_UPDATE && payload[5] < 4 && payload[6] == 0)
+    g_live_stocks[payload[5]].store(payload[0x21], std::memory_order_relaxed);
+  if (length > 0 && payload[0] == CMD_RECEIVE_GAME_INFO) for (auto& s : g_live_stocks) s.store(-1, std::memory_order_relaxed);
   if (file && length > 0 && payload[0] == CMD_RECEIVE_POST_FRAME_UPDATE && length >= 8) {
     g_last_frame = (int32_t)be32(payload + 1);
+    host::voice::replay::record_frame(g_last_frame);
     g_char_usage[payload[5]][payload[7]] += 1;
     dump_fighter(payload);
   }
@@ -848,6 +859,55 @@ void init() {
 void request_widescreen(bool on) { g_widescreen_request.store(on ? 1 : 0); }
 bool widescreen() { return gecko::option_widescreen; }
 void request_fod_reflections(bool on) { g_fod_reflections_request.store(on ? 1 : 0); }
+// The Static Recomp runs Slippi's original CSS codes, which do not send the
+// Source Port's hand command. Read the same cursor coordinates from the guest.
+static void poll_static_arena() {
+  if (yougame::session() || playback::enabled() || host::mod_clean_mode()) return;
+  constexpr uint32_t kOnlineMode = 0x804D6640;     // Slippi's r13-0x5060
+  constexpr uint32_t kController = 0x804D6CF0;     // mnCharSel's controlling port
+  constexpr uint32_t kCursors = 0x804A0BC0;       // mnCharSel's CSSCursorData pointers
+  uint32_t major, minor, frame;
+  host::current_scene(&major, &minor, &frame);
+  const bool direct = major == 8 && minor == 0 && online::in_online_menus() &&
+                      host::rd8(kOnlineMode) == Matchmaking::DIRECT;
+  arena::set_css_mode(direct ? Matchmaking::DIRECT : -1);
+  bool have_hand = false;
+  if (direct) {
+    const uint8_t port = host::rd8(kController);
+    const uint32_t cursor = port < 4 ? host::rd32(kCursors + 4 * port) : 0;
+    if (cursor && host::try_ptr(cursor, 0x14) && host::rd8(cursor + 4) == port) {
+      const double x = ppc::float_bits_to_double(host::rd32(cursor + 0x0C));
+      const double y = ppc::float_bits_to_double(host::rd32(cursor + 0x10));
+      if (std::abs(x) <= 100.0 && std::abs(y) <= 100.0) {
+        arena::set_css_hand(static_cast<int16_t>(x * 10), static_cast<int16_t>(y * 10));
+        arena::set_css_port(port);
+        have_hand = true;
+      }
+    }
+  }
+  if (!have_hand) {
+    arena::set_css_hand(-1, -1);   // css_hand's packed missing-hand value
+    arena::set_css_port(-1);
+  }
+  arena::tick();
+
+  // The retail Direct CSS uses these bytes to decide who opens stage select.
+  // A new Arena pairing did not go through the guest's usual Direct search.
+  static uint32_t last_pairing = 0;
+  const uint32_t pairing = online::arena_pairing();
+  if (direct && pairing != last_pairing && arena::in_room()) {
+    const auto status = online::arena_match_status();
+    if (status.direct && status.state == Matchmaking::CONNECTION_SUCCESS) {
+      constexpr uint32_t kIsWinner = 0x804D6669;    // Slippi's r13-0x5037
+      constexpr uint32_t kChoseStage = 0x804D666A;  // Slippi's r13-0x5036
+      const bool picks_stage = !arena::locks_in_itself() && online::local_player_index() == 0;
+      host::wr8(kIsWinner, picks_stage ? 0 : 1);
+      host::wr8(kChoseStage, 0);
+      last_pairing = pairing;
+    }
+  }
+}
+
 void poll_options() {
   // Everything below acts on the translated guest: the optional codes live in its code table and
   // practice matchmaking drives its scene state at console addresses. The native game keeps both
@@ -876,8 +936,10 @@ void poll_options() {
     host::log("game mode: 0x%02X", now);
   }
   native_practice::tick();
+  poll_static_arena();
 }
 void shutdown() {
+  if (!host::game_image) arena::shutdown();
   if (g_file) { uint8_t empty[1]; write_to_file(empty, 0, "close"); }
   spectate::stop();   // end_game with dolphin_closed, as Dolphin's EXI device sends when it closes
   native_practice::shutdown(); online::shutdown();
@@ -885,6 +947,7 @@ void shutdown() {
 uint64_t replays_written() { return g_replays_written; }
 uint32_t gct_load_address() { return g_gct_address; }
 uint64_t commands_seen() { return g_commands; }
+int live_stocks(int player) { return player >= 0 && player < 4 ? g_live_stocks[player].load(std::memory_order_relaxed) : -1; }
 const std::string& replay_directory() { return g_replay_dir; }
 const std::string& last_replay_path() { return g_replay_path; }
 bool recording() { return g_file != nullptr; }

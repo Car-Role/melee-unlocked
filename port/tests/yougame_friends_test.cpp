@@ -180,10 +180,12 @@ int main() {
   CHECK(own.take_join(true) == "Queued");
   CHECK(own.push({{"type","join"},{"room","Ab12"},{"invite","inv-2"}},13));  // idle: the new id rejoins
   CHECK(own.take_join(true) == "Ab12");
-  // The invite's room size (a hint for the first try): 4, or the Friends lobby's compatibility key; none
+  // The invite's room size (a hint for the first try): 4/6, or the Friends lobby's compatibility key; none
   // said is 0. The room decides (room_kind below).
   CHECK(own.push({{"type","join"},{"room","Size4Room"},{"players",4}},14));
   CHECK(own.take_join(true) == "Size4Room" && own.join_players() == 4);
+  CHECK(own.push({{"type","join"},{"room","Size6Room"},{"players",6}},14));
+  CHECK(own.take_join(true) == "Size6Room" && own.join_players() == 6 && !own.mismatch_reroutes("Size6Room"));
   CHECK(own.push({{"type","join"},{"room","Size0Room"}},15));
   CHECK(own.take_join(true) == "Size0Room" && own.join_players() == 0 && !own.join_doubles());   // bare: 1v1 first
   CHECK(own.push({{"type","join"},{"room","CompatRoom"},{"compatibility","mu:friends-lobby-1"}},16));
@@ -276,6 +278,30 @@ int main() {
   for (int major : {0, 2, 3, 0x1C, 0x2B}) CHECK(!menu_safe(major, 2));
 
   Events launch;
+  Events launcher_invite;
+  launcher_invite.hello({{"room","m0abcd234567"},{"inviteMode","mu-launcher"}});
+  CHECK(launcher_invite.take_launcher_join()=="m0abcd234567");
+  CHECK(launcher_invite.take_join(true).empty());
+  Events ordinary_invite;
+  ordinary_invite.hello({{"room","abcd2345"}});
+  CHECK(ordinary_invite.take_launcher_join().empty());
+  CHECK(ordinary_invite.take_join(true)=="abcd2345");
+  Events six_seat_hello;
+  six_seat_hello.hello({{"room","sixroom12345"},{"players",6}});
+  CHECK(six_seat_hello.take_join(true)=="sixroom12345" && six_seat_hello.join_players()==6 &&
+        !six_seat_hello.mismatch_reroutes("sixroom12345"));
+  LobbySeatAttempt refused_six;
+  CHECK(refused_six.asks_six());
+  refused_six.retry_with_four();
+  CHECK(!refused_six.asks_six());
+  LobbySeatAttempt next_room;
+  CHECK(next_room.asks_six());  // a prior room's fallback does not cap this invite
+  Events running_launcher_invite;
+  CHECK(running_launcher_invite.push({{"type","join"},{"room","m3abcd234567"},{"inviteMode","mu-launcher"}},100));
+  CHECK(running_launcher_invite.take_join(true)=="m3abcd234567");
+  CHECK(running_launcher_invite.join_launcher());
+  CHECK(!running_launcher_invite.join_arena());
+  CHECK(!running_launcher_invite.mismatch_reroutes("m3abcd234567"));
   launch.hello({{"room", "abcd2345"}});
   CHECK(launch.take_join(false).empty()); // local match: leave it pending
   CHECK(launch.take_join(true) == "abcd2345");

@@ -197,7 +197,11 @@ int main() {
         self.assertIn('m.retry = retry && !update_required;', literal_function(link, 'fail'))
         self.assertIn('return fail(update::kMessage, false, true);', find)
         refused = block(literal_function(link, 'fail').split('if (update_required) {', 1)[1], 0)
-        self.assertIn('set_status(update::kMessage);', refused)
+        # Owner 11-28: "Updating to the latest version" only when a newer release is listed; a build YouGame has
+        # not listed yet keeps the plain words (not_listed_text), never the Update offer.
+        self.assertIn('if (why == update::kMessage && !g_update_notice.available())', refused)
+        self.assertIn('update::not_listed_text(build_version(), listed_older_version())', refused)
+        self.assertIn('set_status(why);', refused)
         self.assertIn('return m;', refused)
         self.assertIn('catch (const update::Required&) { cancel_open_ = {}; throw; }', literal_function(link, 'open_session'))
     def test_queue_and_room_refusal_before_assignment(self):
@@ -269,18 +273,20 @@ class ReleaseWiringTest(unittest.TestCase):
         # request_ticket and team_ticket, then the 4-player Friends lobby's lobby_hold and lobby_ticket,
         # and the Doubles home's doubles_lobby and doubles_hold, whose key (lobby_room_key) is built from
         # the same tagged compatibility_key, and (PR #86) the arena room's arena_ticket.
-        self.assertEqual(friends.count('{"compatibility", compatibility}'), 7)
+        self.assertEqual(friends.count('{"compatibility", compatibility}'), 9)   # + Friends v2's lobby_v2_hold and lobby_v2_ticket
         lobby = function(code(raw), "lobby_room_key")
         self.assertIn('compat_tag_with_test_timer(compat_tag', lobby)
-        self.assertIn('friends::lobby_hold(lobby_key)', find)
+        self.assertIn('friends::lobby_hold(lobby_key, true, visibility)', find)
         self.assertIn('friends::lobby_ticket(lobby_key, lobby_room)', find)
+        self.assertIn('friends::lobby_v2_hold(lobby_key, visibility, home)', find)
+        self.assertIn('friends::lobby_v2_ticket(lobby_key, lobby_room)', find)
         self.assertIn('friends::doubles_hold(lobby_key)', find)
         self.assertIn('friends::doubles_home_ticket(lobby_key, lobby_room)', find)
         self.assertIn('friends::doubles_queue_ticket(lobby_key, room_code, queue_generation,', find)
-        self.assertIn('lobby_session->owns_local() ? 1 : party.humans, queue_ranked);', find)
+        self.assertIn('couch ? 1 : party.humans, queue_ranked, couch);', find)
         # The match room's admission renewals (review G2 #3): a match-admission ticket on the same key, never
         # the queue's ticket (party_room, partySearch, party).
-        self.assertIn('if (doubles_room) request = friends::doubles_match_ticket(lobby_key, search.doubles_match.ranked);', find)
+        self.assertIn('if (doubles_room) request = friends::doubles_match_ticket(lobby_key, search.doubles_match.ranked, search.doubles_match.local_partner);', find)
         self.assertNotIn('doubles_match.request', raw)
         # The lobby searches in one mode, never retries into a new room, and closes its links uncancelled.
         self.assertIn('search.friends_lobby && (search.mode != lobby::kSearchMode', find)

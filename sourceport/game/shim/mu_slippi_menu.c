@@ -54,6 +54,10 @@
 /* Based on Squad Strike by Chris (x9x9x9x9x9), https://github.com/x9x9x9x9x9/squad-strike v1.0.0, used with the author's permission (11-03-2026) */
 #include "mu_squad.h"
 #endif
+#if MU_MELEEVS
+#include "../meleevs/mu_meleevs.h"
+#include <melee/mod/tag_assist.h>
+#endif
 #include "mu_tourney.h"
 #include "mu_online_pages.h"
 #include <mu_ranked.h>
@@ -130,6 +134,24 @@ static int ranked_supported;
 static int ranked_offered;
 static int friends_offered;   /* FA bit 1: YouGame Online > Friends is offered */
 static int slippi_submenu;
+/* The Lobbies page (mu_lobby_page.inc, included at the end of this file): its rows replace YouGame's while shown. */
+static int lobby_page;
+static int lobby_n;
+static int lobby_think(HSD_GObj* gp, u32 buttons);
+static int lobby_test_press(void);
+static const char* lobby_row_words(int option);
+static HSD_Text* lobby_desc_text;
+static void lobby_desc_free(void);
+static void lobby_desc_frame(MainMenuData* data, int row);
+/* The lobby beta's YouGame page (mu_yg_panel.inc, included at the end of this file). */
+static void yg_beta_frame(MainMenuData* data, int idle);
+static int yg_beta_think(u32 buttons);
+static float yg_row_sy[8];   /* each row's centre on screen (mu_slippi_menu_rows), for the mouse */
+static int yg_row_n;
+static u32 yg_mouse_buttons(void);
+static const char* yg_beta_line(int row);
+static int lobby_view_op(unsigned char op, MuLobbyView* out);
+static void lobby_drop_for_other_mode(int act);
 static int agent_copy, local_peer, agent_lock_logged; /* FA bits 3/4; menu-entry log latch */
 /* The YouGame byte at the last app-state fetch (EF). Bit 1: the split layout of the GitHub build, two
  * pages of the same eight rows: Ranked, Unranked, Friends (YouGame), Slippi; then Slippi Unranked,
@@ -148,6 +170,17 @@ static int auto_slot = -1;
  * start hook (CMD_YOUGAME_MENU 0x20) and the menu confirms this row by itself once the rows open.
  * Menu-only, like auto_slot. -1: none. */
 static int yg_wait_slot = -1;
+static int yg_wait_option = -1;   /* the option on yg_wait_slot when the wait began (its row can move) */
+/* The row that holds `option` now, else `fallback`. A YouGame row picked before YouGame answered is pressed after the
+ * page is rebuilt with the YouGame rows open, and the row it was on can then hold another option: Friends pressed
+ * that way opened Doubles (11-29 reports, the YouGame app channel on Linux). */
+static int row_of_option(int option, int fallback)
+{
+    int r;
+    if (option < 0) return fallback;
+    for (r = 0; r < 16; r++) if (mu_slippi_menu_option(r) == option) return r;
+    return fallback;
+}
 /* The Friends row is waiting for YouGame's friend flow (the extension's app starting, EF 0x4B), not for the rows to
  * open; yg_friends_waited: that wait ended (flow there, or 20 s, or the app gone), so the row goes on as it is. */
 static int yg_wait_friends, yg_friends_waited;
@@ -168,9 +201,13 @@ static int split_layout(void) { return !ranked_supported && (yg_flags & YG_SPLIT
  * running YouGame app (YG_FRIENDS_FLOW): its Friends row opens YouGame's friend flow, as the app's
  * Friends row does (the host holds a Friends room and opens YouGame's friend picker and the Friends
  * lobby). Otherwise (the old launcher bridge) it stays a search by connect code. */
+/* Owner 11-30: Friends is always the game's own lobby by code, the one that asks YouGame for 6 seats. The app's
+ * friend picker room stops at 4, its 20 s wait for the app could press the wrong row (Friends opened Doubles), and
+ * Linux could not turn it off ("we need the extension off to work"). The app's invite stays in the lobby (X). */
+#define MU_FRIENDS_VIA_APP 0
 static int split_friends(void)
 {
-    return split_layout() && !slippi_submenu && (yg_flags & YG_FRIENDS_FLOW) != 0;
+    return MU_FRIENDS_VIA_APP && split_layout() && !slippi_submenu && (yg_flags & YG_FRIENDS_FLOW) != 0;
 }
 /* The cursor is on the row that opens YouGame's friend flow: the app's Friends row, or the launcher's
  * under split_friends(). */
@@ -480,6 +517,7 @@ int mu_slippi_yougame_menu(void) { return ranked_supported; }
 int mu_slippi_title_active(void)
 {
     if (!mu_slippi_menus_enabled() || !pages()) return 0;
+    if (lobby_page) { extern const unsigned char* mu_lobby_heading(void); if (mu_lobby_heading() != NULL) return 3; }   /* Play with friends */
     return mu_online_pages_heading() ? 2 : 1;
 }
 void mu_slippi_log_online_rows(void)
@@ -506,8 +544,19 @@ void mu_slippi_log_online_rows(void)
     }
     mu_online_abi_log(line);
 }
-int mu_slippi_menu_count(void) { return mu_online_menu_count(pages(), slippi_submenu); }
-int mu_slippi_menu_option(int row) { return mu_online_menu_option(pages(), slippi_submenu, row); }
+int mu_slippi_menu_count(void)
+{
+    if (lobby_page) return lobby_n > 0 ? lobby_n : 1;   /* the lobbies; Create (X) only when there are none */
+    return mu_online_menu_count(pages(), slippi_submenu);
+}
+int mu_slippi_menu_option(int row)
+{
+    if (lobby_page) {
+        const int n = lobby_n > 0 ? lobby_n : 0;
+        return row >= 0 && row < n ? MU_SLP_OPT_LOBBY0 + row : n == 0 && row == 0 ? MU_SLP_OPT_FRIENDS : -1;
+    }
+    return mu_online_menu_option(pages(), slippi_submenu, row);
+}
 int mu_slippi_menu_label_kind(int row)
 {
     int option;
@@ -530,7 +579,25 @@ int mu_slippi_menu_label_kind(int row)
 
 int mu_slippi_app_state(void) { return slp.app_state; }
 const char* mu_slippi_user_name(void) { return (const char*) user_name; }
-const char* mu_slippi_user_code(void) { return (const char*) user_code; }
+/* The code the character select shows under the name: a YouGame select (YouGame Friends, Doubles) shows the
+ * player's YouGame connect code, which is the one a friend types there; a Slippi select shows the Slippi one.
+ * 11-27: the YouGame Friends select showed the Slippi code, so a friend was given ATOM#279 instead of ADAM#303
+ * and the search said no player had it. The host answers CMD_YOUGAME_MENU 0x4B (empty when not signed in). */
+const char* mu_slippi_user_code(void)
+{
+    static char yg_code[12];
+    if (mu_slippi_pick_service() == 1) {
+        u8 ask = 0x4B;
+        char got_code[12] = {0};
+        unsigned int got = 0;
+        if (mu_slippi_cmd(CMD_YOUGAME_MENU, &ask, 1, got_code, 10, &got) == 0 && got >= 1 && got_code[0]) {
+            memcpy(yg_code, got_code, 10);
+            yg_code[10] = 0;
+            return yg_code;
+        }
+    }
+    return (const char*) user_code;
+}
 
 /* LoadMatchState: B3 into a Match State Response Buffer. */
 static void parse_match_state(MuMatchState* m, const u8* r)
@@ -641,6 +708,25 @@ const MuMatchState* mu_slippi_match_state(void)
 
 /* Find Match Transfer Buffer: mode, 18 Shift-JIS bytes. FN_TX_FIND_MATCH first resets the game
  * prep data's game and tiebreak counters. */
+int mu_slippi_code_capacity(void)
+{
+    u8 ask = 0x4B, code[10] = { 0 };
+    unsigned int got = 0;
+    if (mu_slippi_state()->mode != MU_SLP_MODE_DIRECT) return 8;
+    if (mu_slippi_cmd(0xEF, &ask, 1, code, sizeof code, &got) == 0 && got == sizeof code && code[0]) return 32;
+    return 8;
+}
+
+void mu_slippi_find_opponent_text(int mode, const unsigned char* code, unsigned int bytes)
+{
+    if (mode == MU_SLP_MODE_DIRECT && bytes > 18 && bytes <= 64) {
+        u8 request[65] = { 0x6E };
+        memcpy(request + 1, code, bytes);
+        mu_slippi_cmd(0xEF, request, bytes + 1, NULL, 0, NULL);
+    }
+    mu_slippi_find_opponent(mode, code);
+}
+
 void mu_slippi_find_opponent(int mode, const unsigned char* code_sjis18)
 {
     u8 b[19];
@@ -977,6 +1063,12 @@ int mu_slippi_menu_enter(int previous_mode, unsigned char* menu_kind, unsigned c
             OSReport("online menu: boot opens the main menu (no online mode asked)\n");
             return 0;
         }
+        /* Signed in nowhere (no Slippi account, YouGame not signed in) and no mode asked for: the main menu, as
+         * the console boots, rather than an Online page with nothing to play (GitHub #147). */
+        if (slp.app_state != MU_SLP_APP_LOGGED_IN && !(yg_flags & YG_ROWS_OPEN) && !yg_open && !mu_online_p2p_menus()) {
+            OSReport("online menu: boot opens the main menu (not signed in to Slippi or YouGame)\n");
+            return 0;
+        }
         *menu_kind = MENU_KIND_8;
         *hovered = (u8) mu_slippi_first_unlocked();
         if (pages() && yg_open) {
@@ -1155,6 +1247,10 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         input[port][2] = gm_801A36C0((u8) port);
     }
     buttons = mn_80229624(4);
+    buttons |= yg_mouse_buttons();   /* the mouse on YouGame's page (Beta): its hover, clicks and wheel */
+    if (lobby_test_press()) buttons = MenuInput_XButton;   /* X on Friends opens the Lobbies page */
+    if (yg_beta_think(buttons)) return;
+    if (lobby_think(gp, buttons)) return;
     if (yg_wait_slot >= 0) {
         /* A YouGame row was picked before YouGame was connected: look again about once a second and
          * confirm that row by itself once the rows open. Moving off it or leaving the menu cancels. */
@@ -1167,7 +1263,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
             if (yg_wait_friends) {
                 if ((flags & YG_FRIENDS_FLOW) || yg_wait_frames >= 60u * 20u || yougame_query(0x4B, NULL, 0) != 1) {
                     yg_flags = flags;
-                    auto_slot = yg_wait_slot;
+                    auto_slot = row_of_option(yg_wait_option, yg_wait_slot);
                     yg_wait_slot = -1;
                     yg_wait_friends = 0;
                     yg_friends_waited = 1;
@@ -1176,7 +1272,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
                 }
             } else if (flags & YG_ROWS_OPEN) {
                 yg_flags = flags;
-                auto_slot = yg_wait_slot;
+                auto_slot = row_of_option(yg_wait_option, yg_wait_slot);
                 yg_wait_slot = -1;
                 OSReport("online menu: YouGame is connected; continuing into row %d\n", auto_slot);
             }
@@ -1388,11 +1484,11 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         }
     } else if ((buttons & MenuInput_Confirm) && split_layout() && !pick_slippi() && !split_friends() &&
                selected_option == MU_SLP_OPT_FRIENDS && (yg_flags & YG_ROWS_OPEN) && !yg_friends_waited &&
-               yougame_query(0x4B, NULL, 0) == 1) {
+               MU_FRIENDS_VIA_APP && yougame_query(0x4B, NULL, 0) == 1) {
         /* Owner 11-21: Friends with "Launch with YouGame extension" opens YouGame's friend flow, not the connect-code
          * search, when the YouGame app is there. The launcher starts the app in the background; until its channel
          * is up, the row waits (at most 20 s), then goes on into the flow (or the code search if it never came). */
-        yg_wait_slot = mn_804A04F0.hovered_selection;
+        yg_wait_slot = mn_804A04F0.hovered_selection; yg_wait_option = mu_slippi_menu_option(yg_wait_slot);
         yg_wait_frames = 0;
         yg_wait_friends = 1;
         mn_804D6BC8.cooldown = 30;
@@ -1427,7 +1523,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
          * and the menu waits on the row as after 0x20, going on into it once the rows open. 0: no launcher to
          * ask (the row stays refused). */
         if (yougame_query(0x22, NULL, 0) == 1) {
-            yg_wait_slot = mn_804A04F0.hovered_selection;
+            yg_wait_slot = mn_804A04F0.hovered_selection; yg_wait_option = mu_slippi_menu_option(yg_wait_slot);
             yg_wait_frames = 0;
             mn_804D6BC8.cooldown = 30;
             sfxForward();
@@ -1460,7 +1556,7 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         /* Ranked, Unranked or Friends while YouGame is not connected: the host runs YouGame's start
          * hook (YouGame's own small window when it is not on this computer); the menu stays on the row
          * and continues into it once YouGame is connected and the rows open. */
-        yg_wait_slot = mn_804A04F0.hovered_selection;
+        yg_wait_slot = mn_804A04F0.hovered_selection; yg_wait_option = mu_slippi_menu_option(yg_wait_slot);
         yg_wait_frames = 0;
         yg_asked = 1;
         yougame_query(0x20, NULL, 0);
@@ -1501,6 +1597,10 @@ void mu_slippi_online_menu_think(HSD_GObj* gp)
         case MU_SLP_MODE_DIRECT:
         case MU_SLP_MODE_TEAMS:
         case MU_SLP_MODE_PARTY:
+            /* A Friends room still armed takes this select (lobby_open). Ranked, Unranked and the
+             * other rows are not that room. YouGame Friends is Direct and is left alone; Doubles
+             * never reaches this switch. */
+            lobby_drop_for_other_mode(act);
             slp.mode = (u8) act;
 #if MU_SQUAD
             if (gmSquad_OnlineChosen()) slp.mode = MU_SLP_MODE_UNRANKED;
@@ -1676,6 +1776,9 @@ void mu_slippi_splash_init(void)
     }
     if (gmSquad_OnlineChosen() || gmSquad_LobbyChosen()) gmSquad_OnlineSetup(&gmVsMelee_GetVsData()->start);
 #endif
+#if MU_MELEEVS
+    mu_meleevs_online_start(&gmVsMelee_GetVsData()->start);
+#endif
 }
 
 #if MU_SQUAD
@@ -1714,9 +1817,16 @@ static struct {
     unsigned char arm;    /* the arming this select opened on (view.arm): another one is never left */
     int partner_source, partner_b_held;   /* Doubles: the controller that plays Player 2's door, its B */
     int partner_want;     /* Doubles: the partner door's tab, MU_LOBBY_WANT_* (this machine's own; FIND each home) */
+    int partner_pro;      /* Doubles, the tab on Pro AI: which pro (mu_lobby_pros) */
+    u16 join_held[4];     /* Doubles: each other controller's A/START last read, for the first press that joins */
+    int menu_door;        /* KP2: the door whose menu is open, plus 1 (0: none) */
+    int menu_row;         /* 0 Message, 1 Promote, 2 Kick */
+    u16 menu_held;        /* the buttons down when it opened or last read (a press is a new one) */
+    int menu_stick;       /* the stick's last direction (-1 down, 1 up, 0 middle) */
     int cancel_held;      /* Doubles: B was down on the last pad read while the home searched */
     int cancel_mask;      /* Doubles: the B that cancelled the search is kept from the select until let go */
     GameRules rules;      /* the player's own rules, back when the lobby closes */
+    PADStatus extra[2];   /* a six-seat room: doors 5 and 6's pads (mu_lobby_pads), read as pads 5 and 6 */
 } lobby;
 
 static int lobby_view_op(unsigned char op, MuLobbyView* out)
@@ -1819,17 +1929,50 @@ int mu_lobby_watch_pads(PADStatus* status)
  * select is locked: this pad goes still too, and a B press cancels the search (Rooms refuses it with
  * match_active once the match is placed; the hint says so). That B stays off the select until it is let go,
  * so the press that cancelled the search never also takes back this player's pick. */
+static void mu_lobby_menu_think(PADStatus* mine);   /* below: the door menu (KP2) */
 void mu_lobby_pads(PADStatus* status)
 {
     PADStatus mine, partner;
     int src, seat, i;
     if (!mu_lobby_css()) return;
     src = gm_801677F0() & 3;
-    seat = lobby.view_ok && lobby.view.my_seat < MU_LOBBY_SEATS ? lobby.view.my_seat : src;
+    seat = lobby.view_ok && lobby.view.my_seat < lobby.view.seat_count ? lobby.view.my_seat : src;
     mine = status[src];
     memset(&partner, 0, sizeof partner);
     partner.err = PAD_ERR_NO_CONTROLLER;
-    if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) {
+    /* Doubles, the host, Player 2's door open and still finding someone online: another plugged-in controller's
+     * first A or START takes the door as this PC's Player 2, as a second controller joins Melee's own select.
+     * A CPU, Pro AI or invite the tab chose is left alone; that controller's B before it picks leaves again. */
+    if (lobby.view_ok && (lobby.view.mode & MU_LOBBY_M_DOUBLES) && (lobby.view.flags & MU_LOBBY_F_HOST) &&
+        !(lobby.view.flags & (MU_LOBBY_F_STARTED | MU_LOBBY_F_INVITING)) && !(lobby.view.mode & MU_LOBBY_M_SEARCHING) &&
+        lobby.view.seat_count >= 2 && lobby.view.seats[1].kind == MU_LOBBY_KIND_OPEN &&
+        lobby.partner_want == MU_LOBBY_WANT_FIND && !lobby.curtain) {
+        for (i = 0; i < 4; ++i) {
+            const u16 press = status[i].err == 0 ? (u16) (status[i].button & (PAD_BUTTON_A | PAD_BUTTON_START)) : 0;
+            const int fresh = (press & ~lobby.join_held[i]) != 0;
+            lobby.join_held[i] = press;
+            if (i == src || !fresh) continue;
+            {
+                const unsigned char claim[2] = { MU_LOBBY_OP_LOCAL_SEAT, 1 };
+                if (mu_lobby_send(claim, sizeof claim)) {
+                    OSReport("doubles: controller %d pressed %s: Player 2 joins\n", i + 1,
+                             (press & PAD_BUTTON_START) ? "START" : "A");
+                    lobby.partner_want = MU_LOBBY_WANT_P2;
+                    lobby.partner_source = i;
+                    lobby.partner_b_held = (status[i].button & PAD_BUTTON_B) != 0;
+                }
+            }
+            break;
+        }
+    } else {
+        for (i = 0; i < 4; ++i)
+            lobby.join_held[i] = status[i].err == 0 ? (u16) (status[i].button & (PAD_BUTTON_A | PAD_BUTTON_START)) : 0;
+    }
+    if (lobby.view_ok && mu_lobby_local_owned(&lobby.view) && lobby.partner_want == MU_LOBBY_WANT_PROAI) {
+        /* A Pro AI's door: a still, connected pad (the select puts its coin on the pro's fighter). */
+        partner.err = 0;
+        lobby.partner_source = -1;
+    } else if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) {
         /* Player 2's door (the partner tab on P2 claimed it: mu_friends4_partner_cycle) is played by the first
          * other connected controller, taken as it is plugged in; until one is, the door stays a person's with a
          * still pad, as if a 2nd controller were plugged in. */
@@ -1857,10 +2000,12 @@ void mu_lobby_pads(PADStatus* status)
             lobby.partner_b_held = b;
         }
     }
-    for (i = 0; i < 4; ++i) {
-        const int person = lobby.view_ok && (lobby.view.seats[i].kind == MU_LOBBY_KIND_HUMAN || lobby.view.seats[i].kind == MU_LOBBY_KIND_LOCAL);
-        memset(&status[i], 0, sizeof status[i]);
-        status[i].err = person ? 0 : PAD_ERR_NO_CONTROLLER;
+    for (i = 0; i < MU_LOBBY_SEATS; ++i) {
+        const int person = lobby.view_ok && i < lobby.view.seat_count &&
+                           (lobby.view.seats[i].kind == MU_LOBBY_KIND_HUMAN || lobby.view.seats[i].kind == MU_LOBBY_KIND_LOCAL);
+        PADStatus* pad = i < 4 ? &status[i] : &lobby.extra[i - 4];
+        memset(pad, 0, sizeof *pad);
+        pad->err = person ? 0 : PAD_ERR_NO_CONTROLLER;
     }
     if (lobby.view_ok && (lobby.view.mode & MU_LOBBY_M_SEARCHING)) {
         const int b = (mine.button & PAD_BUTTON_B) != 0;
@@ -1888,9 +2033,88 @@ void mu_lobby_pads(PADStatus* status)
         if (lobby.cancel_mask) mine.button &= (u16) ~PAD_BUTTON_B;   /* the cancel's B, still down */
     }
     if (lobby.curtain) memset(&mine, 0, sizeof mine);   /* nothing to act on while it is hidden */
+    if (lobby.menu_door) mu_lobby_menu_think(&mine);
     if (lobby.view_ok && mu_lobby_local_owned(&lobby.view)) status[1] = partner;
-    status[seat] = mine;
-    status[seat].err = 0;
+    {
+        PADStatus* pad = seat < 4 ? &status[seat] : &lobby.extra[seat - 4];   /* a six-seat room's door 5 or 6 */
+        *pad = mine;
+        pad->err = 0;
+    }
+}
+
+/* The owner's pick KP2: a menu on another person's door (X on it): Message, and for the host Promote and Kick. */
+static void mu_lobby_menu_send(void)
+{
+    unsigned char m[3] = { MU_LOBBY_OP_DOOR_MENU, lobby.menu_door ? (unsigned char) (lobby.menu_door - 1) : MU_LOBBY_NONE,
+                           (unsigned char) lobby.menu_row };
+    mu_lobby_send(m, sizeof m);
+}
+int mu_lobby_menu_door(void) { return lobby.menu_door - 1; }
+/* The launcher's "Beta: new lobby system" is on (the room's view says so): the select draws the beta's pieces. */
+int mu_lobby_beta(void) { return lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_BETA) != 0; }
+void mu_lobby_menu_open(int door, u16 held)
+{
+    if (door < 0 || door >= MU_LOBBY_SEATS) return;
+    lobby.menu_door = door + 1; lobby.menu_row = 0; lobby.menu_held = held; lobby.menu_stick = 0;
+    OSReport("friends lobby: door %d's menu\n", door + 1);
+    mu_lobby_menu_send();
+}
+static void mu_lobby_menu_close(void)
+{
+    if (!lobby.menu_door) return;
+    lobby.menu_door = 0;
+    mu_lobby_menu_send();
+}
+/* Each frame while it is open: this player's pad drives it and reaches the select still. */
+static void mu_lobby_menu_think(PADStatus* mine)
+{
+    const int door = lobby.menu_door - 1;
+    const int host = lobby.view_ok && (lobby.view.flags & MU_LOBBY_F_HOST) != 0;
+    const int rows = host ? 3 : 1;
+    const u16 now = mine->err == 0 ? mine->button : 0, press = (u16) (now & ~lobby.menu_held);
+    const int stick = mine->stickY > 40 ? 1 : mine->stickY < -40 ? -1 : 0;
+    int move = 0;
+    lobby.menu_held = now;
+    if (!lobby.view_ok || door >= lobby.view.seat_count || lobby.view.seats[door].kind != MU_LOBBY_KIND_HUMAN ||
+        (lobby.view.flags & MU_LOBBY_F_STARTED)) { mu_lobby_menu_close(); return; }
+    if ((press & PAD_BUTTON_UP) || (stick == 1 && lobby.menu_stick != 1)) move = -1;
+    if ((press & PAD_BUTTON_DOWN) || (stick == -1 && lobby.menu_stick != -1)) move = 1;
+    lobby.menu_stick = stick;
+    if (move) {
+        const int row = lobby.menu_row + move;
+        if (row >= 0 && row < rows) { lobby.menu_row = row; sfxMove(); mu_lobby_menu_send(); }
+    }
+    if (press & (PAD_BUTTON_B | PAD_BUTTON_X)) { sfxBack(); mu_lobby_menu_close(); }
+    else if (press & PAD_BUTTON_A) {
+        if (lobby.menu_row == 2) {
+            const unsigned char kick[2] = { MU_LOBBY_OP_KICK, (unsigned char) door };
+            if (mu_lobby_send(kick, sizeof kick)) sfxForward(); else lbAudioAx_80024030(3);
+            mu_lobby_menu_close();
+        } else if (lobby.menu_row == 1) {
+            lbAudioAx_80024030(3);   /* giving host needs YouGame's room to support it (asked) */
+        } else {
+            sfxForward();   /* Message: the chat opens on Y or Enter, its line goes to the room */
+            mu_lobby_menu_close();
+        }
+    }
+    memset(mine, 0, sizeof *mine);   /* the hand stays where it is */
+}
+
+/* Pads 5 and 6 on the lobby's select (mu_triples_pads): a six-seat room's doors 5 and 6, as mu_lobby_pads
+ * left them this frame (this player's own pad when the seat is theirs, a still person's or nobody's else). */
+int mu_lobby_pads_extra(PADStatus* out)
+{
+    if (!mu_lobby_css() || !lobby.view_ok || lobby.view.seat_count != MU_LOBBY_SEATS) return 0;
+    out[0] = lobby.extra[0];
+    out[1] = lobby.extra[1];
+    return 1;
+}
+
+/* The room seats six (Triples): the select is the six-door one. */
+int mu_lobby_six(void)
+{
+    return mu_lobby_css() && lobby.view_ok && !(lobby.view.mode & MU_LOBBY_M_DOUBLES) &&
+           lobby.view.seat_count == MU_LOBBY_SEATS;
 }
 
 /* The physical controller that claimed door 2 stays fixed through this home's matches. */
@@ -1908,8 +2132,50 @@ int mu_lobby_partner_want(void)
 }
 void mu_lobby_set_partner_want(int want)
 {
-    if (want < MU_LOBBY_WANT_FIND || want > MU_LOBBY_WANT_CPU) want = MU_LOBBY_WANT_FIND;
+    if (want < MU_LOBBY_WANT_FIND || want >= MU_LOBBY_WANTS) want = MU_LOBBY_WANT_FIND;
     lobby.partner_want = want;
+}
+
+/* The pros a Pro AI partner can be: the Arena panel's own list (port/runtime/gx/arena_panel.cpp kBotChoices),
+ * each fighter with the model trained on that player (shim/mu_practice_cpu.c). */
+static const struct { unsigned char ch, model; const char* name; } mu_lobby_pros[MU_LOBBY_PROS] = {
+    { 2, 3, "Pro AI Fox" }, { 20, 0, "Pro AI Falco" }, { 9, 1, "Pro AI Marth" }, { 17, 4, "Pro AI Yoshi" } };
+int mu_lobby_partner_pro(void)
+{
+    return lobby.partner_pro >= 0 && lobby.partner_pro < MU_LOBBY_PROS ? lobby.partner_pro : 0;
+}
+void mu_lobby_set_partner_pro(int index)
+{
+    lobby.partner_pro = index >= 0 && index < MU_LOBBY_PROS ? index : 0;
+}
+int mu_lobby_partner_pro_char(void)
+{
+    return mu_lobby_pros[mu_lobby_partner_pro()].ch;
+}
+int mu_lobby_partner_pro_model(void)
+{
+    if (!lobby.major || lobby.partner_want != MU_LOBBY_WANT_PROAI) return -1;
+    return mu_lobby_pros[mu_lobby_partner_pro()].model;
+}
+const char* mu_lobby_partner_pro_name(void)
+{
+    return mu_lobby_pros[mu_lobby_partner_pro()].name;
+}
+
+static void lobby_drop_for_other_mode(int act)
+{
+    MuLobbyView now;
+    unsigned char op, ok = 0;
+    /* YouGame Friends is Direct with the YouGame pick. Leave a room that is still armed so the next
+     * select is the mode just picked. PEEK, not READ: a READ after a drop takes the parked room back. */
+    if (act == MU_SLP_MODE_DIRECT && !pick_slippi()) return;
+    if (act != MU_SLP_MODE_RANKED && act != MU_SLP_MODE_UNRANKED && act != MU_SLP_MODE_DIRECT &&
+        act != MU_SLP_MODE_TEAMS && act != MU_SLP_MODE_PARTY)
+        return;
+    if (!lobby_view_op(MU_LOBBY_OP_PEEK, &now) || !(now.flags & MU_LOBBY_F_ARMED)) return;
+    op = MU_LOBBY_OP_LEAVE;
+    mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+    OSReport("friends lobby: left it to open another mode\n");
 }
 
 static void lobby_open(void)
@@ -1917,6 +2183,24 @@ static void lobby_open(void)
     MuLobbyView v;
     memset(&lobby, 0, sizeof lobby);
     if (!lobby_read_into(&v) || !(v.flags & MU_LOBBY_F_ARMED)) return;
+    /* Quit marks the room closed and leaves it armed. That used to take the next Ranked or Unranked
+     * select. Drop it here too, in case the menu leave was missed. A Doubles home that is still open
+     * is not closed, so it still takes its own select. */
+    if (v.block_hint == MU_LOBBY_HINT_CLOSED && !(v.mode & MU_LOBBY_M_DOUBLES)) {
+        unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+        OSReport("friends lobby: closed; not taking this select\n");
+        return;
+    }
+    /* Ranked and Unranked are never the Friends room. A leave from the menu can lose the race with
+     * this load, and the room was still armed, so the select came back as YouGame Friends. */
+    if ((slp.mode == MU_SLP_MODE_RANKED || slp.mode == MU_SLP_MODE_UNRANKED) &&
+        !(v.mode & MU_LOBBY_M_DOUBLES)) {
+        unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
+        OSReport("friends lobby: left it, this select is ranked or unranked\n");
+        return;
+    }
 #if MU_SQUAD
     gmSquad_OnlineChoose(false); /* the lobby carries its own mode and canonical setup */
     gmSquad_LobbyChoose(false);
@@ -1939,11 +2223,13 @@ static void lobby_close(void)
     unsigned char op = MU_LOBBY_OP_LEAVE, ok = 0;
     MuLobbyView now;
     if (!lobby.major) return;
-    /* PEEK, not READ: a READ after a pre-match drop takes the parked room back, which a LEAVE ends. */
-    if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm == lobby.arm)
-        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
-    else
+    /* PEEK, not READ: a READ after a pre-match drop takes the parked room back, which a LEAVE ends.
+     * Leave unless a newer arm is actually armed. A failed peek used to skip the leave, and the next
+     * Ranked or Unranked select opened this room again. */
+    if (lobby_view_op(MU_LOBBY_OP_PEEK, &now) && (now.flags & MU_LOBBY_F_ARMED) && now.arm != lobby.arm)
         OSReport("friends lobby: another match took over; no leave\n");
+    else
+        mu_slippi_cmd(MU_LOBBY_COMMAND, &op, 1, &ok, 1, NULL);
     *gmMainLib_GetGameRules() = lobby.rules;
     OSReport("friends lobby: left the select\n");
     memset(&lobby, 0, sizeof lobby);
@@ -1958,7 +2244,7 @@ static void lobby_css_prep(GameModeState* state)
     if (!lobby.vs_ready) {
         int i;
         lobby.vs = *gmVsMelee_GetVsData();
-        for (i = 0; i < 4; ++i) {
+        for (i = 0; i < 6; ++i) {   /* six: a six-seat room's players 5 and 6 too */
             lobby.vs.start.players[i].ckind = ChKind_None;
             lobby.vs.start.players[i].slot_type = Gm_PKind_NA;
         }
@@ -2084,6 +2370,25 @@ static void css_prep(GameModeState* state)
     if (lobby.major) {
         lobby_css_prep(state);
         return;
+    }
+    /* Ranked is YouGame's queue only. The launcher's Play Ranked sets the mode and skips the menu,
+     * so the pick byte stayed 0 and the select said "Slippi Ranked" and did not search YouGame. */
+    if (slp.mode == MU_SLP_MODE_RANKED && yg_pick != 1) {
+        yg_pick = 1;
+        yougame_query(1, NULL, 0);
+        OSReport("online css: Ranked opened without the menu pick; searching YouGame Ranked\n");
+    }
+    /* Play Unranked skips the menu too, so the pick byte stays 0 and the select says "Slippi
+     * Unranked". Service 0 is a real Slippi-page pick. Anything else is YouGame's queue. */
+    if (slp.mode == MU_SLP_MODE_UNRANKED && yg_pick != 1 && yg_pick != 2) {
+        unsigned char ask = 0x4A, svc = 0xFF;
+        unsigned int got = 0;
+        if (mu_slippi_cmd(CMD_YOUGAME_MENU, &ask, 1, &svc, 1, &got) != 0 || got < 1) svc = 0xFF;
+        if (svc != 0) {
+            yg_pick = 1;
+            if (svc != 1) yougame_query(1, NULL, 0);
+            OSReport("online css: Unranked opened without a Slippi pick; searching YouGame Unranked\n");
+        }
     }
     gm_801B06B0(css, 0xE, ev->x2, 0, ev->x3, ev->nametag, 0, ev->x6);
     lbDvd_SetupVsPreloadCache();
@@ -2227,9 +2532,20 @@ static void vs_decide(GameModeState* state)
     ssize_t i;
 
     /* gmvsmode.c onExitVs */
+#if MU_MELEEVS
+    TagAssist_RevertControlRolesForMatchEnd();
+#endif
     gmVsMelee_ExitVs(state, gmVsMode_State_Results, gmVsMode_State_SuddenDeath);
     mei = gm_GetGameModeStateExitData(state);
     for (i = 0; i < GM_MAX_PLAYERS; i++) {
+#if MU_MELEEVS
+        {
+            Gm_PKind original_pkind = TagAssist_GetOriginalPkindForMatchEnd((int) i);
+            if (original_pkind != Gm_PKind_NA) {
+                mei->match_end.player_standings[i].pkind = original_pkind;
+            }
+        }
+#endif
         if (mei->match_end.player_standings[i].pkind != Gm_PKind_NA) {
             gm_80162A98(mei->match_end.player_standings[i].x20);
             gm_RecordSelfDestructs(mei->match_end.player_standings[i].self_destructs);
@@ -2237,6 +2553,10 @@ static void vs_decide(GameModeState* state)
         }
     }
 
+#if MU_MELEEVS
+    TagAssist_OnReset();
+    mu_meleevs_online_clear();
+#endif
     mu_slippi_load_match_state(NULL);
     local = last_match.local_index & 3;
     slp.game_local_index = (u8) local;   /* StaticData: read by the Party results screen */
@@ -2332,6 +2652,22 @@ typedef struct MuSplashData {
 extern unsigned char gmClassic_rt[];
 #define gmClassicIntroDataBuffer (*(MuSplashData*) gmClassic_rt)
 
+/* The cache has eight entries; a match can use six. Clear old seats so a later
+ * smaller game cannot retain a fighter's files, then preload every active port. */
+static void preload_match_fighters(struct GameCache* cache, const StartMeleeData* start)
+{
+    int i;
+    for (i = 0; i < 8; ++i) cache->entries[i].char_id = ChKind_None;
+    for (i = 0; i < 6; ++i) {
+        int kind;
+        if (start->players[i].slot_type >= 3) continue;
+        kind = start->players[i].ckind;
+        if (kind < 0 || kind >= ChKind_None) continue;
+        cache->entries[i].char_id = kind;
+        cache->entries[i].color = start->players[i].color;
+    }
+}
+
 /* SplashScenePrep. */
 static void splash_prep(GameModeState* state)
 {
@@ -2371,14 +2707,19 @@ static void splash_prep(GameModeState* state)
     sp->x00 = is_teams;   /* the announcer says "Team ..." */
 
     local = last_match.local_index;
-    local_team = gi[0x60 + 0x24 * (local & 3) + 9];
-    for (i = 0; i < 4; i++) {
+    /* Triples: six players, this machine's on any of them. The splash has three places a side: this
+     * player (and its team) on the left, the first others on the right, as many as fit. */
+    local_team = gi[0x60 + 0x24 * (local % 6) + 9];
+    for (i = 0; i < 6; i++) {
         PlayerInitData* p = &start->players[i];
         int go_left;
         if (p->slot_type >= 3) {
             continue;
         }
         go_left = i == local || (is_teams && p->team == local_team);
+        if ((go_left && left >= 3) || (!go_left && right >= 3)) {
+            continue;
+        }
         /* The splash poses each fighter with its Classic intro motion, and the intro archive
          * (IrAls.dat) has those for the retail characters only: a mod's added fighter (ACE,
          * Akaneia) had none and the splash stopped the game as it built the model. Its place on
@@ -2412,18 +2753,17 @@ static void splash_prep(GameModeState* state)
         if (d[0x10 + i] > 0x21) d[0x10 + i] = 0x21;
     }
 
-    /* Preload the fighters (p3/p4 only when the negotiated slot is used) and the stage. */
+    /* Every active fighter, including ports 5 and 6, must have its animation preloaded. */
     cache = lbDvd_GetPreloadCacheScene();
-    for (i = 0; i < 4; i++) {
-        if (i >= 2 && gi[0x60 + 0x24 * i + 1] >= 3) {
-            continue;
-        }
-        cache->game_cache.entries[i].char_id = start->players[i].ckind;
-        cache->game_cache.entries[i].color = start->players[i].color;
-    }
+    preload_match_fighters(&cache->game_cache, start);
     cache->game_cache.stkind = start->rules.stkind;
     lbDvd_80018254();
     lbDvd_80018C2C(199);
+    /* Animation files are requested with flag 8, which 199 does not include.
+     * Ports 5 and 6 are first queued on this splash, so their archives have to
+     * finish here. Otherwise the match loads them into the small fallback heap
+     * and stops before frame 1. */
+    lbDvd_80018C2C(8);
     lbDvd_80017700(4);
 
     /* The fighters' and the stage's sound banks. */
@@ -2613,6 +2953,14 @@ void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj_ptr)
     Vec3 turned, neutral;
     int i;
     soon_offsets_ok = 0;
+    yg_row_n = 0;
+    for (i = 0; cobj != NULL && i < count && i < 8 && rows[i] != NULL; ++i) {
+        Vec3 world, at;
+        lb_8000B1CC(rows[i], NULL, &world);
+        lbVector_WorldToScreen(cobj, &world, &at, 0);
+        yg_row_sy[i] = at.y;
+        yg_row_n = i + 1;
+    }
     if (!yougame_soon() || split_page != 0 || cobj == NULL || count < 3 || !mu_menu_camera_neutral_eye(eye)) {
         return;
     }
@@ -2643,3 +2991,5 @@ void mu_slippi_menu_rows(struct HSD_JObj** rows, int count, void* cobj_ptr)
     soon_offsets_ok = 1;
 }
 #include "mu_online_pages.inc"
+#include "mu_lobby_page.inc"
+#include "mu_yg_panel.inc"

@@ -287,15 +287,21 @@ int main(){
 #include <nlohmann/json.hpp>
 #include <cassert>
 #include <string>
+#include <mutex>
 using json=nlohmann::json;
 const char* kSlug="melee-unlocked";
 static json sent;
+std::mutex g_mutex;
+std::string g_search_label;
+unsigned long long g_search_at;
+unsigned long long GetTickCount64() { return 1; }
 struct Backend {
  std::string player_id(){return "fixture";}
  std::string ticket(const std::string& body){sent=json::parse(body);return R"({"md":1,"ticket":"fixture"})";}
 };
 json parse_or_empty(const std::string& s){return s.empty()?json::object():json::parse(s);}
 std::string listed_build_id(const std::string&){return "fixture-build";}
+std::string doubles_listed_build(const std::string&){return "fixture-build";}
 json reply(int,json result){return result;}
 json respond(json q){
  const std::string type="mpTicket",build_json="{}";Backend backend;
@@ -539,7 +545,7 @@ int main(){
         self.assertIn('if (invited) *invited=doubles::invited(picked);',(ROOT/'port/runtime/hle/yougame_link.cpp').read_text())
         settings=(ROOT/'port/runtime/gx/pc_settings.cpp').read_text(encoding='utf-8-sig')
         self.assertIn('yougame::doubles::ui.shown(now, slippi::online::is_online_match())',settings)
-        self.assertIn('if (!focused && !g_background_input)',window)
+        self.assertIn('if (!focused && (!g_background_input || viewer_front))',window)
         runtime=(ROOT/'port/runtime/hle/yougame_doubles_runtime.inc').read_text(encoding='utf-8')
         for line in ('host::log("doubles: START, searching")','host::log("doubles: START ignored (not the host)")',
                      'host::log("doubles: START before the home joined; searching once it has")','host::log("doubles: Z ignored (%s)"'):

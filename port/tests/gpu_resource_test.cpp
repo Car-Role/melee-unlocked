@@ -26,6 +26,7 @@ bool window_take_fullscreen_toggle() { return false; }
 bool window_take_activation() { return false; }
 void window_set_fullscreen(bool) {}
 bool window_is_fullscreen() { return false; }
+void window_set_client_size(int, int) {}
 void window_client_size(int* w, int* h) { if (w) *w = 640; if (h) *h = 480; }
 void window_set_title(const wchar_t*) {}
 void loading_show(const wchar_t*, size_t, size_t) {}
@@ -38,7 +39,7 @@ std::atomic<bool> g_stage_water{false};
 namespace slippi { void request_widescreen(bool) {} void request_fod_reflections(bool) {} }
 // These visual setting hooks are not exercised by the resource-pool test. Keep the production
 // D3D12 backend linkable without pulling in the full game core or generated Gecko data.
-namespace gx { void set_hud_scales(int, int, bool) {} void set_low_poly_fighters(bool) {} void set_fod_reflections(bool) {} void set_css_background_free(bool) {} void set_player_tags_always(bool) {} void set_arcade_display(ArcadeSource, uint32_t) {} void set_shield_colors(const uint32_t*, uint32_t) {} void set_presented_test_fill(int) {} void set_lightweight_level(int) {} void lightweight_count(bool) {} void lightweight_publish_counts() {} void lightweight_debug(const Frame&, const LightweightFilter&) {} void arcade_debug(const Frame&, const LightweightFilter&) {} int8_t& lightweight_skip_slot(const Frame&, size_t, int) { static int8_t s; s = -1; return s; } }
+namespace gx { void set_hud_scales(int, int, bool) {} void set_low_poly_fighters(bool) {} void set_fod_reflections(bool) {} void set_css_background_free(bool) {} void set_player_tags_always(bool) {} void set_triples_flags(uint32_t) {} void set_arcade_display(ArcadeSource, uint32_t) {} void set_shield_colors(const uint32_t*, uint32_t) {} void set_presented_test_fill(int) {} void set_lightweight_level(int) {} void lightweight_count(bool) {} void lightweight_publish_counts() {} void lightweight_debug(const Frame&, const LightweightFilter&) {} void arcade_debug(const Frame&, const LightweightFilter&) {} int8_t& lightweight_skip_slot(const Frame&, size_t, int) { static int8_t s; s = -1; return s; } }
 namespace gecko { bool option_pal_stock_icons = false; }
 namespace yougame { bool embedded() { return false; } bool embed_toplevel() { return false; } }
 namespace host { void startup_first_frame() {} }   // the renderer asks; never embedded in this test

@@ -6,6 +6,7 @@
  * rank_enum). No Slippi server IO.
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include <mu_native.h>
+#include <mu_test_env.h>
 #include <mu_ranked_setup_online.h>
 #include "mu_rank_text.h"
 #include <stdio.h>
@@ -69,7 +70,11 @@ static MuYgU16 shown_matches = 0xFFFF;
 
 static int active(void)
 {
-    return mu_slippi_css_online() && mu_slippi_state()->mode == MU_SLP_MODE_RANKED;
+    /* MELEE_TEST_RANK_PANEL (tests only): the panel on any online character select, so a hidden run (which
+     * cannot queue Ranked) can capture it. */
+    static int test = -1;
+    if (test < 0) test = mu_test_getenv("MELEE_TEST_RANK_PANEL") != NULL;
+    return mu_slippi_css_online() && (test || mu_slippi_state()->mode == MU_SLP_MODE_RANKED);
 }
 
 /* yougame_ranked.h rank_enum: challenger is Grandmaster; YouGame's division 1 is a tier's top. */
@@ -125,6 +130,8 @@ static void score_line(const char* value)
 static void free_panel(void* unused)
 {
     (void) unused;
+    mu_rui_note_rank_reveal(0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            __builtin_nanf(""), __builtin_nanf(""), "", "", "");
     if (panel.text) HSD_SisLib_803A5CC4(panel.text);
     memset(&panel, 0, sizeof panel);
 }
@@ -141,7 +148,9 @@ static void init_icon(int rank)
     panel.icon = HSD_JObjLoadJoint(DP(desc->joint));
     if (!panel.icon) return;
     panel.icon->translate.x = -9.f;
-    panel.icon->translate.y = -12.5f;
+    /* Slippi's -12.5 put the icon's top over the "Rank" label here (owner 11-24 and 11-25, captures with
+     * MELEE_TEST_RANK_PANEL): centred on the rank and rating lines beside it instead. */
+    panel.icon->translate.y = -14.3f;
     panel.icon->scale.x = 2.f;
     panel.icon->scale.y = 2.f;
     HSD_JObjSetMtxDirtySub(panel.icon);
@@ -152,6 +161,11 @@ static void init_icon(int rank)
     HSD_ForeachAnim(panel.icon, JOBJ_TYPE, JOBJ_MASK, HSD_AObjReqAnim, AOBJ_ARG_AF, 0.f);
     HSD_JObjAnimAll(panel.icon);
     HSD_ForeachAnim(panel.icon, JOBJ_TYPE, JOBJ_MASK, HSD_AObjStopAnim, AOBJ_ARG_AOV, NULL, NULL);
+    /* The model's joint animation above writes the root's translation: place the icon after it, or the
+     * position set before is lost (the icon stayed over the "Rank" label whatever it was set to). */
+    panel.icon->translate.x = -9.f;
+    panel.icon->translate.y = -14.3f;
+    HSD_JObjSetMtxDirtySub(panel.icon);
     HSD_GObjObject_80390A70(gobj, HSD_GObj_JObjKind, panel.icon);
     GObj_SetupGXLink(gobj, HSD_GObj_JObjCallback, 1, 129);
 }
@@ -171,6 +185,16 @@ static void start_change(const MuYgResult* r)
     set_icon(panel.rank_from);
     set_text(panel.rank_from, panel.from, r->rank_after.matches, 0);
     shown_before = r->before; shown_after = r->after; shown_matches = r->rank_after.matches;
+    {
+        const char* note = panel.rank_to > panel.rank_from ? "PROMOTED TO"
+                         : panel.rank_to < panel.rank_from ? "DEMOTED TO" : "RANKED RESULT";
+        mu_rui_note_rank_reveal(1, (int) r->status, panel.rank_from, panel.rank_to,
+                                (int) r->rank_before.tier, (int) r->rank_after.tier,
+                                panel.placed, (int) r->rank_after.matches,
+                                0, (int) (panel.change_len + RANK_CHANGE_LEN + RATING_NOTIFICATION_LEN),
+                                panel.from, panel.to,
+                                RANK_STRINGS[panel.rank_from], RANK_STRINGS[panel.rank_to], note);
+    }
 }
 
 /* UpdateRatingChange / UpdateRankChangeAnim */
@@ -178,7 +202,17 @@ static void step_change(const MuYgResult* r)
 {
     float change = panel.to - panel.from;
     char text[24];
-    if (!panel.placed) { panel.anim = 0; mu_ranked_update_result_shown(); return; }
+    if (!panel.placed) {
+        panel.anim = 0;
+        mu_rui_note_rank_reveal(0, (int) r->status, panel.rank_from, panel.rank_to,
+                                (int) r->rank_before.tier, (int) r->rank_after.tier,
+                                0, (int) r->rank_after.matches, 0, 0,
+                                panel.from, panel.to,
+                                RANK_STRINGS[panel.rank_from], RANK_STRINGS[panel.rank_to],
+                                "PLACEMENT PROGRESS");
+        mu_ranked_update_result_shown();
+        return;
+    }
     if (panel.timer % 2 == 1 && panel.timer < panel.change_len) {
         sprintf(text, "%0.1f", panel.from + change * ((float) panel.timer / (float) panel.change_len));
         line(RATING, text, NULL);
@@ -206,7 +240,25 @@ static void step_change(const MuYgResult* r)
     if (panel.timer == panel.change_len + RANK_CHANGE_LEN + RATING_NOTIFICATION_LEN - 1) {
         line(CHANGE, "", NULL);
         panel.anim = 0;
+        mu_rui_note_rank_reveal(0, (int) r->status, panel.rank_from, panel.rank_to,
+                                (int) r->rank_before.tier, (int) r->rank_after.tier,
+                                panel.placed, (int) r->rank_after.matches,
+                                (int) panel.timer,
+                                (int) (panel.change_len + RANK_CHANGE_LEN + RATING_NOTIFICATION_LEN),
+                                panel.from, panel.to,
+                                RANK_STRINGS[panel.rank_from], RANK_STRINGS[panel.rank_to],
+                                "RANKED RESULT");
         mu_ranked_update_result_shown();
+    } else {
+        const char* note = panel.rank_to > panel.rank_from ? "PROMOTED TO"
+                         : panel.rank_to < panel.rank_from ? "DEMOTED TO" : "RANKED RESULT";
+        mu_rui_note_rank_reveal(1, (int) r->status, panel.rank_from, panel.rank_to,
+                                (int) r->rank_before.tier, (int) r->rank_after.tier,
+                                panel.placed, (int) r->rank_after.matches,
+                                (int) panel.timer,
+                                (int) (panel.change_len + RANK_CHANGE_LEN + RATING_NOTIFICATION_LEN),
+                                panel.from, panel.to,
+                                RANK_STRINGS[panel.rank_from], RANK_STRINGS[panel.rank_to], note);
     }
     panel.timer++;
 }
@@ -255,6 +307,10 @@ void mu_ranked_rank_enter(void)
     /* InitRankInfoText: kerning 1, left aligned, scale 0.01 (here: font 0.1 with positions in tenths
      * of a world unit, so Slippi's x/10 and scale/10). */
     panel.text->default_kerning = 1;
+    /* Slippi's text->use_aspect = 1 and text->aspect.X *= 2.5 (m-ex Text: use_aspect is SIS fitting at 0x48,
+     * aspect the text box at 0x0C). Left unset, every line was laid out against the default box. */
+    panel.text->default_fitting = 1;
+    panel.text->box_size_x *= 2.5f;
     panel.text->default_alignment = 0;
     panel.text->pos_x = 0;
     panel.text->pos_y = 0;
@@ -321,4 +377,47 @@ void mu_ranked_rank_frame(void)
             sprintf(score, "Game %u - %u:%u", (unsigned) set->cur_game, mine, theirs);
     }
     score_line(score);
+}
+
+int mu_ranked_rank_animating(void)
+{
+    return active() && panel.anim != 0;
+}
+
+static void rui_append_sjis(char* dst, unsigned int cap, unsigned int* pos, const char* src)
+{
+    const unsigned char* s = (const unsigned char*) src;
+    if (s == NULL) return;
+    while (*s && *pos + 1 < cap) {
+        unsigned c = *s++;
+        if (c == 0x81) {
+            if (*s == 0x7B) { c = '+'; ++s; }
+            else if (*s == 0x7C) { c = '-'; ++s; }
+            else if (*s == 0x48) { c = '?'; ++s; }
+            else if (*s == 0x40) { c = ' '; ++s; }
+        }
+        if (c >= 0x20 && c < 0x7F) {
+            dst[(*pos)++] = (char) c;
+        }
+    }
+    dst[*pos] = '\0';
+}
+
+void mu_ranked_rank_summary(char* out, unsigned int cap)
+{
+    unsigned int pos = 0;
+    if (out == NULL || cap == 0) return;
+    out[0] = '\0';
+    if (!active() || panel.lines[RANK_NAME][0] == '\0') return;
+    rui_append_sjis(out, cap, &pos, panel.lines[RANK_NAME]);
+    if (panel.lines[RATING][0] != '\0' && pos + 3 < cap) {
+        out[pos++] = ' ';
+        out[pos++] = ' ';
+        rui_append_sjis(out, cap, &pos, panel.lines[RATING]);
+    }
+    if (panel.lines[CHANGE][0] != '\0' && pos + 3 < cap) {
+        out[pos++] = ' ';
+        rui_append_sjis(out, cap, &pos, panel.lines[CHANGE]);
+    }
+    out[pos] = '\0';
 }

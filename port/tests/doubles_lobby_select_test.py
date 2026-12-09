@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -65,7 +66,7 @@ class DoublesRowOpensTheHome(unittest.TestCase):
         self.assertIn('const bool doubles_host = picker_scene && room.empty() && std::exchange(doubles_press, false);',
                       self.practice)
         self.assertIn('slippi::online::arm_friends_lobby(room, doubles ? yougame::lobby::Profile::Doubles : '
-                      'yougame::lobby::Profile::Friends4,', self.practice)
+                      'yougame::lobby::Profile::FriendsV2,', self.practice)
         # Only the player who opens a home chooses its queue: a guest's press of the slider never reaches a friend's home.
         self.assertIn('doubles_host && slippi::online::doubles_lobby_ranked());', self.practice)
         self.assertIn('std::make_shared<yougame::lobby::Control>(profile, ranked && room.empty());', self.online)
@@ -79,7 +80,8 @@ class DoublesRowOpensTheHome(unittest.TestCase):
         take = 'if (slippi::online::take_doubles_lobby_request()) {'
         self.assertEqual(self.practice.count('take_doubles_lobby_request()'), 1)
         self.assertIn(take, tick)
-        self.assertIn('current_major() != 1 || std::chrono::steady_clock::now() - doubles_pressed_at > std::chrono::seconds(3)', tick)
+        self.assertIn('current_major() != 1 || std::chrono::steady_clock::now() - doubles_pressed_at > std::chrono::seconds(10)', tick)
+        self.assertIn('doubles: the press was not taken', tick)   # a press nothing could take says why (11-28 reports)
         self.assertLess(tick.index(take), tick.index('if (yougame::console::console_active()) { doubles_pending = false; return; }'))
         self.assertLess(tick.index(take), tick.index('if (friends_lobby.held()) { doubles_pending = false; return; }'))
         # Without identity, the Doubles row says what the Friends row says.
@@ -102,7 +104,7 @@ class TwoDoors(unittest.TestCase):
     def test_mode_helpers(self):
         self.assertIn('return mu_f4.view_ok && (mu_f4.view.mode & MU_LOBBY_M_DOUBLES);', self.inc)
         self.assertIn('return mu_f4_doubles() && (mu_f4.view.mode & MU_LOBBY_M_SEARCHING);', self.inc)
-        self.assertIn('return mu_f4_doubles() ? MU_LOBBY_DOUBLES_SEATS : MU_LOBBY_SEATS;', self.inc)
+        self.assertIn('if (mu_f4_doubles()) return MU_LOBBY_DOUBLES_SEATS;', self.inc)
         self.assertIn('#define MU_LOBBY_DOUBLES_SEATS 2', read(WIRE))
 
     def test_doors_three_and_four_stay_shut(self):
@@ -118,7 +120,7 @@ class TwoDoors(unittest.TestCase):
         self.assertIn('if (s && i != mine && (v->flags & MU_LOBBY_F_KNOWN) && !doubles) {', texts)   # no labels
         # The runtime sends them as open, with no fighter (yougame_lobby_screen.h).
         screen = read('port/runtime/hle/yougame_lobby_screen.h')
-        self.assertIn('if (doubles && i >= kDoublesSeats) { d.hover_ch = d.pick_ch = MU_LOBBY_NONE; continue; }', screen)
+        self.assertIn('if ((doubles && i >= kDoublesSeats) || i >= seats) { d.hover_ch = d.pick_ch = MU_LOBBY_NONE; continue; }', screen)
 
     def test_partner_door_is_seat_zeros(self):
         # HOST in Doubles is seat 0 (yougame_lobby.h is_host); the switch and level slider ride on it.
@@ -182,12 +184,12 @@ class BCancels(unittest.TestCase):
         self.assertIn('lobby.cancel_held = (mine.button & PAD_BUTTON_B) != 0;', pads)
         # The B that cancelled stays off the select until it is let go (it never also unpicks).
         self.assertIn('lobby.cancel_mask = 1;', search)
-        rest = pads[pads.index('} else {', pads.index('MU_LOBBY_M_SEARCHING')):]
+        rest = pads[pads.index('} else {', pads.index('if (lobby.view_ok && (lobby.view.mode & MU_LOBBY_M_SEARCHING))')):]
         self.assertIn('if (!lobby.cancel_held) lobby.cancel_mask = 0;', rest)
         self.assertIn('if (lobby.cancel_mask) mine.button &= (u16) ~PAD_BUTTON_B;', rest)
         self.assertLess(rest.index('lobby.cancel_mask = 0;'), rest.index('mine.button &= (u16) ~PAD_BUTTON_B;'))
-        self.assertLess(rest.index('mine.button &= (u16) ~PAD_BUTTON_B;'), rest.index('status[seat] = mine;'))
-        self.assertLess(pads.index('MU_LOBBY_M_SEARCHING'), pads.index('status[seat] = mine;'))
+        self.assertLess(rest.index('mine.button &= (u16) ~PAD_BUTTON_B;'), rest.index('*pad = mine;'))
+        self.assertLess(pads.index('if (lobby.view_ok && (lobby.view.mode & MU_LOBBY_M_SEARCHING))'), pads.index('*pad = mine;'))
         wire = read(WIRE)
         self.assertIn('#define MU_LOBBY_OP_CANCEL 13', wire)
         self.assertIn('case MU_LOBBY_OP_PEEK: case MU_LOBBY_OP_CANCEL: case MU_LOBBY_OP_LOCAL_UNPICK: return 1;', wire)
@@ -307,7 +309,7 @@ class TwoPortraits(unittest.TestCase):
     def test_door_labels_outside_doubles_only(self):
         texts = body(self.inc, 'static void mu_f4_texts(int mine)')
         order = ['&& !doubles) {', '"Inviting..." : "Invite"', 'sprintf(buf, "CPU Lv %u", (unsigned) s->level);',
-                 'else if (s->route != MU_LOBBY_ROUTE_NONE)']
+                 'else if (s->kind == MU_LOBBY_KIND_HUMAN && (v->flags & MU_LOBBY_F_BETA))', 'else if (s->route != MU_LOBBY_ROUTE_NONE)']
         at = [texts.index(x) for x in order]
         self.assertEqual(at, sorted(at))
         self.assertIn('if (!doubles) mu_f4_panel(v, 0, hint, noted, "", mine);', texts)
@@ -445,7 +447,7 @@ class PartnerPortrait(unittest.TestCase):
         self.inc = read(INC)
 
     def test_the_art_header_is_current(self):
-        result = subprocess.run(['python3', '-I', str(ROOT / 'tools/bake_doubles_partner_art.py'), '--check'],
+        result = subprocess.run([sys.executable, '-I', str(ROOT / 'tools/bake_doubles_partner_art.py'), '--check'],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         header = read('sourceport/game/include/mu_doubles_partner_art.h')
@@ -473,6 +475,23 @@ class PartnerPortrait(unittest.TestCase):
         claim = body(self.inc, 'static int mu_f4_p2_claim(const char* why)')
         self.assertIn('const unsigned char claim[2] = { MU_LOBBY_OP_LOCAL_SEAT, 1 };', claim)
 
+    def test_pro_ai_partner_is_player_2s_seat_played_by_the_model(self):
+        # 11-23: the tab's Pro AI claims the same local seat as P2 (nothing new on the wire), steps through the
+        # pros, puts the door's coin on the pro's fighter, and the match asks the host for that seat's port.
+        cycle = body(self.inc, 'static int mu_friends4_partner_cycle(u8 door)')
+        self.assertIn('if (next == MU_LOBBY_WANT_PROAI && s->kind == MU_LOBBY_KIND_OPEN) mu_f4_p2_claim("tab, Pro AI");', cycle)
+        self.assertIn('mu_lobby_set_partner_pro(mu_lobby_partner_pro() + 1);', cycle)
+        nxt = body(self.inc, 'static int mu_f4_want_next(int want)')
+        for a, b in (('FIND', 'INVITE'), ('INVITE', 'PROAI'), ('PROAI', 'P2'), ('P2', 'CPU')):
+            self.assertIn(f'case MU_LOBBY_WANT_{a}: return MU_LOBBY_WANT_{b};', nxt)
+        door = body(self.inc, 'static void mu_f4_proai_door(CSSData* css)\n')
+        self.assertIn('mu_f4_draw(css, 1, &s);', door)
+        self.assertIn('if (mu_lobby_local_owned(&mu_f4.view) && mu_lobby_partner_want() == MU_LOBBY_WANT_PROAI) mu_f4_proai_door(css);', self.inc)
+        online = (ROOT / 'sourceport/game/shim/mu_online.c').read_text(encoding='utf-8')
+        self.assertIn('command_into(CMD_PROAI_SEAT, &friends_pro, 1,', online)
+        host = (ROOT / 'port/runtime/hle/slippi_online.cpp').read_text(encoding='utf-8')
+        self.assertIn('p->port[second].id.rfind("local:", 0) == 0', host)
+
 
 class TwoDoorsOnTheLeft(unittest.TestCase):
     """Build 95 (report e22413bd: "2 potraits should be all the way on the left ... The UI shouldn't change
@@ -484,8 +503,12 @@ class TwoDoorsOnTheLeft(unittest.TestCase):
 
     def test_nothing_moves_the_doors(self):
         for gone in ('mu_f4_centre', 'mu_f4_uncentre', 'mu_f4_dx', 'mu_f4_labels', 'centre_dx', 'centred',
-                     'MU_F4_CENTRE_', 'label_put', 'HSD_JObjSetTranslateX', 'HSD_SisLib_803A746C'):
+                     'MU_F4_CENTRE_', 'label_put', 'HSD_JObjSetTranslateX'):
             self.assertNotIn(gone, self.inc, gone)
+        # Texts move in one place only: the beta's six door lines (owner's pick IV2), never a door.
+        self.assertEqual(self.inc.count('HSD_SisLib_803A746C'), 1)
+        at = self.inc.index('HSD_SisLib_803A746C')
+        self.assertIn('The beta, six doors', self.inc[at - 900:at])
 
     def test_hit_areas_are_melees_own(self):
         bounds = body(self.inc, 'static void mu_f4_bounds(int mine)')
@@ -525,7 +548,7 @@ class TwoDoorsOnTheLeft(unittest.TestCase):
         invite = body(self.inc, 'static void mu_f4_invite(int mine)')
         self.assertLess(invite.index('if (mu_f4_doubles()) return;'), invite.index('MU_LOBBY_OP_INVITE'))
         self.assertNotIn('opened no invite', self.inc)
-        self.assertIn('for (i = 0; why == NULL && i < MU_LOBBY_SEATS; ++i) {', invite)
+        self.assertIn('for (i = 0; why == NULL && i < mu_f4_doors_open(); ++i) {', invite)
 
 
 class TwoPortraitsHarness(unittest.TestCase):
@@ -606,8 +629,9 @@ static struct { int shut, shut_count, shut_texts; HSD_JObj* shut_jobj[MU_F4_SHUT
     HSD_DObj* plate[2]; unsigned plate_was[2]; int plates;
     HSD_Text* panel; char panel_drawn[MU_F4_PANEL_SUBS][40]; GXColor panel_color[MU_F4_PANEL_SUBS];
     unsigned panel_draws, panel_frame; } mu_f4;
-enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3 };
+enum { MU_LOBBY_WANT_FIND = 0, MU_LOBBY_WANT_INVITE = 1, MU_LOBBY_WANT_P2 = 2, MU_LOBBY_WANT_CPU = 3, MU_LOBBY_WANT_PROAI = 4 };
 static int curtain, want_v;
+static const char* mu_lobby_partner_pro_name(void) { return "Falco (Pro AI)"; }
 static int mu_lobby_curtain(void) { return curtain; }
 static int mu_lobby_partner_want(void) { return want_v; }
 /* The panel names the player's own keys; here no keyboard is bound, so the controller words stay. */
@@ -771,6 +795,8 @@ int main(void)
           LINES("Character selected", 2, "Waiting for players", 1, "Partner: Player 2", 1), "Tab changes partner", "");
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_CPU, "",
           LINES("Character selected", 2, "Waiting for players", 1, "Partner: CPU", 1), "Tab changes partner", "");
+    check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_PROAI, "",   /* the Pro AI sitting down */
+          LINES("Character selected", 2, "Waiting for players", 1, "Partner: Falco (Pro AI)", 1), "Tab changes partner", "");
     v.flags |= MU_LOBBY_F_INVITING;
     check(&v, MU_LOBBY_HINT_START_PARTNER, 0, MU_LOBBY_WANT_INVITE, "",
           LINES("Character selected", 2, "Waiting for players", 1, "Inviting a friend", 1), "Press B to cancel", "");
@@ -781,6 +807,8 @@ int main(void)
     v.seats[1].kind = MU_LOBBY_KIND_LOCAL;
     check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_P2, "",
           LINES("Character selected", 2, "Press START to search", 1, "Partner: Player 2", 2), "Tab changes partner", "");
+    check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_PROAI, "",   /* the Pro AI in Player 2's seat */
+          LINES("Character selected", 2, "Press START to search", 1, "Partner: Falco (Pro AI)", 2), "Tab changes partner", "");
     v.seats[1].kind = MU_LOBBY_KIND_HUMAN; strcpy(v.seats[1].name, "Fox (main)");
     check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_FIND, "",   /* a friend: the tab is locked */
           LINES("Character selected", 2, "Press START to search", 1, "Partner: Fox  main ", 2), "", "");
@@ -820,9 +848,15 @@ int main(void)
           LINES("Character selected", 2, "Ranked is not open yet", 0, "Partner: invite a friend", 0), "Tab changes partner", "");
     check(&v, MU_LOBBY_HINT_UNRANKED_ONLY, 0, MU_LOBBY_WANT_INVITE, "",
           LINES("Character selected", 2, "Press START to invite", 1, "Partner: invite a friend", 0), "Tab changes partner", "");
-    /* Ranked is people only: steady while the partner seat is a CPU or a second controller. */
+    /* Ranked refuses a CPU. Guest 1 plays on this account's rank and can search. A Pro AI cannot. */
     check(&v, MU_LOBBY_HINT_RANKED_HUMANS, 0, MU_LOBBY_WANT_FIND, "",
-          LINES("Character selected", 2, "Ranked: no CPU or Player 2", 0, "Partner: find online", 0), "Tab changes partner", "");
+          LINES("Character selected", 2, "Ranked: no CPU", 0, "Partner: find online", 0), "Tab changes partner", "");
+    v.mode |= MU_LOBBY_M_RANKED; v.seats[1].kind = MU_LOBBY_KIND_LOCAL;
+    check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_P2, "",
+          LINES("Character selected", 2, "Press START to search", 1, "Partner: Guest 1", 2), "Tab changes partner", "");
+    check(&v, MU_LOBBY_HINT_START_SEARCH, 0, MU_LOBBY_WANT_PROAI, "",
+          LINES("Character selected", 2, "Ranked: no CPU", 0, "Partner: Falco (Pro AI)", 2), "Tab changes partner", "");
+    v.mode &= ~MU_LOBBY_M_RANKED; v.seats[1].kind = MU_LOBBY_KIND_OPEN;
     /* Waiting for every game, a player reconnecting. */
     check(&v, MU_LOBBY_HINT_NOT_READY, 0, 0, "",
           LINES("Character selected", 2, "Waiting for players", 1, "Partner: find online", 0), "Tab changes partner", "");
